@@ -6,10 +6,13 @@
 main:
    push    rbp
    mov     rbp, rsp
+   sub     rsp, 30
+   movss   xmm1, DWORD PTR .FLT5[rip]
+   movss   DWORD PTR -4[rbp], xmm1
    mov     rax, 0
-   pop     rbp
+   leave
    ret
 
-.LC2:
-   .string "abc"
+FLT5:
+   .long  1095761920
 
