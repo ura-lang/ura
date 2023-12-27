@@ -1,15 +1,7 @@
 main:
-    int x = 10
+    int x
     int y
     x = 10
     y = 5 + x + 2 +1
-    x = x + 5
+    x = x + y
 
-/*
-int x
-int y
-x = 10
-y = 5 + x + 2 +1
-x = x + y
-===========
-*/
