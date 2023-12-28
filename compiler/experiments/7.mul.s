@@ -1,20 +1,17 @@
-	.file	"001.c"
+	.file	"7.mul.c"
 	.intel_syntax noprefix
-	.text
-	.section	.rodata
-.LC0:
-	.string	"abc"
 	.text
 	.globl	main
 	.type	main, @function
 main:
 	push	rbp
 	mov	rbp, rsp
-	lea	rax, .LC0[rip]
-	mov	QWORD PTR -8[rbp], rax
-	mov	rax, QWORD PTR -8[rbp]
-	mov	QWORD PTR -16[rbp], rax
-	mov	eax, 0
+	mov	DWORD PTR -4[rbp], 21566
+	mov	eax, DWORD PTR -4[rbp]
+	add	eax, 1
+	imul	eax, eax, 1117
+	mov	DWORD PTR -8[rbp], eax
+	mov	eax, DWORD PTR -8[rbp]
 	pop	rbp
 	ret
 	.size	main, .-main
