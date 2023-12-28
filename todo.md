@@ -1,9 +1,5 @@
 - TODOS:
     - Data types:
-        - int:
-            - (check MAX_INT, MIN_INT, ...)
-        - float:
-            - (check MAX_FLT, MIN_FLT, ...)
         - char:
             - NULL
         - arrays
@@ -29,6 +25,7 @@
         - use the stack
     - built ins functions:
         - output
+    - send params by refrence or value
 - variables by level
 - add tester to expected output
 - set estimation for each lable how much will take from rsp
@@ -50,7 +47,7 @@
     - tab level after :
     - protect rsp
 
-=================================================================================
+============================================================================
 - NOTES:
     + testb : 'and' bitwise operator
     + write system call:
@@ -62,3 +59,4 @@
     + long: 32bit
     + word: 16bit
     + byte: 08bit
+
