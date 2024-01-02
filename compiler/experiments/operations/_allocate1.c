@@ -15,7 +15,7 @@ Memo *head;
 Memo *curr;
 size_t pos;
 
-void *allocate(size_t size)
+void *_allocate(size_t size)
 {
     if (head == NULL)
     {
@@ -36,7 +36,7 @@ void *allocate(size_t size)
     return ptr + sizeof(size_t);
 }
 
-void free_memory()
+void _free_memory()
 {
     while (head)
     {
@@ -50,16 +50,16 @@ void free_memory()
 
 int main()
 {
-    void *ptr = allocate(100);
-    ptr = allocate(90);
+    void *ptr = _allocate(100);
+    ptr = _allocate(90);
     printf("%zu\n", ((size_t *)ptr)[-1]);
-    ptr = allocate(80);
+    ptr = _allocate(80);
     printf("%zu\n", ((size_t *)ptr)[-1]);
-    ptr = allocate(70);
+    ptr = _allocate(70);
     printf("%zu\n", ((size_t *)ptr)[-1]);
-    ptr = allocate(60);
+    ptr = _allocate(60);
     printf("%zu\n", ((size_t *)ptr)[-1]);
-    // ptr = allocate(50);
+    // ptr = _allocate(50);
     // printf("%zu\n", *(ptr + sizeof(size_t)));
-    free_memory();
+    _free_memory();
 }

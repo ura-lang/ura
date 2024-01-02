@@ -7,19 +7,22 @@
     - single:
         - int:
             - negative numbers
-            - arithmetic operators: / * + - % ++ --
+            - arithmetic operators: / * + - %
             - relational operators: < > <= >= == !=
+            - dynamic int
         - float:
             - negative numbers
             - arithmetic operator: / * + -
             - relational operator: < > <= >= == != 
+            - dynamic float
         - char:
             - arithmetic operator: 
                 - only for mutable + 
             - relational operator: == !=
-            - set rbp - 14: 0 or 1 (mu / imut)
+            - set rbp - 14: 0 or 1
             - set rbp - 13: len
-            - set rbp - 08: address in stack 
+            - set rbp - 08: address in stack
+            - fix / dyn
         - bool:
             - relational operator: == != !
             - logical operators: && || and or
@@ -29,10 +32,12 @@
 - memory management:
     - heap allocation
     - stack allocation
+    - check allocation failure
     - garbage collector
     - normal mode
         - free function
     - garbage collection mode
+        - add bytes at left of pointer undecates how many variable is holding it
     - protect mode:
         - check all []
 
@@ -56,6 +61,7 @@
     - syntax:
         data_type func func_name(params ...):
             // code here ...
+    - if variable sent by refrence allocate there space in function code then push rbp to the stack
     - starts only with letter
     - take params by refre or value
     - variadic arguments
