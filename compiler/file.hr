@@ -1,4 +1,6 @@
 main:
-    char a = "abcd"
-    char b = "efg"
-    char s = a + b
+    fix:char stname = "mohammed"
+    dyn:char ndname = "mohammed"
+    int age = 25
+
+    output("stname: ", stname, " ndname: ", ndname, " age: ", age, "\n")
