@@ -1,15 +1,6 @@
 main:
-    int x
-    int y
-    x = 10
-    y = 5 + x + 2 +1
-    x = x + y
+    char stname = "mohammed"
+    char ndname = "mohammed"
+    int age = 25
 
-/*
-int x
-int y
-x = 10
-y = 5 + x + 2 +1
-x = x + y
-===========
-*/
+    output("stname: ", stname, " ndname: ", ndname, " age: ", age, "\n")
