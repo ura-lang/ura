@@ -16,6 +16,10 @@
 #define DEBUG 1
 #endif
 
+#define GREEN "\033[0;30m"
+#define RED "\033[0;31m"
+#define RESET "\033[0m"
+
 // structs, enums
 typedef struct Token Token;
 typedef struct Node Node;
@@ -78,6 +82,7 @@ enum Type
     if_,
     elif_,
     else_,
+    while_,
     // TODO: expect new line after :
     dots_,
 };
@@ -148,6 +153,7 @@ struct
     {sub_, "-"},
     {mul_, "*"},
     {div_, "/"},
+    {mod_, "%"},
     // parents, coma
     {lparent_, "("},
     {rparent_, ")"},
@@ -192,6 +198,7 @@ struct
     {if_, "if"},
     {else_, "else"},
     {elif_, "elif"},
+    {while_, "while"},
     {none_, "none"},
     {0, 0},
 };
@@ -201,9 +208,9 @@ void error(char *fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
-    fprintf(stderr, "\033[0;31m");
+    fprintf(stderr, "%s", RED);
     vfprintf(stderr, fmt, ap);
-    fprintf(stderr, "\033[0m\n");
+    fprintf(stderr, "%s\n", RESET);
     exit(1);
 };
 
@@ -390,9 +397,9 @@ void output(Token *token)
         print_asm("   /* call _putnbr */\n");
         if (token->ptr)
         {
-            print_asm("   mov   rax, QWORD PTR -%zu[rbp]\n", token->ptr);
-            print_asm("   mov   rdi, rax\n");
-            print_asm("   call  _putnbr\n");
+            print_asm("   mov     rax, QWORD PTR -%zu[rbp]\n", token->ptr);
+            print_asm("   mov     rdi, rax\n");
+            print_asm("   call    _putnbr\n");
         }
         else if (token->index_)
         {
@@ -415,8 +422,8 @@ void output(Token *token)
             print_asm("   movzx   eax, %cl\n", token->c);
         else
             error("output bool");
-        print_asm("   mov	  edi, eax\n");
-        print_asm("   call	  _putbool\n");
+        print_asm("   mov	   edi, eax\n");
+        print_asm("   call	   _putbool\n");
         break;
     }
     case float_:
@@ -490,6 +497,10 @@ Token *new_token(int s, int e, Type type, Type sub_type, size_t level)
             token->type = else_;
         else if (strcmp(token->name, "elif") == 0)
             token->type = elif_;
+        else if (strcmp(token->name, "while") == 0)
+            token->type = while_;
+        else if (strcmp(token->name, "func") == 0)
+            token->type = func_dec_;
         break;
     case char_:
         token->index_ = index_;
@@ -566,14 +577,18 @@ void build_tokens()
     //     e++;
     // TODO: main could any where
     size_t level = 0;
-    if (strncmp(&text[e], "main:\n", strlen("main:\n")))
-        error("main label with new line is required\n");
-    e += strlen("main:");
+    // error("main label with new line is required\n");
     while (text[e])
     {
         Token *token = NULL;
         Type sub_type = fix_;
         int s = e;
+        // TODO: handle main existence
+        if (strncmp(&text[e], "main:\n", strlen("main:\n")) == 0)
+        {
+            e += strlen("main:");
+            continue;
+        }
         // TODO: if level < 1 throw error for non functions
         if (text[e] == '\n')
         {
@@ -703,6 +718,13 @@ Node *new_node(Token *token)
     return new;
 }
 
+Node *copy_node(Node *node)
+{
+    Node *new = calloc(1, sizeof(Node));
+    memcpy(new, node, sizeof(Node));
+    return new;
+}
+
 Node *expr();
 Node *assign();     // =
 Node *logic();      // || or && and
@@ -763,24 +785,15 @@ Node *logic()
 {
     Node *left = equality();
     Token *token;
-#if 0
-    while (token = check(or_, 0))
-    {
-        Node *node = new_node(token);
-        node->right = left;
-        node->left = logic_and();
-        left = node;
-    }
-#else
+
     if (token = check(or_, and_, 0))
     {
         Node *node = new_node(token);
+        node->token->index_ = Label++;
         node->left = left;
         node->right = logic();
-        left = node;
-        // return node;
+        return node;
     }
-#endif
     return left;
 }
 
@@ -850,6 +863,23 @@ Node *mul_div()
         left = node;
     }
 #else
+    if (token = check(mod_, 0))
+    {
+        Node *right = mul_div();
+        Node *div = new_node(new_token(0, 0, div_, none_, token->level));
+
+        div->left = copy_node(left);
+        div->right = copy_node(right);
+        Node *mul = new_node(new_token(0, 0, mul_, none_, token->level));
+        mul->left = right;
+        mul->right = div;
+
+        token->type = sub_;
+        Node *node = new_node(token);
+        node->left = left;
+        node->right = mul;
+        return node;
+    }
     if (token = check(mul_, div_, 0))
     {
         Node *node = new_node(token);
@@ -897,10 +927,10 @@ Node *prime()
         {
             if (strcmp(DataTypes[i].name, token->name) == 0)
             {
-                // TODO: update this code , try using the approach in new token function
                 Type type = DataTypes[i].type;
                 Type sub_type = token->sub_type;
                 debug("find %s\n", type_to_string(DataTypes[i].type));
+                if(tokens[exe_pos])
                 node = new_node(expect(identifier_, 0));
                 node->token->type = type;
                 node->token->sub_type = sub_type;
@@ -909,8 +939,37 @@ Node *prime()
                 new_variable(node->token);
                 return node;
             }
+# if 0      // maybe it will be better to handle it ina seperate if statement, check new_token function
+            else if (strcmp(token->name, "func") == 0)
+            {
+                // token->type = func_dec_;
+                // Token *t;
+                
+                if (!(token = check(int_, char_, float_, bool_, 0)))
+                    error("a data type expected after func keyword");
+                // return data type
+                Type type = token->type;
+                token = expect(identifier_, 0);
+                node = new_node(token);
+                expect(lparent_);
+                node->left = new_node(NULL);
+                Node *tmp = node->left;
+                tmp->left = expr();
+                while (tokens[exe_pos]->type != eof_ && tokens[exe_pos]->type != lparent_)
+                {
+                    if (tokens[exe_pos]->type != eof_ && tokens[exe_pos]->type != lparent_)
+                        expect(coma_);
+                    tmp->right = new_node(NULL);
+                    tmp = tmp->right;
+                    tmp->left = expr();
+                }
+                expect(rparent_);
+                expect(dots_);
+                print_node(node, 0);
+                exit(1);
+            }
+#endif
         }
-#if 1
         Token *tmp_token;
         if (tmp_token = check(lparent_, 0))
         {
@@ -933,7 +992,6 @@ Node *prime()
             expect(rparent_);
             return node;
         }
-#endif
         char *name = token->name;
         token = get_var(name);
         if (!token)
@@ -951,78 +1009,106 @@ Node *prime()
 
     else if (token = check(if_, 0))
     {
+        /*
+            if:
+                left:
+                    left: condition
+                    right:
+                        left:  code
+                        right: (next node)
+                right: (next statement)
+                    elif:
+                        left:
+                            left: condition
+                            right:
+                                left:  code
+                                right: (next node)
+                        right:
+                            else:
+                                left:  code
+                                right: (next node)
+        */
         node = new_node(token);
-        node->left = new_node(NULL);
-        // node->token->index_ = Label++;
-        // Label++;
+        node->left = new_node(new_token(0, 0, none_, none_, node->token->level));
+        node->left->token->index_ = Label++;
+        node->token->index_ = Label++;
 
-        Node *curr = node->left;
-        curr->left = expr();
+        // the condition bloc
+        node->left->left = expr();
         expect(dots_);
-        Node *tmp = curr;
-        while (tokens[exe_pos]->level > node->token->level &&
-               tokens[exe_pos]->type != eof_ &&
-               tokens[exe_pos]->type != else_ &&
-               tokens[exe_pos]->type != elif_)
+        // statement bloc
+        Node *tmp = node->left;
+        while (
+            tokens[exe_pos]->level > node->token->level &&
+            tokens[exe_pos]->type != eof_)
         {
-            // debug("loop %k\n", tokens[exe_pos]);
             tmp->right = new_node(NULL);
             tmp = tmp->right;
             tmp->left = expr();
         }
+        // elif
+        Node *tmp0 = node;
         while (token = check(elif_, 0))
         {
-            Node *curr = node;
-            while (curr->right)
-                curr = curr->right;
-            // elif node
-            curr->right = new_node(token);
-            //  Label++;
+            tmp = tmp0;
+            tmp->right = new_node(token);
+            tmp0 = tmp->right;
+            tmp->right->token->index_ = Label++;
+            tmp->right->left = new_node(NULL);
+            tmp = tmp->right->left;
 
-            tmp = curr->right;
-            // elif left
-            tmp->left = new_node(NULL);
-            // curr->right->token->index_ = Label++;
-
-            tmp = tmp->left;
-            // elif statemnt
+            // condition
             tmp->left = expr();
             expect(dots_);
-
-            while (tokens[exe_pos]->level > token->level &&
-                   tokens[exe_pos]->type != eof_ &&
-                   tokens[exe_pos]->type != else_)
+            // bloc of code
+            while (tokens[exe_pos]->level > token->level && tokens[exe_pos]->type != eof_)
             {
-                // debug("loop %k\n", tokens[exe_pos]);
                 tmp->right = new_node(NULL);
                 tmp = tmp->right;
                 tmp->left = expr();
             }
         }
+        // else
+        tmp = tmp0;
         if (token = check(else_, 0))
         {
-            Node *curr = node;
-            while (curr->right)
-                curr = curr->right;
-            // else node
-            curr->right = new_node(token);
-            tmp = curr->right;
-            // bloc of code node
-            tmp->left = new_node(NULL);
-            tmp = tmp->left;
-
-            while (tokens[exe_pos]->level > token->level &&
-                   tokens[exe_pos]->type != eof_)
+            expect(dots_);
+            int i = 0;
+            while (tokens[exe_pos]->level > token->level && tokens[exe_pos]->type != eof_)
             {
-                // debug("loop %k\n", tokens[exe_pos]);
-                tmp->right = new_node(NULL);
+                // debug("loop \n");
+                if (i == 0)
+                {
+                    tmp->right = new_node(token);
+                    tmp->right->token->index_ = Label++;
+                    i++;
+                }
+                else
+                    tmp->right = new_node(NULL);
                 tmp = tmp->right;
                 tmp->left = expr();
             }
         }
     }
+    else if (token = check(while_, 0))
+    {
+        node = new_node(token);
+        node->token->index_ = Label++;
+        node->left = expr();
 
-    else // add Unexpected error message here
+        expect(dots_);
+        Node *tmp = node;
+        while (
+            tokens[exe_pos]->level > node->token->level &&
+            tokens[exe_pos]->type != eof_)
+        {
+            tmp->right = new_node(NULL);
+            tmp = tmp->right;
+            // tmp->token->index_ = Label++;
+            tmp->left = expr();
+        }
+    }
+    else // TODO: add Unexpected error message here
         error("%s in prime", token ? type_to_string(token->type) : "(null)");
 
     return node;
@@ -1085,6 +1171,7 @@ Token *get_var(char *name)
 
 Token *evaluate(Node *node)
 {
+    // debug("Evaluate %k\n", node->token);
     Token *left = NULL, *right = NULL;
     Type type = node->token->type;
     switch (type)
@@ -1463,7 +1550,13 @@ Token *evaluate(Node *node)
         else
         {
             debug("1. do %s between %k with %k\n", type_to_string(type), left, right);
+            // TODO: nested if statement maybe can cause problem ???
+#define BOOL_PTR 0
+#if BOOL_PTR
             node->token->ptr = (ptr += 1);
+#else
+            node->token->c = 'a';
+#endif
             char *str;
             switch (left->type)
             {
@@ -1482,15 +1575,17 @@ Token *evaluate(Node *node)
                 else
                     print_asm("%d\n", right->int_);
 
-                print_asm("   %s  al\n", type == equal_             ? "sete  "
-                                         : type == equal_           ? "setne"
-                                         : type == less_than_       ? "setl "
-                                         : type == less_than_equal_ ? "setle"
-                                         : type == grea_than_       ? "setg "
-                                         : type == grea_than_equal_ ? "setge"
-                                                                    : NULL);
+                print_asm("   %s   al\n", type == equal_             ? "sete "
+                                          : type == equal_           ? "setne"
+                                          : type == less_than_       ? "setl "
+                                          : type == less_than_equal_ ? "setle"
+                                          : type == grea_than_       ? "setg "
+                                          : type == grea_than_equal_ ? "setge"
+                                                                     : NULL);
 
+#if BOOL_PTR
                 print_asm("   mov     BYTE PTR -%zu[rbp], al\n", node->token->ptr);
+#endif
                 break;
             case float_:
                 if ((type == less_than_ && (type = grea_than_)) ||
@@ -1541,7 +1636,9 @@ Token *evaluate(Node *node)
                         print_asm("%zu\n", right->float_);
                     print_asm("   cmovne  eax, edx\n");
                 }
+#if BOOL_PTR
                 print_asm("   mov     BYTE PTR -%zu[rbp], al\n", node->token->ptr);
+#endif
                 break;
             case char_:
                 if (type != equal_)
@@ -1566,7 +1663,9 @@ Token *evaluate(Node *node)
                 else
                     error("in char equal 2");
                 print_asm("   call	  _strcmp\n");
+#if BOOL_PTR
                 print_asm("   mov     BYTE PTR -%zu[rbp], al\n", node->token->ptr);
+#endif
                 break;
             default:
                 error("logic operation 4");
@@ -1578,111 +1677,53 @@ Token *evaluate(Node *node)
     case and_:
     case or_:
     {
-        size_t True_label = Label++;
-        size_t False_label = Label++;
-        left = evaluate(node->left);
-        // node->token->index_ = (Label++);
-        node->token->ptr = (ptr += 1);
+        Node *tmp = node;
+        print_node(node, 0);
+        // last right is last node in or/and
+        int i = 0;
+        while (tmp->token->type == and_ || tmp->token->type == or_)
+        {
+            left = evaluate(tmp->left);
+            if (left->type != bool_)
+                error("0.Expected boolean value");
 
+            print_asm("   /* %s operation %d */\n", type_to_string(tmp->token->type), i++);
+            if (left->ptr)
+                print_asm("   cmp     BYTE PTR -%zu[rbp], 1\n", left->ptr);
+            else if (left->c)
+                print_asm("   cmp     %cl, 1\n", left->c);
+            else // TODO: handle if has value is True or False
+            {
+                print_asm("   mov     al, %d\n", left->bool_);
+                print_asm("   cmp     al, 1\n");
+            }
+            if (tmp->token->type == or_)
+                print_asm("   je      %s%zu\n", Label_name, node->token->index_);
+            else if (tmp->token->type == and_)
+                print_asm("   jne     %s%zu\n", Label_name, node->token->index_);
+            tmp = tmp->right;
+            if (tmp->token->type == and_ || tmp->token->type == or_)
+                print_asm("%s%zu:\n", Label_name, tmp->token->index_);
+        }
+        left = evaluate(tmp);
         if (left->type != bool_)
             error("0.Expected boolean value");
-
-        if (type == or_)
-        {
-            print_asm("   /*or operation 1*/\n");
-            if (left->ptr)
-                print_asm("   cmp     BYTE PTR -%zu[rbp], 1\n", left->ptr);
-            else if (left->c)
-                print_asm("   cmp     %cl, 1\n", left->c);
-            else // TODO: handle if has value is True or False
-            {
-                print_asm("   mov     al, %d\n", left->bool_);
-                print_asm("   cmp     al, 1\n");
-            }
-            print_asm("   je      %s%zu\n", Label_name, True_label);
-            node->token->type = bool_;
-            print_asm("   mov     BYTE PTR -%zu[rbp], 0\n", node->token->ptr);
-            right = evaluate(node->right);
-            if (right->type != bool_)
-                error("0.Expected boolean value");
-            print_asm("   /*or operation 2*/\n");
-            if (right->ptr)
-                print_asm("   cmp     BYTE PTR -%zu[rbp], 1\n", right->ptr);
-            else if (right->c)
-                print_asm("   cmp     %cl, 1\n", right->c);
-            else // TODO: handle if has value is True or False
-            {
-                print_asm("   mov     al, %d\n", right->bool_);
-                print_asm("   cmp     al, 1\n");
-            }
-            print_asm("   je      %s%zu\n", Label_name, True_label);
-            print_asm("   jmp     %s%zu\n", Label_name, node->token->index_);
-            print_asm("%s%zu:\n", Label_name, True_label);
-            print_asm("   mov     BYTE PTR -%zu[rbp], 1\n", node->token->ptr);
-            print_asm("%s%zu:\n", Label_name, node->token->index_);
-        }
-        else if (type == and_)
-        {
-            print_asm("   /*and operation 1*/\n");
-            if (left->ptr)
-                print_asm("   cmp     BYTE PTR -%zu[rbp], 1\n", left->ptr);
-            else if (left->c)
-                print_asm("   cmp     %cl, 1\n", left->c);
-            else // TODO: handle if has value is True or False
-            {
-                print_asm("   mov     al, %d\n", left->bool_);
-                print_asm("   cmp     al, 1\n");
-            }
-            print_asm("   je      %s%zu\n", Label_name, True_label);
-            print_asm("   jmp     %s%zu\n", Label_name, False_label);
-
-            node->token->type = bool_;
-            print_asm("%s%zu:\n", Label_name, True_label);
-            print_asm("   mov     BYTE PTR -%zu[rbp], 1\n", node->token->ptr);
-            right = evaluate(node->right);
-            if (right->type != bool_)
-                error("0.Expected boolean value");
-            print_asm("   /*and operation 2*/\n");
-            if (right->ptr)
-                print_asm("   cmp     BYTE PTR -%zu[rbp], 1\n", right->ptr);
-            else if (right->c)
-                print_asm("   cmp     %cl, 1\n", right->c);
-            else // TODO: handle if has value is True or False
-            {
-                print_asm("   mov     al, %d\n", right->bool_);
-                print_asm("   cmp     al, 1\n");
-            }
-            print_asm("   jne     %s%zu\n", Label_name, False_label);
-            print_asm("   jmp     %s%zu\n", Label_name, node->token->index_);
-            print_asm("%s%zu:\n", Label_name, False_label);
-            print_asm("   mov     BYTE PTR -%zu[rbp], 0\n", node->token->ptr);
-            print_asm("%s%zu:\n", Label_name, node->token->index_);
-        }
-
+        print_asm("%s%zu:\n", Label_name, node->token->index_);
+        node->token->c = 'a';
+        node->token->type = bool_;
         break;
     }
-
     case if_:
     {
-        // current
-        // node->token->index_ = Label++;
-        // size_t end_label = Label++;
-
-        // Node *tmp0 = node;
-        // while (tmp0)
-        // {
-        //     tmp0 = tmp0->right;
-        //     size++;
-        // }
-        printf("evaluate if\n");
+        // printf("evaluate if\n");
         Node *curr = node->left;
+
         left = evaluate(curr->left);
         // size_t if_ptr = left->ptr;
         if (left->type != bool_)
             error("Expected a valid condition in if statment");
 
-        print_asm("   /* if statement*/\n");
-        print_asm("%s%zu:\n", Label_name, node->token->index_);
+        print_asm("%s%zu: %43s\n", Label_name, node->token->index_, "/* if statement */");
         if (left->ptr)
             print_asm("   cmp     BYTE PTR -%zu[rbp], 1\n", left->ptr);
         else if (left->c)
@@ -1692,80 +1733,102 @@ Token *evaluate(Node *node)
             print_asm("   mov     al, %d\n", left->bool_);
             print_asm("   cmp     al, 1\n");
         }
-        print_asm("   jne     %s%zu /*jump next*/\n", Label_name, node->token->index_ + 1);
-        Node *tmp = curr->right;
+        if (node->right)
+            print_asm("   jne     %s%zu %39s\n", Label_name, node->right->token->index_, "/* jmp next statement */");
+        else
+            print_asm("   jne     %s%zu %15s\n", Label_name, node->left->token->index_, "/* jmp end statemnt */");
+        curr = curr->right;
         // if statment bloc
+        while (curr)
+        {
+            evaluate(curr->left);
+            curr = curr->right;
+        }
+        if (node->right)
+            print_asm("   jmp     %s%zu %38s\n", Label_name, node->left->token->index_, "/* jmp end statement */");
+
+        // elif / else statement
+        curr = node->right;
+        while (curr)
+        {
+            if (curr->token->type == elif_)
+            {
+                // evaluate elif
+                print_asm("%s%zu: %45s\n", Label_name, curr->token->index_, "/* elif statement */");
+                Node *tmp = curr->left;
+
+                left = evaluate(tmp->left);
+                // size_t if_ptr = left->ptr;
+                if (left->type != bool_)
+                    error("Expected a valid condition in if statment");
+                if (left->ptr)
+                    print_asm("   cmp     BYTE PTR -%zu[rbp], 1\n", left->ptr);
+                else if (left->c)
+                    print_asm("   cmp     %cl, 1\n", left->c);
+                else
+                {
+                    print_asm("   mov     al, %d\n", left->bool_);
+                    print_asm("   cmp     al, 1\n");
+                }
+                if (curr->right)
+                    print_asm("   jne     %s%zu %39s\n", Label_name, curr->right->token->index_, "/* jmp next statement */");
+                else
+                    print_asm("   jne     %s%zu %38s\n", Label_name, node->left->token->index_, "/* jmp end statemnt */");
+                tmp = tmp->right;
+                while (tmp)
+                {
+                    evaluate(tmp->left);
+                    tmp = tmp->right;
+                }
+                if (curr->right)
+                    print_asm("   jmp     %s%zu %38s\n", Label_name, node->left->token->index_, "/* jmp end statement */");
+                curr = curr->right;
+            }
+            else if (curr->token->type == else_)
+            {
+                print_asm("%s%zu: %45s\n", Label_name, curr->token->index_, "/* else statement */");
+                while (curr)
+                {
+                    evaluate(curr->left);
+                    curr = curr->right;
+                }
+            }
+        }
+        // end statement bloc
+        print_asm("%s%zu: %44s\n", Label_name, node->left->token->index_, "/* end statement */");
+
+        break;
+    }
+    case while_:
+    {
+        size_t Loop = Label++;
+        print_asm("   jmp     %s%zu %46s\n", Label_name, node->token->index_, "/* jmp to while loop condition*/");
+        // while loop bloc
+        print_asm("%s%zu: %44s\n", Label_name, Loop, "/* while loop bloc*/");
+        Node *tmp = node->right;
         while (tmp)
         {
             evaluate(tmp->left);
             tmp = tmp->right;
         }
-        print_asm("   jmp     %s%zu \n", Label_name, node->token->index_ + 1);
-
-        curr = node->right;
-        // else / elif statament bloc
-        while (curr)
+        // while loop condition
+        print_asm("%s%zu: %53s\n", Label_name, node->token->index_, "/* while loop condition */");
+        left = evaluate(node->left);
+        if (left->type != bool_)
+            error("Expected a valid condition in if statment");
+        if (left->ptr)
+            print_asm("   cmp     BYTE PTR -%zu[rbp], 1\n", left->ptr);
+        else if (left->c)
+            print_asm("   cmp     %cl, 1\n", left->c);
+        else
         {
-
-            if (curr->token->type == elif_)
-            {
-                tmp = curr->left;
-                node->token->index_ = (Label++);
-                left = evaluate(tmp->left);
-                if (left->type != bool_)
-                    error("Expected a valid condition in elif statment");
-
-                print_asm("   /* elif statement*/\n");
-                print_asm("%s%zu:\n", Label_name, node->token->index_);
-                if (left->ptr)
-                    print_asm("   cmp     BYTE PTR -%zu[rbp], 1\n", left->ptr);
-                else if (left->c)
-                    print_asm("   cmp     %cl, 1\n", left->c);
-                else
-                {
-                    print_asm("   mov     al, %d\n", left->bool_);
-                    print_asm("   cmp     al, 1\n");
-                }
-                print_asm("   jne     %s%zu /*jump next*/\n", Label_name, node->token->index_ + 1);
-                tmp = tmp->right;
-                while (tmp)
-                {
-                    evaluate(tmp->left);
-                    tmp = tmp->right;
-                }
-                // print_asm("   jmp     %s%zu /*jump to the end*/\n", Label_name, end_label);
-            }
-            else if (curr->token->type == else_)
-            {
-                tmp = curr->left;
-                node->token->index_ = (Label++);
-
-                print_asm("   /* else statement*/\n");
-                print_asm("%s%zu:\n", Label_name, node->token->index_);
-                if (left->ptr)
-                    print_asm("   cmp     BYTE PTR -%zu[rbp], 1\n", left->ptr);
-                else if (left->c)
-                    print_asm("   cmp     %cl, 1\n", left->c);
-                else
-                {
-                    print_asm("   mov     al, %d\n", left->bool_);
-                    print_asm("   cmp     al, 1\n");
-                }
-                // print_asm("   je     %s%zu /*jump end*/\n", Label_name, end_label );
-                tmp = tmp->right;
-                while (tmp)
-                {
-                    evaluate(tmp->left);
-                    tmp = tmp->right;
-                }
-                // print_asm("   jmp    %s%zu /*jump to the end*/\n", Label_name, size);
-            }
-            curr = curr->right;
+            print_asm("   mov     al, %d\n", left->bool_);
+            print_asm("   cmp     al, 1\n");
         }
-        return left;
+        print_asm("   je      %s%zu %43s\n", Label_name, Loop, "/* je to while loop bloc*/");
+        // exit(1);
         break;
     }
-
     case func_call_:
     {
         debug("found function call has name '%s'\n", node->token->name);
