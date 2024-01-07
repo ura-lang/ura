@@ -28,6 +28,8 @@ typedef enum Type Type;
 // stupid implicit declaration error
 Token *get_var(char *name);
 Token *evaluate(Node *node);
+void print_node(Node *node, int level);
+Node *copy_node(Node *node);
 
 enum Type
 {
@@ -75,6 +77,7 @@ enum Type
     identifier_,
     neg_,
     // function
+    main_,
     func_dec_,
     func_call_,
     coma_,
@@ -189,6 +192,7 @@ struct
 } Random[] = {
     {eof_, "EOF"},
     {identifier_, "identifier"},
+    {main_, "main"},
     // function
     {func_dec_, "function declaration"},
     {func_call_, "function call"},
@@ -319,6 +323,12 @@ void debug(char *conv, ...)
                         fprintf(stdout, "(null)");
                     break;
                 }
+                // case 'n':
+                // {
+                //     Node *node = (Node*)va_arg(args, Node*);
+
+                //     break;
+                // }
                 default:
                     error("in debug function");
                     break;
@@ -336,25 +346,25 @@ void debug(char *conv, ...)
 FILE *file;
 char *text;
 
-// tokens
-Token **tokens;
+// TOKENS
+Token **TOKENS;
 int tk_len;
 int tk_pos;
 int exe_pos;
 
-// variables
-Token **variables;
+// VARIABLES
+Token **VARIABLES;
 int var_len;
 int var_pos;
 uintptr_t ptr;
 size_t index_;
-/*
-TODO:
-    protect Label index, putstr and putnbr ...
-    may cause problems
-*/
-// built ins
 
+// FUNCTIONS
+Node **FUNCTIONS;
+int func_len;
+int func_pos;
+
+// built ins
 size_t Label;
 char *Label_name;
 
@@ -464,14 +474,27 @@ Token *new_token(int s, int e, Type type, Type sub_type, size_t level)
     if (tk_pos + 10 > tk_len)
     {
         Token **tmp = calloc(tk_len * 2, sizeof(Token *));
-        memcpy(tmp, tokens, tk_len * sizeof(Token *));
-        free(tokens);
-        tokens = tmp;
+        memcpy(tmp, TOKENS, tk_len * sizeof(Token *));
+        free(TOKENS);
+        TOKENS = tmp;
         tk_len *= 2;
     }
     token->type = type;
     token->sub_type = sub_type;
     token->level = level;
+    struct
+    {
+        char *name;
+        Type type;
+    } Specials[] = {
+        {"and", and_},
+        {"or", or_},
+        {"if", if_},
+        {"else", else_},
+        {"elif", elif_},
+        {"while", while_},
+        {"func", func_dec_},
+        {0, 0}};
     switch (type)
     {
     case identifier_:
@@ -487,20 +510,12 @@ Token *new_token(int s, int e, Type type, Type sub_type, size_t level)
             token->type = bool_;
             token->bool_ = false;
         }
-        else if (strcmp(token->name, "and") == 0)
-            token->type = and_;
-        else if (strcmp(token->name, "or") == 0)
-            token->type = or_;
-        else if (strcmp(token->name, "if") == 0)
-            token->type = if_;
-        else if (strcmp(token->name, "else") == 0)
-            token->type = else_;
-        else if (strcmp(token->name, "elif") == 0)
-            token->type = elif_;
-        else if (strcmp(token->name, "while") == 0)
-            token->type = while_;
-        else if (strcmp(token->name, "func") == 0)
-            token->type = func_dec_;
+        for (int i = 0; Specials[i].name; i++)
+            if (strcmp(Specials[i].name, token->name) == 0)
+            {
+                token->type = Specials[i].type;
+                break;
+            }
         break;
     case char_:
         token->index_ = index_;
@@ -528,7 +543,7 @@ Token *new_token(int s, int e, Type type, Type sub_type, size_t level)
         break;
     }
     debug("token %k \n", token);
-    return (tokens[tk_pos++] = token);
+    return (TOKENS[tk_pos++] = token);
 }
 
 Token *new_variable(Token *token)
@@ -560,13 +575,49 @@ Token *new_variable(Token *token)
     if (var_pos + 10 > var_len)
     {
         Token **tmp = calloc(var_len * 2, sizeof(Token *));
-        memcpy(tmp, variables, var_len * sizeof(Token *));
-        free(variables);
-        variables = tmp;
+        memcpy(tmp, VARIABLES, var_len * sizeof(Token *));
+        free(VARIABLES);
+        VARIABLES = tmp;
         var_len *= 2;
     }
     debug("new variable %k in ptr: %zu\n", token, token->ptr);
-    return (variables[var_pos++] = token);
+    return (VARIABLES[var_pos++] = token);
+}
+
+Token *get_var(char *name)
+{
+    for (int i = 0; i < var_pos; i++)
+        if (VARIABLES[i]->name && strcmp(VARIABLES[i]->name, name) == 0)
+            return VARIABLES[i];
+    return NULL;
+}
+
+Node *new_func(Node *node)
+{
+    if (func_pos + 10 > func_len)
+    {
+        Node **tmp = calloc(func_len * 2, sizeof(Node *));
+        memcpy(tmp, FUNCTIONS, func_len * sizeof(Node *));
+        free(FUNCTIONS);
+        FUNCTIONS = tmp;
+        func_len *= 2;
+    }
+    debug("new function, name: %s, return type: %s\n", node->token->name, type_to_string(node->token->type));
+    print_node(node, 1);
+    return (FUNCTIONS[func_pos++] = copy_node(node));
+}
+
+Node *get_func(char *name)
+{
+    debug("call get func find: %s\n", name);
+    for (int i = 0; i < func_pos; i++)
+        if (FUNCTIONS[i]->token->name && strcmp(FUNCTIONS[i]->token->name, name) == 0)
+        {
+            debug(">>>>>>>>>>>>> found\n");
+            return FUNCTIONS[i];
+        }
+    debug(">>>>>>>>>>>>> Not found\n");
+    return NULL;
 }
 
 void build_tokens()
@@ -584,16 +635,18 @@ void build_tokens()
         Type sub_type = fix_;
         int s = e;
         // TODO: handle main existence
-        if (strncmp(&text[e], "main:\n", strlen("main:\n")) == 0)
-        {
-            e += strlen("main:");
-            continue;
-        }
+        // if (strncmp(&text[e], "main:\n", strlen("main:\n")) == 0)
+        // {
+        //     e += strlen("main:");
+        //     continue;
+        // }
         // TODO: if level < 1 throw error for non functions
         if (text[e] == '\n')
         {
-            e++;
+            while (text[e] == '\n')
+                e++;
             level = 0;
+            s = e;
             while (text[e] != '\n' && isspace(text[e]))
                 e++;
             debug("found space with lenght %d\n", e - s);
@@ -741,8 +794,8 @@ Token *check(Type type, ...)
     va_start(ap, type);
     while (type)
     {
-        if (type == tokens[exe_pos]->type)
-            return tokens[exe_pos++];
+        if (type == TOKENS[exe_pos]->type)
+            return TOKENS[exe_pos++];
         type = va_arg(ap, Type);
     }
     return NULL;
@@ -754,8 +807,8 @@ Token *expect(Type type, ...)
     va_start(ap, type);
     while (type)
     {
-        if (type == tokens[exe_pos]->type)
-            return tokens[exe_pos++];
+        if (type == TOKENS[exe_pos]->type)
+            return TOKENS[exe_pos++];
         type = va_arg(ap, Type);
     }
     error("Unexpected %s\n", type_to_string(type));
@@ -930,72 +983,49 @@ Node *prime()
                 Type type = DataTypes[i].type;
                 Type sub_type = token->sub_type;
                 debug("find %s\n", type_to_string(DataTypes[i].type));
-                if(tokens[exe_pos])
-                node = new_node(expect(identifier_, 0));
+                if (TOKENS[exe_pos])
+                    node = new_node(expect(identifier_, 0));
                 node->token->type = type;
                 node->token->sub_type = sub_type;
-                if (get_var(node->token->name))
-                    error("redefinition of variable");
-                new_variable(node->token);
+
                 return node;
             }
-# if 0      // maybe it will be better to handle it ina seperate if statement, check new_token function
-            else if (strcmp(token->name, "func") == 0)
-            {
-                // token->type = func_dec_;
-                // Token *t;
-                
-                if (!(token = check(int_, char_, float_, bool_, 0)))
-                    error("a data type expected after func keyword");
-                // return data type
-                Type type = token->type;
-                token = expect(identifier_, 0);
-                node = new_node(token);
-                expect(lparent_);
-                node->left = new_node(NULL);
-                Node *tmp = node->left;
-                tmp->left = expr();
-                while (tokens[exe_pos]->type != eof_ && tokens[exe_pos]->type != lparent_)
-                {
-                    if (tokens[exe_pos]->type != eof_ && tokens[exe_pos]->type != lparent_)
-                        expect(coma_);
-                    tmp->right = new_node(NULL);
-                    tmp = tmp->right;
-                    tmp->left = expr();
-                }
-                expect(rparent_);
-                expect(dots_);
-                print_node(node, 0);
-                exit(1);
-            }
-#endif
         }
         Token *tmp_token;
         if (tmp_token = check(lparent_, 0))
         {
-            debug("found function\n");
-            /*
-                TODO:
-                    + function call
-                    + function declaration
-            */
+            // debug("found function\n");
             node = new_node(token);
+            /*
+                TODOS:
+                    + check main redefinition
+            */
             node->token->type = func_call_;
-            node->left = expr();
-            Node *tmp_node = node;
-            while (tmp_token = check(coma_))
+            Node *tmp = node;
+            while (TOKENS[exe_pos]->type != rparent_ && TOKENS[exe_pos]->type != eof_)
             {
-                tmp_node->right = new_node(tmp_token);
-                tmp_node->right->left = expr();
-                tmp_node = tmp_node->right;
+                tmp->left = expr();
+                if (TOKENS[exe_pos]->type == rparent_)
+                    break;
+                tmp->right = new_node(token);
+                tmp = tmp->right;
+                expect(coma_);
             }
             expect(rparent_);
+            if (strcmp(node->token->name, "main") == 0)
+            {
+                expect(dots_);
+                tmp = node;
+                while (TOKENS[exe_pos]->level > node->token->level && TOKENS[exe_pos]->type != eof_)
+                {
+                    tmp->right = new_node(NULL);
+                    tmp = tmp->right;
+                    tmp->left = expr();
+                }
+                // node->token->type = func_dec_;
+            }
             return node;
         }
-        char *name = token->name;
-        token = get_var(name);
-        if (!token)
-            error("Undeclared variable '%s'", name);
         node = new_node(token);
     }
     else if (token = check(lparent_, 0))
@@ -1006,7 +1036,6 @@ Node *prime()
     }
     else if (token = check(char_, int_, float_, eof_, bool_, 0))
         node = new_node(token);
-
     else if (token = check(if_, 0))
     {
         /*
@@ -1038,9 +1067,7 @@ Node *prime()
         expect(dots_);
         // statement bloc
         Node *tmp = node->left;
-        while (
-            tokens[exe_pos]->level > node->token->level &&
-            tokens[exe_pos]->type != eof_)
+        while (TOKENS[exe_pos]->level > node->token->level && TOKENS[exe_pos]->type != eof_)
         {
             tmp->right = new_node(NULL);
             tmp = tmp->right;
@@ -1061,7 +1088,7 @@ Node *prime()
             tmp->left = expr();
             expect(dots_);
             // bloc of code
-            while (tokens[exe_pos]->level > token->level && tokens[exe_pos]->type != eof_)
+            while (TOKENS[exe_pos]->level > token->level && TOKENS[exe_pos]->type != eof_)
             {
                 tmp->right = new_node(NULL);
                 tmp = tmp->right;
@@ -1074,7 +1101,7 @@ Node *prime()
         {
             expect(dots_);
             int i = 0;
-            while (tokens[exe_pos]->level > token->level && tokens[exe_pos]->type != eof_)
+            while (TOKENS[exe_pos]->level > token->level && TOKENS[exe_pos]->type != eof_)
             {
                 // debug("loop \n");
                 if (i == 0)
@@ -1099,8 +1126,8 @@ Node *prime()
         expect(dots_);
         Node *tmp = node;
         while (
-            tokens[exe_pos]->level > node->token->level &&
-            tokens[exe_pos]->type != eof_)
+            TOKENS[exe_pos]->level > node->token->level &&
+            TOKENS[exe_pos]->type != eof_)
         {
             tmp->right = new_node(NULL);
             tmp = tmp->right;
@@ -1108,9 +1135,61 @@ Node *prime()
             tmp->left = expr();
         }
     }
+    else if (token = check(func_dec_, 0))
+    {
+        if (!(token = check(identifier_, 0)))
+            error("Expected data type after function declaration");
+        for (int i = 0; DataTypes[i].name; i++)
+        {
+            if (strcmp(DataTypes[i].name, token->name) == 0)
+            {
+                token->type = DataTypes[i].type;
+                break;
+            }
+        }
+        if (token->type != int_ && token->type != float_ && token->type != bool_ && token->type != char_)
+            error("Expected a valid datatype for function declaration");
+        Type type = token->type;
+        if (!(token = expect(identifier_, 0)))
+            error("Expected name for function declaration");
+        node = new_node(token);
+        if (get_func(node->token->name))
+            error("redefinition of function");
+        node->token->type = func_dec_;
+        node->token->sub_type = type;
+        expect(lparent_);
+#if 0
+        if(TOKENS[exe_pos]->type != rparent_)
+        {
+            // TODO: optimize this code
+            node->left = new_node(NULL);
+            Node *tmp = node->left;
+            while(TOKENS[exe_pos]->type != eof_ && TOKENS[exe_pos]->type != rparent_)
+            {
+                tmp->right = new_node(NULL);
+                tmp = tmp->right;
+                tmp->left = expr();
+                if(TOKENS[exe_pos]->type = coma_)
+                    exe_pos++;
+            }
+        }
+#endif
+        expect(rparent_);
+        expect(dots_);
+        Node *tmp = node;
+        while (TOKENS[exe_pos]->level > node->token->level && TOKENS[exe_pos]->type != eof_)
+        {
+            tmp->right = new_node(NULL);
+            tmp = tmp->right;
+            tmp->left = expr();
+        }
+        debug("call new func\n");
+        print_node(node, 1);
+        // exit(1);
+        new_func(node);
+    }
     else // TODO: add Unexpected error message here
         error("%s in prime", token ? type_to_string(token->type) : "(null)");
-
     return node;
 }
 
@@ -1122,13 +1201,9 @@ void initialize()
     print_asm(".include \"import/header.s\"\n\n");
     print_asm(".text\n");
     print_asm(".globl	main\n\n");
-    print_asm("main:\n");
-    print_asm("   push    rbp\n");
-    print_asm("   mov     rbp, rsp\n");
-    print_asm("   sub     rsp, %zu\n", rsp);
 
     Node *curr = NULL;
-    while (tokens[exe_pos]->type != eof_)
+    while (TOKENS[exe_pos]->type != eof_)
     {
         Label_name = "main";
         curr = expr();
@@ -1144,29 +1219,21 @@ void finalize()
 #if 0
     print_asm("   mov     rax, 0\n");
 #else
-    print_asm("\n");
+    // print_asm("\n");
 #endif
-    print_asm("   leave\n");
-    print_asm("   ret\n\n");
+    // print_asm("   leave\n");
+    // print_asm("   ret\n\n");
     for (int i = 0; i < tk_pos; i++)
     {
         // test char variable before making any modification
-        if (!tokens[i]->name && tokens[i]->index_ && tokens[i]->type == char_)
-            print_asm("STR%zu: .string \"%s\"\n", tokens[i]->index_, tokens[i]->char_);
-        if (!tokens[i]->name && tokens[i]->index_ && tokens[i]->type == float_)
-            print_asm("FLT%zu: .long %zu /* %f */\n", tokens[i]->index_,
-                      *((float *)(&tokens[i]->float_)),
-                      tokens[i]->float_);
+        if (!TOKENS[i]->name && TOKENS[i]->index_ && TOKENS[i]->type == char_)
+            print_asm("STR%zu: .string \"%s\"\n", TOKENS[i]->index_, TOKENS[i]->char_);
+        if (!TOKENS[i]->name && TOKENS[i]->index_ && TOKENS[i]->type == float_)
+            print_asm("FLT%zu: .long %zu /* %f */\n", TOKENS[i]->index_,
+                      *((float *)(&TOKENS[i]->float_)),
+                      TOKENS[i]->float_);
     }
     print_asm(".section	.note.GNU-stack,\"\",@progbits\n");
-}
-
-Token *get_var(char *name)
-{
-    for (int i = 0; i < var_pos; i++)
-        if (variables[i]->name && strcmp(variables[i]->name, name) == 0)
-            return variables[i];
-    return NULL;
 }
 
 Token *evaluate(Node *node)
@@ -1177,11 +1244,26 @@ Token *evaluate(Node *node)
     switch (type)
     {
     case identifier_:
+    {
+        left = get_var(node->token->name);
+        if (!left)
+            error("Undeclared variable '%s'", node->token->name);
+        node->token = left;
+        break;
+    }
     case char_:
     case float_:
     case int_:
     case bool_:
+    {
+        if (node->token->name)
+        {
+            if (get_var(node->token->name))
+                error("redefinition of variable");
+            new_variable(node->token);
+        }
         break;
+    }
     case neg_:
     {
         // TODO: negative float has a different behaviour !!!
@@ -1259,7 +1341,7 @@ Token *evaluate(Node *node)
                           left->ptr, right->int_, left->name);
             break;
         case float_:
-            // TODO: check xmms, with multiple variables
+            // TODO: check xmms, with multiple VARIABLES
             if (right->ptr)
             {
                 print_asm("   movss   xmm1, DWORD PTR -%zu[rbp]\n", right->ptr);
@@ -1560,7 +1642,7 @@ Token *evaluate(Node *node)
             char *str;
             switch (left->type)
             {
-            // TODO: handle heap allocated variables
+            // TODO: handle heap allocated VARIABLES
             case int_:
                 // set left
                 print_asm("   mov     rax, ");
@@ -1832,11 +1914,11 @@ Token *evaluate(Node *node)
     case func_call_:
     {
         debug("found function call has name '%s'\n", node->token->name);
+        // exit(1);
         if (strncmp("output", node->token->name, strlen("output")) == 0)
         {
             debug("found output\n");
             Node *tmp = node;
-
             while (tmp)
             {
                 output(evaluate(tmp->left));
@@ -1844,8 +1926,50 @@ Token *evaluate(Node *node)
                 // printf("loop\n");
                 tmp = tmp->right;
             }
-            // exit(0);
         }
+        else if (strncmp("main", node->token->name, strlen("main")) == 0)
+        {
+            debug("found main\n");
+            print_asm("main:\n");
+            print_asm("   push    rbp\n");
+            print_asm("   mov     rbp, rsp\n");
+            print_asm("   sub     rsp, %zu\n", rsp);
+            Node *tmp = node->right;
+            while (tmp)
+            {
+                debug("loop\n");
+                evaluate(tmp->left);
+                // debug("%k\n",tmp->token);
+                // printf("loop\n");
+                tmp = tmp->right;
+            }
+            print_asm("   leave\n");
+            print_asm("   ret\n\n");
+            // exit(1);
+        }
+        else
+        {
+            print_asm("   call %s\n", node->token->name);
+            // get function from FUNCTIONS
+            // print_asm("%s:\n", node->token->name);
+
+        }
+        break;
+    }
+    case func_dec_:
+    {
+        Label_name = node->token->name;
+        debug("found function declaration has name '%s'\n", node->token->name);
+        print_asm("\n%s:\n", node->token->name);
+        Node *tmp = node->right;
+        while(tmp)
+        {
+            evaluate(tmp->left);
+            tmp = tmp->right;
+        }
+        print_asm("   leave\n");
+        print_asm("   ret\n\n");
+        Label_name = "main";
         break;
     }
     default:
@@ -1900,9 +2024,11 @@ int main(int argc, char **argv)
     debug("%s\n\n", text);
     Label = 1;
     index_ = 1;
-    tk_len = var_len = 100;
-    tokens = calloc(tk_len, sizeof(Token *));
-    variables = calloc(tk_len, sizeof(Token *));
+
+    tk_len = var_len = func_len = 100;
+    TOKENS = calloc(tk_len, sizeof(Token *));
+    VARIABLES = calloc(tk_len, sizeof(Token *));
+    FUNCTIONS = calloc(func_len, sizeof(Node *));
     build_tokens();
     debug("\n");
     free(text);
