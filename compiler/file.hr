@@ -1,10 +1,8 @@
-func int sayHi():
-    int y = 7
-    if y == 7:
-        output("is seven\n")
-    else:
-        output("is not seven\n")
+func int sayHi(int x, int y, int z):
+    output("x: ", x, " y: ", y, " z: ", z, "\n")
 
 main():
     int x = 10
-    sayHi()
+    int y = 5
+    int z = 7
+    sayHi(x, y, z)

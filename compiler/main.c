@@ -16,13 +16,15 @@
 #define DEBUG 1
 #endif
 
-#define GREEN "\033[0;30m"
+#define YELLOW "\033[1;33m"
+#define GREEN "\033[0;32m"
 #define RED "\033[0;31m"
 #define RESET "\033[0m"
 
-// structs, enums
+// typedefs
 typedef struct Token Token;
 typedef struct Node Node;
+typedef struct Label Label;
 typedef enum Type Type;
 
 // stupid implicit declaration error
@@ -110,7 +112,6 @@ struct Token
         {
             bool bool_;
             char c;
-            size_t Label;
         };
     };
 };
@@ -314,7 +315,6 @@ void debug(char *conv, ...)
                                 fprintf(stdout, "%s ", token->bool_ ? "True" : "False");
                                 break;
                             default:
-                                // ft_putstr(stdout, "Unkown");
                                 break;
                             }
                         fprintf(stdout, " in LVL%zu", token->level);
@@ -323,12 +323,6 @@ void debug(char *conv, ...)
                         fprintf(stdout, "(null)");
                     break;
                 }
-                // case 'n':
-                // {
-                //     Node *node = (Node*)va_arg(args, Node*);
-
-                //     break;
-                // }
                 default:
                     error("in debug function");
                     break;
@@ -342,33 +336,7 @@ void debug(char *conv, ...)
 #endif
 }
 
-// file
-FILE *file;
-char *text;
-
-// TOKENS
-Token **TOKENS;
-int tk_len;
-int tk_pos;
-int exe_pos;
-
-// VARIABLES
-Token **VARIABLES;
-int var_len;
-int var_pos;
-uintptr_t ptr;
-size_t index_;
-
-// FUNCTIONS
-Node **FUNCTIONS;
-int func_len;
-int func_pos;
-
-// built ins
-size_t Label;
-char *Label_name;
-
-size_t rsp;
+// utils
 FILE *asm_fd;
 void print_asm(char *fmt, ...)
 {
@@ -377,9 +345,25 @@ void print_asm(char *fmt, ...)
     vfprintf(asm_fd, fmt, ap);
 }
 
+char *strjoin(char *string1, char *string2, char *string3, char *string4)
+{
+    size_t len = 0;
+    len = string1 ? len + strlen(string1) : len;
+    len = string2 ? len + strlen(string2) : len;
+    len = string3 ? len + strlen(string3) : len;
+    len = string4 ? len + strlen(string4) : len;
+
+    char *res = calloc(len + 1, sizeof(char));
+    string1 &&strcpy(res, string1);
+    string2 &&strcpy(res + strlen(res), string2);
+    string3 &&strcpy(res + strlen(res), string3);
+    string4 &&strcpy(res + strlen(res), string4);
+    return res;
+}
+
+// BUILT INS
 void output(Token *token)
 {
-    // TODO: handle bool
     debug("output %k\n", token);
     switch (token->type)
     {
@@ -413,9 +397,9 @@ void output(Token *token)
         }
         else if (token->index_)
         {
-            token->ptr = (ptr += 8);
-            print_asm("   mov   QWORD PTR -%zu[rbp], %lld\n", token->ptr, token->int_);
-            print_asm("   mov   rax, QWORD PTR -%zu[rbp]\n", token->ptr);
+            // token->ptr = (ptr += 8);
+            // print_asm("   mov   QWORD PTR -%zu[rbp], %lld\n", token->ptr, token->int_);
+            print_asm("   mov   rax, %lld\n", token->ptr, token->int_);
             print_asm("   mov   rdi, rax\n");
             print_asm("   call  _putnbr\n");
         }
@@ -448,24 +432,228 @@ void output(Token *token)
     }
 }
 
-// utils
-char *strjoin(char *left, char *right)
+// FILE
+FILE *file;
+char *text;
+
+// TOKENS
+Token **TOKENS;
+int tk_len;
+int tk_pos;
+int exe_pos;
+
+// GLOBALS
+size_t Label_index;
+size_t index_;
+uintptr_t ptr;
+size_t rsp;
+
+// LABELS
+struct Label
 {
-    char *res = calloc(strlen(left) + strlen(right) + 1, sizeof(char));
-    strcpy(res, left);
-    strcpy(res + strlen(res), right);
-    return res;
+    char *name;
+    // VARIABLES
+    Token **VARIABLES;
+    int var_len;
+    int var_pos;
+
+    // FUNCTIONS
+    Node **FUNCTIONS;
+    int func_len;
+    int func_pos;
+};
+
+Label **LABELS;
+int len;
+int pos;
+
+void label_next(char *name)
+{
+    pos++;
+    if (len && pos + 10 > len)
+    {
+        Label **tmp = calloc(len * 2, sizeof(Label *));
+        memcpy(tmp, LABELS, pos * sizeof(Label *));
+        free(LABELS);
+        LABELS = tmp;
+        len *= 2;
+    }
+    if (len == 0)
+    {
+        // debug("init label %s\n", name);
+        len = 100;
+        LABELS = calloc(len, sizeof(Label));
+    }
+    for (int i = 0; i < pos; i++)
+    {
+        if (strcmp(LABELS[i]->name, name) == 0)
+        {
+            debug("%sfound label %s%s\n", GREEN, name, RESET);
+            // error("in label_next");
+            return;
+        }
+    }
+    debug("%snew label %s has pos %d%s\n", GREEN, name, pos, RESET);
+    LABELS[pos] = calloc(1, sizeof(Label));
+    LABELS[pos]->name = strdup(name);
+    // VARIABLES
+    LABELS[pos]->VARIABLES = calloc(100, sizeof(Token *));
+    LABELS[pos]->var_len = 100;
+    // FUNCTIONS
+    LABELS[pos]->FUNCTIONS = calloc(100, sizeof(Token *));
+    LABELS[pos]->func_len = 100;
 }
 
-// Tokens
-void free_token(Token *token)
+void label_prev()
 {
-    debug("free token has type %s\n", type_to_string(token->type));
-    if (token->name)
-        free(token->name);
-    if (token->type == char_)
-        free(token->char_);
-    free(token);
+    free(LABELS[pos]->name);
+    free(LABELS[pos]->VARIABLES);
+    for (int i = 0; i < LABELS[pos]->func_len; i++)
+        free(LABELS[pos]->FUNCTIONS[i]);
+    free(LABELS[pos]->FUNCTIONS);
+    free(LABELS[pos]);
+    LABELS[pos] = NULL;
+    if (pos > 0)
+        pos--;
+}
+
+void visualize()
+{
+    for (int i = 0; i < pos; i++)
+    {
+        Label *curr = LABELS[pos];
+        debug("%sLabel: %s\n", GREEN, curr->name);
+        debug("     variables:\n");
+        for (int i = 0; i < curr->var_pos; i++)
+            debug("         %s\n", curr->VARIABLES[i]->name);
+        debug("     functions:\n");
+        for (int i = 0; i < curr->func_pos; i++)
+            debug("         %s\n", curr->FUNCTIONS[i]->token->name);
+    }
+    debug("%s\n", RESET);
+}
+
+Token *new_variable(Token *token)
+{
+    // TODO: check if you can remove initilizing instruction
+    switch (token->type)
+    {
+    case char_:
+        token->ptr = (ptr += 8);
+        break;
+    case int_:
+        token->ptr = (ptr += 8);
+        print_asm("   mov     QWORD PTR -%zu[rbp], %d /* declare %s */\n",
+                  token->ptr, 0, token->name);
+        break;
+    case float_:
+        token->ptr = (ptr += 4);
+        print_asm("   mov     DWORD PTR -%zu[rbp], %d /* declare %s */\n",
+                  token->ptr, 0, token->name);
+        break;
+    case bool_:
+        token->ptr = (ptr += 1);
+        print_asm("   mov     BYTE PTR -%zu[rbp], %d /* declare %s */\n",
+                  token->ptr, 0, token->name);
+    default:
+        break;
+    }
+    if (LABELS[pos]->var_pos + 10 > LABELS[pos]->var_len)
+    {
+        Token **tmp = calloc(LABELS[pos]->var_len * 2, sizeof(Token *));
+        memcpy(tmp, LABELS[pos]->VARIABLES, LABELS[pos]->var_pos * sizeof(Token *));
+        free(LABELS[pos]->VARIABLES);
+        LABELS[pos]->VARIABLES = tmp;
+        LABELS[pos]->var_len *= 2;
+    }
+    debug("new variable %k in ptr: %zu\n", token, token->ptr);
+    return (LABELS[pos]->VARIABLES[LABELS[pos]->var_pos++] = token);
+}
+
+Token *get_var(char *name)
+{
+    debug("get_var %s from %s label\n", name, LABELS[pos]->name);
+    for (int j = pos; j >= 0; j--)
+    {
+        Label *curr = LABELS[j];
+        for (int i = 0; i < curr->var_pos; i++)
+        {
+            Token *var = curr->VARIABLES[i];
+            if (var->name && strcmp(var->name, name) == 0)
+                return var;
+        }
+    }
+    return NULL;
+}
+
+Node *new_func(Node *node)
+{
+    /*
+        TODO:
+            - check current label name
+            - create function with the name LABEL_NAME_FUNCTION_NAME_
+    */
+    Label *CURR = LABELS[pos];
+    if (CURR->func_pos + 10 > CURR->func_len)
+    {
+        Node **tmp = calloc(CURR->func_len * 2, sizeof(Node *));
+        memcpy(tmp, CURR->FUNCTIONS, CURR->func_pos * sizeof(Node *));
+        free(CURR->FUNCTIONS);
+        CURR->FUNCTIONS = tmp;
+        CURR->func_len *= 2;
+    }
+    debug("new function, name: %s, return type: %s, in Label %s\n", node->token->name,
+          type_to_string(node->token->type), CURR->name);
+    // print_node(node, 1);
+    return (CURR->FUNCTIONS[CURR->func_pos++] = node);
+}
+
+char *get_func_name(char *name)
+{
+    /*
+        TODO:
+            - get current label
+            - search in cerrent label and all the labels above
+    */
+    debug("get_func_name %s from %s label\n", name, strlen(LABELS[pos]->name) ? LABELS[pos]->name : "Global");
+    for (int j = pos; j >= 0; j--)
+    {
+        Label *curr = LABELS[j];
+        for (int i = 0; i < curr->func_pos; i++)
+        {
+            char *func_name = curr->FUNCTIONS[i]->token->name;
+            if (strcmp(func_name, name) == 0)
+            {
+                char *tmp = NULL;
+                curr = LABELS[j];
+                tmp = strjoin(curr->name, func_name, NULL, NULL);
+                func_name = tmp;
+                return func_name;
+            }
+        }
+    }
+    return NULL;
+}
+
+Node *get_func(char *name)
+{
+    /*
+        TODO:
+            - get current label
+            - search in cerrent label and all the labels above
+    */
+    debug("get_func %s from %s label\n", name, strlen(LABELS[pos]->name) ? LABELS[pos]->name : "Global");
+    for (int j = pos; j >= 0; j--)
+    {
+        Label *curr = LABELS[j];
+        for (int i = 0; i < curr->func_pos; i++)
+        {
+            char *func_name = curr->FUNCTIONS[i]->token->name;
+            if (strcmp(curr->FUNCTIONS[i]->token->name, name) == 0)
+                return curr->FUNCTIONS[i];
+        }
+    }
+    return NULL;
 }
 
 Token *new_token(int s, int e, Type type, Type sub_type, size_t level)
@@ -537,7 +725,6 @@ Token *new_token(int s, int e, Type type, Type sub_type, size_t level)
         while (s < e && isdigit(text[s]))
             f = f + (float)(text[s++] - '0') / 10;
         token->float_ = *(uint32_t *)(&f);
-        // exit(0);
         break;
     default:
         break;
@@ -546,101 +733,15 @@ Token *new_token(int s, int e, Type type, Type sub_type, size_t level)
     return (TOKENS[tk_pos++] = token);
 }
 
-Token *new_variable(Token *token)
-{
-    // TODO: check if you can remove initilize instruction
-    switch (token->type)
-    {
-    case char_:
-        token->ptr = (ptr += 8);
-        // print_asm("\n");
-        break;
-    case int_:
-        token->ptr = (ptr += 8);
-        print_asm("   mov     QWORD PTR -%zu[rbp], %d /* declare %s */\n",
-                  token->ptr, 0, token->name);
-        break;
-    case float_:
-        token->ptr = (ptr += 4);
-        print_asm("   mov     DWORD PTR -%zu[rbp], %d /* declare %s */\n",
-                  token->ptr, 0, token->name);
-        break;
-    case bool_:
-        token->ptr = (ptr += 1);
-        print_asm("   mov     BYTE PTR -%zu[rbp], %d /* declare %s */\n",
-                  token->ptr, 0, token->name);
-    default:
-        break;
-    }
-    if (var_pos + 10 > var_len)
-    {
-        Token **tmp = calloc(var_len * 2, sizeof(Token *));
-        memcpy(tmp, VARIABLES, var_len * sizeof(Token *));
-        free(VARIABLES);
-        VARIABLES = tmp;
-        var_len *= 2;
-    }
-    debug("new variable %k in ptr: %zu\n", token, token->ptr);
-    return (VARIABLES[var_pos++] = token);
-}
-
-Token *get_var(char *name)
-{
-    for (int i = 0; i < var_pos; i++)
-        if (VARIABLES[i]->name && strcmp(VARIABLES[i]->name, name) == 0)
-            return VARIABLES[i];
-    return NULL;
-}
-
-Node *new_func(Node *node)
-{
-    if (func_pos + 10 > func_len)
-    {
-        Node **tmp = calloc(func_len * 2, sizeof(Node *));
-        memcpy(tmp, FUNCTIONS, func_len * sizeof(Node *));
-        free(FUNCTIONS);
-        FUNCTIONS = tmp;
-        func_len *= 2;
-    }
-    debug("new function, name: %s, return type: %s\n", node->token->name, type_to_string(node->token->type));
-    print_node(node, 1);
-    return (FUNCTIONS[func_pos++] = copy_node(node));
-}
-
-Node *get_func(char *name)
-{
-    debug("call get func find: %s\n", name);
-    for (int i = 0; i < func_pos; i++)
-        if (FUNCTIONS[i]->token->name && strcmp(FUNCTIONS[i]->token->name, name) == 0)
-        {
-            debug(">>>>>>>>>>>>> found\n");
-            return FUNCTIONS[i];
-        }
-    debug(">>>>>>>>>>>>> Not found\n");
-    return NULL;
-}
-
 void build_tokens()
 {
     int e = 0;
-    // Expect main label
-    // while (isspace(text[e]))
-    //     e++;
-    // TODO: main could any where
     size_t level = 0;
-    // error("main label with new line is required\n");
     while (text[e])
     {
         Token *token = NULL;
         Type sub_type = fix_;
         int s = e;
-        // TODO: handle main existence
-        // if (strncmp(&text[e], "main:\n", strlen("main:\n")) == 0)
-        // {
-        //     e += strlen("main:");
-        //     continue;
-        // }
-        // TODO: if level < 1 throw error for non functions
         if (text[e] == '\n')
         {
             while (text[e] == '\n')
@@ -649,7 +750,7 @@ void build_tokens()
             s = e;
             while (text[e] != '\n' && isspace(text[e]))
                 e++;
-            debug("found space with lenght %d\n", e - s);
+            // debug("found space with lenght %d\n", e - s);
             level = e - s;
             continue;
         }
@@ -731,12 +832,13 @@ void build_tokens()
             new_token(s + 1, e - 1, char_, sub_type, level);
             continue;
         }
+        // TODO: update error message
         error("tokenizing: %s", text + s);
     }
     new_token(0, 0, eof_, none_, level);
 }
 
-// Tree
+// ABSTRACT TREE
 void free_node(Node *node)
 {
     if (node)
@@ -763,18 +865,38 @@ void print_node(Node *node, int level)
     }
 }
 
+Node **NODES;
+size_t node_pos;
+size_t node_len;
+
 Node *new_node(Token *token)
 {
+    if (node_len == 0)
+    {
+        node_len = 100;
+        NODES = malloc(node_len * sizeof(Node *));
+    }
+    else if (node_pos + 10 > node_len)
+    {
+        Node **tmp = malloc(node_len * 2 * sizeof(Node *));
+        memcpy(tmp, NODES, node_pos * sizeof(Node *));
+        free(NODES);
+        NODES = tmp;
+    }
     Node *new = calloc(1, sizeof(Node));
     new->token = token;
     debug("new node %k\n", new->token);
-    return new;
+    return NODES[node_pos++] = new;
 }
 
 Node *copy_node(Node *node)
 {
     Node *new = calloc(1, sizeof(Node));
     memcpy(new, node, sizeof(Node));
+    if (node->left)
+        new->left = copy_node(node->left);
+    if (node->right)
+        new->right = copy_node(node->right);
     return new;
 }
 
@@ -829,11 +951,11 @@ Node *assign()
         Node *node = new_node(token);
         node->left = left;
         node->right = assign();
-        // left = node;
         return node;
     }
     return left;
 }
+
 Node *logic()
 {
     Node *left = equality();
@@ -842,7 +964,7 @@ Node *logic()
     if (token = check(or_, and_, 0))
     {
         Node *node = new_node(token);
-        node->token->index_ = Label++;
+        node->token->index_ = Label_index++;
         node->left = left;
         node->right = logic();
         return node;
@@ -883,15 +1005,6 @@ Node *add_sub()
 {
     Node *left = mul_div();
     Token *token;
-#if 0
-    while (token = check(add_, sub_, 0))
-    {
-        Node *node = new_node(token);
-        node->right = left;
-        node->left = mul_div();
-        left = node;
-    }
-#else
     if (token = check(add_, sub_, 0))
     {
         Node *node = new_node(token);
@@ -899,7 +1012,6 @@ Node *add_sub()
         node->right = add_sub();
         return node;
     }
-#endif
     return left;
 }
 
@@ -907,15 +1019,7 @@ Node *mul_div()
 {
     Node *left = unary();
     Token *token;
-#if 0
-    while(token = check(mul_, div_, 0))
-    {
-        Node *node = new_node(token);
-        node->right = left;
-        node->left = unary();
-        left = node;
-    }
-#else
+
     if (token = check(mod_, 0))
     {
         Node *right = mul_div();
@@ -940,7 +1044,6 @@ Node *mul_div()
         node->right = mul_div();
         return node;
     }
-#endif
     return left;
 }
 
@@ -948,21 +1051,22 @@ Node *mul_div()
 Node *unary()
 {
     Token *token = check(add_, sub_, 0);
-    // Node *left = else_statement();
     Node *left = prime();
     if (token && token->type == sub_)
     {
-        // if (minus_int == NULL)
-        // {
-        //     minus_int = calloc(1, sizeof(Token));
-        //     minus_int->type = int_;
-        //     minus_int->int_ = -1;
-        //     minus_float = calloc(1, sizeof(Token));
-        //     minus_float->type = float_;
-        //     float f = -1.0;
-        //     minus_float->float_ = *(uint32_t *)(&f);
-        //     minus_float->index_ = index_++;
-        // }
+#if 0
+        if (minus_int == NULL)
+        {
+            minus_int = calloc(1, sizeof(Token));
+            minus_int->type = int_;
+            minus_int->int_ = -1;
+            minus_float = calloc(1, sizeof(Token));
+            minus_float->type = float_;
+            float f = -1.0;
+            minus_float->float_ = *(uint32_t *)(&f);
+            minus_float->index_ = index_++;
+        }
+#endif
         Node *node = new_node(new_token(0, 0, neg_, none_, left->token->level));
         node->left = left;
         return node;
@@ -987,14 +1091,12 @@ Node *prime()
                     node = new_node(expect(identifier_, 0));
                 node->token->type = type;
                 node->token->sub_type = sub_type;
-
                 return node;
             }
         }
         Token *tmp_token;
         if (tmp_token = check(lparent_, 0))
         {
-            // debug("found function\n");
             node = new_node(token);
             /*
                 TODOS:
@@ -1007,7 +1109,7 @@ Node *prime()
                 tmp->left = expr();
                 if (TOKENS[exe_pos]->type == rparent_)
                     break;
-                tmp->right = new_node(token);
+                tmp->right = new_node(NULL);
                 tmp = tmp->right;
                 expect(coma_);
             }
@@ -1022,8 +1124,10 @@ Node *prime()
                     tmp = tmp->right;
                     tmp->left = expr();
                 }
-                // node->token->type = func_dec_;
             }
+            else if (strcmp(node->token->name, "output") == 0)
+                ;
+
             return node;
         }
         node = new_node(token);
@@ -1059,8 +1163,8 @@ Node *prime()
         */
         node = new_node(token);
         node->left = new_node(new_token(0, 0, none_, none_, node->token->level));
-        node->left->token->index_ = Label++;
-        node->token->index_ = Label++;
+        node->left->token->index_ = Label_index++;
+        node->token->index_ = Label_index++;
 
         // the condition bloc
         node->left->left = expr();
@@ -1080,7 +1184,7 @@ Node *prime()
             tmp = tmp0;
             tmp->right = new_node(token);
             tmp0 = tmp->right;
-            tmp->right->token->index_ = Label++;
+            tmp->right->token->index_ = Label_index++;
             tmp->right->left = new_node(NULL);
             tmp = tmp->right->left;
 
@@ -1103,11 +1207,10 @@ Node *prime()
             int i = 0;
             while (TOKENS[exe_pos]->level > token->level && TOKENS[exe_pos]->type != eof_)
             {
-                // debug("loop \n");
                 if (i == 0)
                 {
                     tmp->right = new_node(token);
-                    tmp->right->token->index_ = Label++;
+                    tmp->right->token->index_ = Label_index++;
                     i++;
                 }
                 else
@@ -1120,7 +1223,7 @@ Node *prime()
     else if (token = check(while_, 0))
     {
         node = new_node(token);
-        node->token->index_ = Label++;
+        node->token->index_ = Label_index++;
         node->left = expr();
 
         expect(dots_);
@@ -1131,7 +1234,6 @@ Node *prime()
         {
             tmp->right = new_node(NULL);
             tmp = tmp->right;
-            // tmp->token->index_ = Label++;
             tmp->left = expr();
         }
     }
@@ -1152,30 +1254,35 @@ Node *prime()
         Type type = token->type;
         if (!(token = expect(identifier_, 0)))
             error("Expected name for function declaration");
+        // TODO: maybe you won't need to check function redefinition here
         node = new_node(token);
-        if (get_func(node->token->name))
+
+        if (get_func_name(node->token->name))
             error("redefinition of function");
         node->token->type = func_dec_;
         node->token->sub_type = type;
         expect(lparent_);
-#if 0
-        if(TOKENS[exe_pos]->type != rparent_)
+#if 1
+        if (TOKENS[exe_pos]->type != rparent_)
         {
             // TODO: optimize this code
             node->left = new_node(NULL);
             Node *tmp = node->left;
-            while(TOKENS[exe_pos]->type != eof_ && TOKENS[exe_pos]->type != rparent_)
+            while (TOKENS[exe_pos]->type != eof_ && TOKENS[exe_pos]->type != rparent_)
             {
+                debug("loop 1\n");
                 tmp->right = new_node(NULL);
                 tmp = tmp->right;
                 tmp->left = expr();
-                if(TOKENS[exe_pos]->type = coma_)
+                // debug(">> %k\n", tmp->left->token);
+                if (TOKENS[exe_pos]->type == coma_)
                     exe_pos++;
             }
         }
 #endif
         expect(rparent_);
         expect(dots_);
+        // exit(1);
         Node *tmp = node;
         while (TOKENS[exe_pos]->level > node->token->level && TOKENS[exe_pos]->type != eof_)
         {
@@ -1183,10 +1290,8 @@ Node *prime()
             tmp = tmp->right;
             tmp->left = expr();
         }
-        debug("call new func\n");
-        print_node(node, 1);
+        print_node(node, 0);
         // exit(1);
-        new_func(node);
     }
     else // TODO: add Unexpected error message here
         error("%s in prime", token ? type_to_string(token->type) : "(null)");
@@ -1195,21 +1300,19 @@ Node *prime()
 
 void initialize()
 {
-    // TODO: verify all label then set start label
-    // write the assembly
     print_asm(".intel_syntax noprefix\n");
     print_asm(".include \"import/header.s\"\n\n");
     print_asm(".text\n");
-    print_asm(".globl	main\n\n");
+    print_asm(".globl	main\n");
 
     Node *curr = NULL;
     while (TOKENS[exe_pos]->type != eof_)
     {
-        Label_name = "main";
+        // TODO: build tree, then evaluate it
         curr = expr();
         print_node(curr, 0);
         evaluate(curr);
-        free_node(curr);
+        // free_node(curr);
     }
 }
 
@@ -1218,11 +1321,7 @@ void finalize()
     // TODO: check exit status if changed
 #if 0
     print_asm("   mov     rax, 0\n");
-#else
-    // print_asm("\n");
 #endif
-    // print_asm("   leave\n");
-    // print_asm("   ret\n\n");
     for (int i = 0; i < tk_pos; i++)
     {
         // test char variable before making any modification
@@ -1238,7 +1337,6 @@ void finalize()
 
 Token *evaluate(Node *node)
 {
-    // debug("Evaluate %k\n", node->token);
     Token *left = NULL, *right = NULL;
     Type type = node->token->type;
     switch (type)
@@ -1251,6 +1349,7 @@ Token *evaluate(Node *node)
         node->token = left;
         break;
     }
+
     case char_:
     case float_:
     case int_:
@@ -1307,9 +1406,9 @@ Token *evaluate(Node *node)
             }
             else
                 error("Invalid unary operation 1");
-            print_node(curr, 0);
+            // print_node(curr, 0);
             node->token = evaluate(curr);
-            free_node(curr);
+            // free_node(curr);
         }
         break;
     }
@@ -1325,7 +1424,6 @@ Token *evaluate(Node *node)
         debug("assign %k and %k \n", left, right);
         if (!left->name || left->type != right->type || !left->ptr)
             error("Invalid assignement");
-        // print_asm(" %0s/* assign  %s */\n", "", left->name);
         node->token = left;
         switch (left->type)
         {
@@ -1333,25 +1431,25 @@ Token *evaluate(Node *node)
             if (right->ptr)
             {
                 print_asm("   mov     rax, QWORD PTR -%zu[rbp]\n", right->ptr);
-                print_asm("   mov     QWORD PTR -%zu[rbp], rax /* assign  %s */\n",
+                print_asm("   mov     QWORD PTR -%zu[rbp], rax /* assign %s */\n",
                           left->ptr, left->name);
             }
             else
-                print_asm("   mov     QWORD PTR -%zu[rbp], %d /* assign  %s */\n\n",
+                print_asm("   mov     QWORD PTR -%zu[rbp], %d /* assign %s */\n",
                           left->ptr, right->int_, left->name);
             break;
         case float_:
-            // TODO: check xmms, with multiple VARIABLES
+            // TODO: check xmms, with multiple LABELS[pos]->VARIABLES
             if (right->ptr)
             {
                 print_asm("   movss   xmm1, DWORD PTR -%zu[rbp]\n", right->ptr);
-                print_asm("   movss   DWORD PTR -%zu[rbp], xmm1 /* assign  %s */\n",
+                print_asm("   movss   DWORD PTR -%zu[rbp], xmm1 /* assign %s */\n",
                           left->ptr, left->name);
             }
             else
             {
                 print_asm("   movss   xmm1, DWORD PTR FLT%zu[rip]\n", right->index_);
-                print_asm("   movss   DWORD PTR -%zu[rbp], xmm1 /* assign  %s */\n",
+                print_asm("   movss   DWORD PTR -%zu[rbp], xmm1 /* assign %s */\n",
                           left->ptr, left->name);
             }
             break;
@@ -1460,7 +1558,7 @@ Token *evaluate(Node *node)
                 node->token->index_ = index_++;
                 node->token->sub_type = dyn_;
                 if (type == add_)
-                    node->token->char_ = strjoin(left->char_, right->char_);
+                    node->token->char_ = strjoin(left->char_, right->char_, NULL, NULL);
                 else
                     error("invalid math operation for characters");
                 break;
@@ -1642,7 +1740,7 @@ Token *evaluate(Node *node)
             char *str;
             switch (left->type)
             {
-            // TODO: handle heap allocated VARIABLES
+            // TODO: handle heap allocated LABELS[pos]->VARIABLES
             case int_:
                 // set left
                 print_asm("   mov     rax, ");
@@ -1760,7 +1858,7 @@ Token *evaluate(Node *node)
     case or_:
     {
         Node *tmp = node;
-        print_node(node, 0);
+        // print_node(node, 0);
         // last right is last node in or/and
         int i = 0;
         while (tmp->token->type == and_ || tmp->token->type == or_)
@@ -1780,17 +1878,17 @@ Token *evaluate(Node *node)
                 print_asm("   cmp     al, 1\n");
             }
             if (tmp->token->type == or_)
-                print_asm("   je      %s%zu\n", Label_name, node->token->index_);
+                print_asm("   je      %s%zu\n", LABELS[pos]->name, node->token->index_);
             else if (tmp->token->type == and_)
-                print_asm("   jne     %s%zu\n", Label_name, node->token->index_);
+                print_asm("   jne     %s%zu\n", LABELS[pos]->name, node->token->index_);
             tmp = tmp->right;
             if (tmp->token->type == and_ || tmp->token->type == or_)
-                print_asm("%s%zu:\n", Label_name, tmp->token->index_);
+                print_asm("%s%zu:\n", LABELS[pos]->name, tmp->token->index_);
         }
         left = evaluate(tmp);
         if (left->type != bool_)
             error("0.Expected boolean value");
-        print_asm("%s%zu:\n", Label_name, node->token->index_);
+        print_asm("%s%zu:\n", LABELS[pos]->name, node->token->index_);
         node->token->c = 'a';
         node->token->type = bool_;
         break;
@@ -1805,7 +1903,7 @@ Token *evaluate(Node *node)
         if (left->type != bool_)
             error("Expected a valid condition in if statment");
 
-        print_asm("%s%zu: %43s\n", Label_name, node->token->index_, "/* if statement */");
+        print_asm("%s%zu: %43s\n", LABELS[pos]->name, node->token->index_, "/* if statement */");
         if (left->ptr)
             print_asm("   cmp     BYTE PTR -%zu[rbp], 1\n", left->ptr);
         else if (left->c)
@@ -1816,9 +1914,9 @@ Token *evaluate(Node *node)
             print_asm("   cmp     al, 1\n");
         }
         if (node->right)
-            print_asm("   jne     %s%zu %39s\n", Label_name, node->right->token->index_, "/* jmp next statement */");
+            print_asm("   jne     %s%zu %39s\n", LABELS[pos]->name, node->right->token->index_, "/* jmp next statement */");
         else
-            print_asm("   jne     %s%zu %15s\n", Label_name, node->left->token->index_, "/* jmp end statemnt */");
+            print_asm("   jne     %s%zu %15s\n", LABELS[pos]->name, node->left->token->index_, "/* jmp end statemnt */");
         curr = curr->right;
         // if statment bloc
         while (curr)
@@ -1827,7 +1925,7 @@ Token *evaluate(Node *node)
             curr = curr->right;
         }
         if (node->right)
-            print_asm("   jmp     %s%zu %38s\n", Label_name, node->left->token->index_, "/* jmp end statement */");
+            print_asm("   jmp     %s%zu %38s\n", LABELS[pos]->name, node->left->token->index_, "/* jmp end statement */");
 
         // elif / else statement
         curr = node->right;
@@ -1836,7 +1934,7 @@ Token *evaluate(Node *node)
             if (curr->token->type == elif_)
             {
                 // evaluate elif
-                print_asm("%s%zu: %45s\n", Label_name, curr->token->index_, "/* elif statement */");
+                print_asm("%s%zu: %45s\n", LABELS[pos]->name, curr->token->index_, "/* elif statement */");
                 Node *tmp = curr->left;
 
                 left = evaluate(tmp->left);
@@ -1853,9 +1951,9 @@ Token *evaluate(Node *node)
                     print_asm("   cmp     al, 1\n");
                 }
                 if (curr->right)
-                    print_asm("   jne     %s%zu %39s\n", Label_name, curr->right->token->index_, "/* jmp next statement */");
+                    print_asm("   jne     %s%zu %39s\n", LABELS[pos]->name, curr->right->token->index_, "/* jmp next statement */");
                 else
-                    print_asm("   jne     %s%zu %38s\n", Label_name, node->left->token->index_, "/* jmp end statemnt */");
+                    print_asm("   jne     %s%zu %38s\n", LABELS[pos]->name, node->left->token->index_, "/* jmp end statemnt */");
                 tmp = tmp->right;
                 while (tmp)
                 {
@@ -1863,12 +1961,12 @@ Token *evaluate(Node *node)
                     tmp = tmp->right;
                 }
                 if (curr->right)
-                    print_asm("   jmp     %s%zu %38s\n", Label_name, node->left->token->index_, "/* jmp end statement */");
+                    print_asm("   jmp     %s%zu %38s\n", LABELS[pos]->name, node->left->token->index_, "/* jmp end statement */");
                 curr = curr->right;
             }
             else if (curr->token->type == else_)
             {
-                print_asm("%s%zu: %45s\n", Label_name, curr->token->index_, "/* else statement */");
+                print_asm("%s%zu: %45s\n", LABELS[pos]->name, curr->token->index_, "/* else statement */");
                 while (curr)
                 {
                     evaluate(curr->left);
@@ -1877,16 +1975,16 @@ Token *evaluate(Node *node)
             }
         }
         // end statement bloc
-        print_asm("%s%zu: %44s\n", Label_name, node->left->token->index_, "/* end statement */");
+        print_asm("%s%zu: %44s\n", LABELS[pos]->name, node->left->token->index_, "/* end statement */");
 
         break;
     }
     case while_:
     {
-        size_t Loop = Label++;
-        print_asm("   jmp     %s%zu %46s\n", Label_name, node->token->index_, "/* jmp to while loop condition*/");
+        size_t Loop = Label_index++;
+        print_asm("   jmp     %s%zu %46s\n", LABELS[pos]->name, node->token->index_, "/* jmp to while loop condition*/");
         // while loop bloc
-        print_asm("%s%zu: %44s\n", Label_name, Loop, "/* while loop bloc*/");
+        print_asm("%s%zu: %44s\n", LABELS[pos]->name, Loop, "/* while loop bloc*/");
         Node *tmp = node->right;
         while (tmp)
         {
@@ -1894,7 +1992,7 @@ Token *evaluate(Node *node)
             tmp = tmp->right;
         }
         // while loop condition
-        print_asm("%s%zu: %53s\n", Label_name, node->token->index_, "/* while loop condition */");
+        print_asm("%s%zu: %53s\n", LABELS[pos]->name, node->token->index_, "/* while loop condition */");
         left = evaluate(node->left);
         if (left->type != bool_)
             error("Expected a valid condition in if statment");
@@ -1907,29 +2005,26 @@ Token *evaluate(Node *node)
             print_asm("   mov     al, %d\n", left->bool_);
             print_asm("   cmp     al, 1\n");
         }
-        print_asm("   je      %s%zu %43s\n", Label_name, Loop, "/* je to while loop bloc*/");
-        // exit(1);
+        print_asm("   je      %s%zu %43s\n", LABELS[pos]->name, Loop, "/* je to while loop bloc*/");
         break;
     }
     case func_call_:
     {
         debug("found function call has name '%s'\n", node->token->name);
-        // exit(1);
         if (strncmp("output", node->token->name, strlen("output")) == 0)
         {
-            debug("found output\n");
+            // debug("found output\n");
             Node *tmp = node;
             while (tmp)
             {
                 output(evaluate(tmp->left));
-                // debug("%k\n",tmp->token);
-                // printf("loop\n");
                 tmp = tmp->right;
             }
         }
         else if (strncmp("main", node->token->name, strlen("main")) == 0)
         {
-            debug("found main\n");
+            // debug("found main label\n");
+            label_next("main");
             print_asm("main:\n");
             print_asm("   push    rbp\n");
             print_asm("   mov     rbp, rsp\n");
@@ -1937,39 +2032,130 @@ Token *evaluate(Node *node)
             Node *tmp = node->right;
             while (tmp)
             {
-                debug("loop\n");
                 evaluate(tmp->left);
-                // debug("%k\n",tmp->token);
-                // printf("loop\n");
                 tmp = tmp->right;
             }
             print_asm("   leave\n");
             print_asm("   ret\n\n");
-            // exit(1);
+            // TODO: to be verified
+            // argc, argv
+            label_prev();
         }
         else
         {
-            print_asm("   call %s\n", node->token->name);
-            // get function from FUNCTIONS
-            // print_asm("%s:\n", node->token->name);
+            /*
+            TODO:
+                + get label name
+                + call function
+            */
+            // char *name = strjoin(LABELS[pos]->name, "_", node->token->name, "_");
+            // visualize();
+            // exit(1);
+            char *name;
+            if (!(name = get_func_name(node->token->name)))
+            {
+                visualize();
+                error("Undeclared function '%s'\n", node->token->name);
+            }
+            Node *func = get_func(node->token->name);
+            label_next(node->token->name);
+            if (func->left)
+            {
+                int stack_len = 100;
+                int stack_pos = 0;
+                Token **stack = calloc(stack_len, sizeof(stack_len));
+                func = func->left;
+                func = func->right;
+                while (func)
+                {
+#if 1
+                    stack[stack_pos++] = get_var(func->left->token->name);
+                    if (stack_pos + 10 > stack_len)
+                    {
+                        Token **tmp = calloc(stack_len * 2, sizeof(Token *));
+                        memcpy(tmp, stack, stack_pos * sizeof(Token *));
+                        free(stack);
+                        stack = tmp;
+                    }
 
+                    func = func->right;
+#endif
+                }
+                stack_pos--;
+                while (stack_pos >= 0)
+                {
+                    Token *token = stack[stack_pos];
+                    // check argument type if variable or value....
+                    if (token->ptr)
+                        print_asm("   push    QWORD PTR -%zu[rbp]\n", token->ptr);
+                    stack_pos--;
+                }
+                free(stack);
+            }
+            label_prev();
+            // free_node(func);
+            print_asm("   call    %s_\n", name);
+            free(name);
         }
         break;
     }
     case func_dec_:
     {
-        Label_name = node->token->name;
-        debug("found function declaration has name '%s'\n", node->token->name);
-        print_asm("\n%s:\n", node->token->name);
-        Node *tmp = node->right;
-        while(tmp)
+        char *name;
+        if (strlen((LABELS[pos]->name)))
+            name = strjoin(LABELS[pos]->name, node->token->name, "_", NULL);
+        else
+            name = strjoin(node->token->name, "_", NULL, NULL);
+        // debug("found function declaration has name '%s'\n", node->token->name);
+        new_func(node);
+        label_next(name);
+        // #if 1
+        // #endif
+        // debug("I'm in level %d\n", pos);
+        size_t curr_label = Label_index;
+        if (pos > 1)
+        {
+            Label_index++;
+            // TODO: push rbp ...
+            print_asm("   jmp     %s%d\n", name, curr_label);
+            print_asm("%s:\n", name);
+        }
+        else
+            print_asm("\n%s:\n", name);
+        print_asm("   push    rbp\n");
+        print_asm("   mov     rbp, rsp\n");
+        print_asm("   sub     rsp, %zu\n", rsp);
+        // argument
+        Node *tmp = node->left;
+        if (tmp)
+        {
+            tmp = tmp->right;
+            while (tmp)
+            {
+                Token *token = evaluate(tmp->left);
+                // TODO: I did only test for integers, check other data types
+                print_asm("   mov	  rax, QWORD PTR %zu[rbp]\n", token->ptr + 8);
+                print_asm("   mov     QWORD PTR -%zu[rbp], rax\n", token->ptr);
+                tmp = tmp->right;
+            }
+        }
+
+        // code bloc
+        tmp = node->right;
+        // rsp += 30;
+        while (tmp)
         {
             evaluate(tmp->left);
             tmp = tmp->right;
         }
+        // rsp -= 30;
         print_asm("   leave\n");
         print_asm("   ret\n\n");
-        Label_name = "main";
+        if (pos > 1)
+            print_asm("%s%d:\n", name, curr_label);
+
+        label_prev();
+        free(name);
         break;
     }
     default:
@@ -2011,6 +2197,7 @@ int main(int argc, char **argv)
     free(filename);
 #else
     asm_fd = fopen("file.s", "w");
+
 #endif
     if (!file || !asm_fd)
         error("Opening file");
@@ -2022,13 +2209,14 @@ int main(int argc, char **argv)
     fread(text, txt_len, sizeof(char), file);
     fclose(file);
     debug("%s\n\n", text);
-    Label = 1;
+    Label_index = 1;
     index_ = 1;
+    pos = -1;
 
-    tk_len = var_len = func_len = 100;
+    label_next("");
+    tk_len = 100;
     TOKENS = calloc(tk_len, sizeof(Token *));
-    VARIABLES = calloc(tk_len, sizeof(Token *));
-    FUNCTIONS = calloc(func_len, sizeof(Node *));
+
     build_tokens();
     debug("\n");
     free(text);
@@ -2037,4 +2225,5 @@ int main(int argc, char **argv)
     initialize();
     finalize();
     debug("\nresult: \n");
+    // free(LABELS);
 }
