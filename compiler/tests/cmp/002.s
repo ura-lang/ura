@@ -3,7 +3,6 @@
 
 .text
 .globl	main
-
 main:
    push    rbp
    mov     rbp, rsp
@@ -29,9 +28,9 @@ main:
    mov     rax, QWORD PTR -32[rbp]
    mov     rdi, rax
    call    _putstr
-
    leave
    ret
+end_main:
 
 STR1: .string "abcde"
 STR2: .string "ghijkl"

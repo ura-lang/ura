@@ -3,7 +3,6 @@
 
 .text
 .globl	main
-
 main:
    push    rbp
    mov     rbp, rsp
@@ -25,9 +24,9 @@ main:
    lea     rax, STR3[rip]
    mov     rdi, rax
    call    _putstr
-
    leave
    ret
+end_main:
 
 STR1: .string "abd"
 STR2: .string "abcd"
