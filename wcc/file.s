@@ -3,70 +3,61 @@
 
 .text
 .globl	main
-main:
+test_:
    push    rbp
    mov     rbp, rsp
-   sub     rsp, 30
+   sub     rsp, 100
    mov     QWORD PTR -8[rbp], 0 /* declare x */
-   mov     QWORD PTR -16[rbp], 0 /* declare y */
-   jmp     while3                    /* jmp to while condition*/
-while4:                              /* while bloc*/
-   mov     QWORD PTR -16[rbp], 0 /* assign y */
-   jmp     mainwhile6                    /* jmp to while condition*/
-mainwhile7:                              /* while bloc*/
+   sub     rsp, 200
+   mov	  rax, QWORD PTR 16[rbp]
+   mov     QWORD PTR -8[rbp], rax
+   mov     QWORD PTR -8[rbp], 2 /* assign x */
    /* call _putstr */
    lea     rax, STR1[rip]
    mov     rdi, rax
    call    _putstr
    /* call _putnbr */
-   mov     rax, QWORD PTR -16[rbp]
+   mov     rax, QWORD PTR -8[rbp]
    mov     rdi, rax
    call    _putnbr
    /* call _putstr */
    lea     rax, STR2[rip]
    mov     rdi, rax
    call    _putstr
-   mov     rax, QWORD PTR -16[rbp]
-   add     rax, 1
-   mov     QWORD PTR -24[rbp], rax
-   sub     rsp, 60
-   mov     rax, QWORD PTR -24[rbp]
-   mov     QWORD PTR -16[rbp], rax /* assign y */
-mainwhile6:                                 /* while condition */
-   mov     rax, QWORD PTR -16[rbp]
-   cmp     rax, 5
-   setl    al
-   cmp     al, 1
-   je      mainwhile7                       /* je to while bloc*/
-mainwhile5: /* end while*/
+   leave
+   ret
+end_test_:
+
+main:
+   push    rbp
+   mov     rbp, rsp
+   sub     rsp, 300
+   mov     QWORD PTR -16[rbp], 0 /* declare x */
+   mov     QWORD PTR -16[rbp], 1 /* assign x */
+   push    QWORD PTR -16[rbp]
+   call    test_
    /* call _putstr */
    lea     rax, STR3[rip]
    mov     rdi, rax
    call    _putstr
+   /* call _putnbr */
+   mov     rax, QWORD PTR -16[rbp]
+   mov     rdi, rax
+   call    _putnbr
    /* call _putstr */
    lea     rax, STR4[rip]
    mov     rdi, rax
    call    _putstr
-   /* call _putnbr */
-   mov     rax, QWORD PTR -8[rbp]
-   mov     rdi, rax
-   call    _putnbr
+   mov     QWORD PTR -24[rbp], 0 /* declare y */
+   mov     QWORD PTR -16[rbp], 7 /* assign y */
    /* call _putstr */
    lea     rax, STR5[rip]
    mov     rdi, rax
    call    _putstr
-   mov     rax, QWORD PTR -8[rbp]
-   add     rax, 1
-   mov     QWORD PTR -32[rbp], rax
-   mov     rax, QWORD PTR -32[rbp]
-   mov     QWORD PTR -8[rbp], rax /* assign x */
-while3:                                 /* while condition */
-   mov     rax, QWORD PTR -8[rbp]
-   cmp     rax, 5
-   setl    al
-   cmp     al, 1
-   je      while4                       /* je to while bloc*/
-while2: /* end while*/
+   /* call _putnbr */
+   mov     rax, QWORD PTR -16[rbp]
+   mov     rdi, rax
+   call    _putnbr
    /* call _putstr */
    lea     rax, STR6[rip]
    mov     rdi, rax
@@ -75,10 +66,10 @@ while2: /* end while*/
    ret
 end_main:
 
-STR1: .string "y: "
-STR2: .string " "
-STR3: .string "\n"
-STR4: .string "x: "
-STR5: .string " "
+STR1: .string "x in test: "
+STR2: .string "\n"
+STR3: .string "x in main: "
+STR4: .string "\n"
+STR5: .string "x in main (after ref): "
 STR6: .string "\n"
 .section	.note.GNU-stack,"",@progbits

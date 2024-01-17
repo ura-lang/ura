@@ -1,12 +1,12 @@
+func int test(int x):
+    x = 2
+    output("x in test: ", x, "\n")
+
 main():
-    int x
-    int y 
-    while x < 5:
-        y = 0
-        while y < 5:
-            output("y: ", y, " ")
-            y = y + 1
-        output("\n")
-        output("x: ", x," ")
-        x = x + 1
-    output("\n")
+    int x = 1
+    test(x)
+    output("x in main: ", x, "\n")
+    int y = ref x
+    y = 7
+    output("x in main (after ref): ", x, "\n")
+

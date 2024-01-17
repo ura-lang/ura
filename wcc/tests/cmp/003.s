@@ -6,8 +6,9 @@
 main:
    push    rbp
    mov     rbp, rsp
-   sub     rsp, 30
+   sub     rsp, 100
    mov     QWORD PTR -8[rbp], 0 /* declare a */
+   sub     rsp, 200
    mov     QWORD PTR -8[rbp], 10 /* assign a */
    mov     QWORD PTR -16[rbp], 0 /* declare b */
    mov     QWORD PTR -16[rbp], 25 /* assign b */
@@ -34,7 +35,6 @@ main:
    mov     rax, QWORD PTR -8[rbp]
    add     rax, QWORD PTR -16[rbp]
    mov     QWORD PTR -24[rbp], rax
-   sub     rsp, 60
    /* call _putnbr */
    mov     rax, QWORD PTR -24[rbp]
    mov     rdi, rax
