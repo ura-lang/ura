@@ -6,17 +6,20 @@
 test_:
    push    rbp
    mov     rbp, rsp
-   sub     rsp, 30
-   mov     QWORD PTR -8[rbp], 0 /* declare x */
+   sub     rsp, 100
+   mov     QWORD PTR -8[rbp], 0 /* declare y (ref) */
    mov	  rax, QWORD PTR 16[rbp]
    mov     QWORD PTR -8[rbp], rax
-   mov     QWORD PTR -8[rbp], 2 /* assign x */
+   mov     rax, 2 
+   mov     rbx,  QWORD PTR -8[rbp]
+   mov     QWORD PTR [rbx], rax /* assign ref y */
    /* call _putstr */
    lea     rax, STR1[rip]
    mov     rdi, rax
    call    _putstr
    /* call _putnbr */
    mov     rax, QWORD PTR -8[rbp]
+   mov     rax, QWORD PTR [rax]
    mov     rdi, rax
    call    _putnbr
    /* call _putstr */
@@ -30,17 +33,19 @@ end_test_:
 main:
    push    rbp
    mov     rbp, rsp
-   sub     rsp, 30
-   mov     QWORD PTR -16[rbp], 0 /* declare x */
-   mov     QWORD PTR -16[rbp], 1 /* assign x */
-   push    QWORD PTR -16[rbp]
+   sub     rsp, 100
+   mov     QWORD PTR -8[rbp], 0 /* declare x */
+   mov     rax, 1 
+   mov     QWORD PTR -8[rbp], rax /* assign x */
+   lea     rax, -8[rbp]
+   push    rax
    call    test_
    /* call _putstr */
    lea     rax, STR3[rip]
    mov     rdi, rax
    call    _putstr
    /* call _putnbr */
-   mov     rax, QWORD PTR -16[rbp]
+   mov     rax, QWORD PTR -8[rbp]
    mov     rdi, rax
    call    _putnbr
    /* call _putstr */
@@ -51,8 +56,8 @@ main:
    ret
 end_main:
 
-STR1: .string "x in test: "
+STR1: .string "in test: "
 STR2: .string "\n"
-STR3: .string "x in main: "
+STR3: .string "in main: "
 STR4: .string "\n"
 .section	.note.GNU-stack,"",@progbits

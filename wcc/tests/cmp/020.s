@@ -10,7 +10,8 @@ test_:
    mov     QWORD PTR -8[rbp], 0 /* declare x */
    mov	  rax, QWORD PTR 16[rbp]
    mov     QWORD PTR -8[rbp], rax
-   mov     QWORD PTR -8[rbp], 2 /* assign x */
+   mov     rax, 2 
+   mov     QWORD PTR -8[rbp], rax /* assign x */
    /* call _putstr */
    lea     rax, STR1[rip]
    mov     rdi, rax
@@ -30,31 +31,36 @@ end_test_:
 main:
    push    rbp
    mov     rbp, rsp
-   sub     rsp, 300
-   mov     QWORD PTR -16[rbp], 0 /* declare x */
-   mov     QWORD PTR -16[rbp], 1 /* assign x */
-   push    QWORD PTR -16[rbp]
+   sub     rsp, 100
+   mov     QWORD PTR -8[rbp], 0 /* declare x */
+   mov     rax, 1 
+   mov     QWORD PTR -8[rbp], rax /* assign x */
+   push    QWORD PTR -8[rbp]
    call    test_
    /* call _putstr */
    lea     rax, STR3[rip]
    mov     rdi, rax
    call    _putstr
    /* call _putnbr */
-   mov     rax, QWORD PTR -16[rbp]
+   mov     rax, QWORD PTR -8[rbp]
    mov     rdi, rax
    call    _putnbr
    /* call _putstr */
    lea     rax, STR4[rip]
    mov     rdi, rax
    call    _putstr
-   mov     QWORD PTR -24[rbp], 0 /* declare y */
-   mov     QWORD PTR -16[rbp], 7 /* assign y */
+   mov     QWORD PTR -16[rbp], 0 /* declare y (ref) */
+   lea     rax, -8[rbp]
+   mov     QWORD PTR -16[rbp], rax
+   mov     rax, 7 
+   mov     rbx,  QWORD PTR -16[rbp]
+   mov     QWORD PTR [rbx], rax /* assign ref y */
    /* call _putstr */
    lea     rax, STR5[rip]
    mov     rdi, rax
    call    _putstr
    /* call _putnbr */
-   mov     rax, QWORD PTR -16[rbp]
+   mov     rax, QWORD PTR -8[rbp]
    mov     rdi, rax
    call    _putnbr
    /* call _putstr */
