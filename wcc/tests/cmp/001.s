@@ -6,14 +6,14 @@
 main:
    push    rbp
    mov     rbp, rsp
-   sub     rsp, 30
+   sub     rsp, 100
    lea     rax, STR1[rip]
    mov     QWORD PTR -8[rbp], rax /* assign  stname */
    lea     rax, STR2[rip]
    mov     QWORD PTR -16[rbp], rax /* assign  ndname */
    mov     QWORD PTR -24[rbp], 0 /* declare age */
-   sub     rsp, 60
-   mov     QWORD PTR -24[rbp], 25 /* assign age */
+   mov     rax, 25 
+   mov     QWORD PTR -24[rbp], rax /* assign age */
    /* call _putstr */
    lea     rax, STR3[rip]
    mov     rdi, rax

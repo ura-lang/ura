@@ -93,6 +93,7 @@ enum Type
     identifier_,
     neg_,
     array_,
+    ref_,
     // functions
     func_dec_,
     func_call_,
@@ -105,6 +106,7 @@ enum Type
     continue_,
     break_,
     dots_,
+    return_,
 };
 
 // GLOBALS
@@ -127,6 +129,7 @@ struct
     // bool
     {bool_, "bool"},
     {array_, "array"},
+    {ref_, "ref"},
     {none_, NULL},
 };
 
@@ -183,6 +186,7 @@ struct
     {break_, "break"},
     {continue_, "continue"},
     {func_dec_, "func"},
+    {return_, "return"},
     {none_, "none"},
     {0, NULL},
     {identifier_, "identifier"},
@@ -197,6 +201,8 @@ struct Token
     Type type;
     uintptr_t ptr;
     size_t col;
+    bool is_ref;
+    bool has_ref;
     union
     {
         // INTEGER
@@ -225,7 +231,7 @@ struct Token
             bool bool_;
             char c;
         };
-        // function
+        // FUNCTION
         Type ret_type;
     };
 };

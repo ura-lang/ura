@@ -2,7 +2,7 @@
 
 /*
     TODOS:
-        - handle not
+        - handle not '!'
 */
 
 // DEV TOOLS
@@ -31,6 +31,8 @@ char *type_to_string(int line, Type type)
     error(line, "error unkown type (%d | %c)\n", type, type);
     return NULL;
 }
+
+#define tts(arg) type_to_string(__LINE__, arg)
 
 void debug(char *conv, ...)
 {
@@ -84,43 +86,49 @@ void debug(char *conv, ...)
                     fprintf(stdout, "%%");
                     break;
                 case 't':
-                    fprintf(stdout, "%s", type_to_string(__LINE__, (Type)va_arg(args, Type)));
+                    fprintf(stdout, "%s", tts((Type)va_arg(args, Type)));
                     break;
                 case 'k':
                 {
                     Token *token = (Token *)va_arg(args, Token *);
                     if (token)
                     {
-                        fprintf(stdout, "%s ", type_to_string(__LINE__, token->type));
+                        fprintf(stdout, "%s ", tts(token->type));
                         if (token->name)
                             fprintf(stdout, "<name:%5s> ", token->name);
-                        switch (token->type)
-                        {
-                        case char_:
-                            fprintf(stdout, "'%s' ", token->char_);
-                            if (token->index_)
-                                fprintf(stdout, "STR%zu, ", token->index_);
-                            break;
-                        case int_:
-                            fprintf(stdout, "%d ", token->int_);
-                            break;
-                        case float_:
-                            fprintf(stdout, "%zu (%.2f) ", token->float_,
-                                    *(float *)(&token->float_));
-                            if (token->index_)
-                                fprintf(stdout, "FLT%zu ", token->index_);
-                            break;
-                        case bool_:
-                            fprintf(stdout, "%s ", token->bool_ ? "True" : "False");
-                            break;
-                        case array_:
-                            fprintf(stdout, "depth: %zu, ", token->depth);
-                            if (token->child_type)
-                                fprintf(stdout, "child: %s, ", type_to_string(__LINE__, token->child_type));
-                            break;
-                        default:
-                            break;
-                        }
+                        if (token->is_ref)
+                            fprintf(stdout, "isref ");
+                        if (token->ptr)
+                            fprintf(stdout, "PTR(%zu) ", token->ptr);
+                        else
+                            switch (token->type)
+                            {
+                            case char_:
+                                fprintf(stdout, "'%s' ", token->char_);
+                                if (token->index_)
+                                    fprintf(stdout, "STR%zu, ", token->index_);
+                                break;
+                            case int_:
+                                fprintf(stdout, "%d ", token->int_);
+                                break;
+                            case float_:
+                                fprintf(stdout, "%zu (%.2f) ", token->float_, *(float *)(&token->float_));
+                                if (token->index_)
+                                    fprintf(stdout, "FLT%zu ", token->index_);
+                                break;
+                            case bool_:
+                                fprintf(stdout, "%s ", token->bool_ ? "True" : "False");
+                                break;
+                            case array_:
+                                fprintf(stdout, "depth: %zu, ", token->depth);
+                                if (token->child_type)
+                                    fprintf(stdout, "child: %s, ", tts(token->child_type));
+                                break;
+                            case func_call_:
+                                fprintf(stdout, "ret (%s) ", tts(token->ret_type));
+                            default:
+                                break;
+                            }
                         fprintf(stdout, "in COL%zu", token->col);
                     }
                     else
@@ -179,51 +187,54 @@ char *strjoin(char *string1, char *string2)
 // BUILTINS
 void output(Token *token)
 {
-    debug("output %k\n", token);
+    // TODO: verify each condition and test  it carefully
     switch (token->type)
     {
     case char_:
     {
         print_asm("   /* call _putstr */\n");
-        if (token->ptr)
+        if (token->is_ref)
         {
             print_asm("   mov     rax, QWORD PTR -%zu[rbp]\n", token->ptr);
-            print_asm("   mov     rdi, rax\n");
-            print_asm("   call    _putstr\n");
+            print_asm("   mov     rax, QWORD PTR [rax]\n");
         }
+        else if (token->ptr)
+            print_asm("   mov     rax, QWORD PTR -%zu[rbp]\n", token->ptr);
         else if (token->index_)
-        {
             print_asm("   lea     rax, STR%zu[rip]\n", token->index_);
-            print_asm("   mov     rdi, rax\n");
-            print_asm("   call    _putstr\n");
-        }
         else
             error(__LINE__, "output char");
+        print_asm("   mov     rdi, rax\n");
+        print_asm("   call    _putstr\n");
         break;
     }
     case int_:
     {
         print_asm("   /* call _putnbr */\n");
-        if (token->ptr)
+        if (token->is_ref)
         {
             print_asm("   mov     rax, QWORD PTR -%zu[rbp]\n", token->ptr);
-            print_asm("   mov     rdi, rax\n");
-            print_asm("   call    _putnbr\n");
+            print_asm("   mov     rax, QWORD PTR [rax]\n");
         }
+        else if (token->ptr)
+            print_asm("   mov     rax, QWORD PTR -%zu[rbp]\n", token->ptr);
         else if (token->int_)
-        {
             print_asm("   mov   rax, %lld\n", token->int_);
-            print_asm("   mov   rdi, rax\n");
-            print_asm("   call  _putnbr\n");
-        }
         else
             error(__LINE__, "output int");
+        print_asm("   mov     rdi, rax\n");
+        print_asm("   call    _putnbr\n");
         break;
     }
     case bool_:
     {
         print_asm("   /* call _putbool */\n");
-        if (token->ptr)
+        if (token->is_ref)
+        {
+            print_asm("   mov     rax, QWORD PTR -%zu[rbp]\n", token->ptr);
+            print_asm("   mov     rax, QWORD PTR [rax]\n");
+        }
+        else if (token->ptr)
             print_asm("   movzx   eax, BYTE PTR -%zu[rbp]\n", token->ptr);
         else if (token->c)
             print_asm("   movzx   eax, %cl\n", token->c);
@@ -245,7 +256,7 @@ void output(Token *token)
         break;
     default:
         error(__LINE__, "Error in output unknown type %s",
-              type_to_string(__LINE__, token->type));
+              tts(token->type));
         break;
     }
 }
@@ -263,10 +274,9 @@ void enter_label(Node *node)
         LABELS = realloc(LABELS, lb_len * sizeof(Label *));
     }
     char *name = strdup(node->token->name);
-    int curr = lb_pos;
-    if (curr > 1)
+    if (lb_pos && node->token->type != if_ && node->token->type != while_)
     {
-        char *tmp = strjoin(LABELS[curr - 1]->name, name);
+        char *tmp = strjoin(LABELS[lb_pos]->name, name);
         free(name);
         name = tmp;
     }
@@ -301,34 +311,36 @@ void exit_label(Node *node)
 // HANDLE VARIABLES
 Token *new_variable(Token *token)
 {
-    switch (token->type)
+    if (token->is_ref)
     {
-    case char_:
         token->ptr = (ptr += 8);
-        break;
-    case int_:
-        token->ptr = (ptr += 8);
-        print_asm("   mov     QWORD PTR -%zu[rbp], %d /* declare %s */\n",
-                  token->ptr, 0, token->name);
-        break;
-    case float_:
-        token->ptr = (ptr += 4);
-        print_asm("   mov     DWORD PTR -%zu[rbp], %d /* declare %s */\n",
-                  token->ptr, 0, token->name);
-        break;
-    case bool_:
-        token->ptr = (ptr += 1);
-        print_asm("   mov     BYTE PTR -%zu[rbp], %d /* declare %s */\n",
-                  token->ptr, 0, token->name);
-        break;
-    case array_:
-        token->ptr = (ptr += 8);
-        print_asm("   mov     QWORD PTR -%zu[rbp], %d /* declare %s */\n",
-                  token->ptr, 0, token->name);
-        break;
-    default:
-        break;
+        print_asm("   mov     QWORD PTR -%zu[rbp], 0 /* declare %s (ref) */\n", token->ptr, token->name);
     }
+    else
+        switch (token->type)
+        {
+        case char_:
+            token->ptr = (ptr += 8);
+            break;
+        case int_:
+            token->ptr = (ptr += 8);
+            print_asm("   mov     QWORD PTR -%zu[rbp], 0 /* declare %s */\n", token->ptr, token->name);
+            break;
+        case float_:
+            token->ptr = (ptr += 4);
+            print_asm("   mov     DWORD PTR -%zu[rbp], 0 /* declare %s */\n", token->ptr, token->name);
+            break;
+        case bool_:
+            token->ptr = (ptr += 1);
+            print_asm("   mov     BYTE PTR -%zu[rbp], 0 /* declare %s */\n", token->ptr, token->name);
+            break;
+        case array_:
+            token->ptr = (ptr += 8);
+            print_asm("   mov     QWORD PTR -%zu[rbp], 0 /* declare %s */\n", token->ptr, token->name);
+            break;
+        default:
+            break;
+        }
     if (LABEL->var_pos + 2 > LABEL->var_len)
     {
         LABEL->var_len *= 2;
@@ -340,8 +352,7 @@ Token *new_variable(Token *token)
 
 Token *get_var(char *name)
 {
-    debug("label pos: %d\n", lb_pos);
-    debug("get_var %s from %s label\n", name, LABEL->name);
+    debug("get_var %s from label: %s, pos: %d\n", name, LABEL->name, lb_pos);
     for (int j = lb_pos; j > 0; j--)
     {
         Label *curr = LABELS[j];
@@ -366,21 +377,20 @@ Node *new_func(Node *node)
     char *name = strjoin(LABEL->name, node->token->name);
     free(node->token->name);
     node->token->name = name;
-    debug("new function, name: %s, return type: %t, in Label %s\n",
-          node->token->name, node->token->type, LABEL->name[0] ? LABEL->name : "global");
+    debug("new function, name: %s, return type: %t, in Label %s\n", node->token->name, node->token->type,
+          LABEL->name[0] ? LABEL->name : "global");
     return (LABEL->FUNCTIONS[LABEL->func_pos++] = node);
 }
 
 Node *get_func(char *name)
 {
-    debug("label pos: %d\n", lb_pos);
-    debug("get_func %s from %s label\n", name, LABEL->name[0] ? LABEL->name : "global");
+    debug("get_func %s from label: %s / has pos\n", name, LABEL->name[0] ? LABEL->name : "global", lb_pos);
     for (int j = lb_pos; j > 0; j--)
     {
         Label *curr = LABELS[j];
         char *tmp = strjoin(curr->name, name);
-        debug("loop: label %s, has %d functions, get %s\n",
-              curr->name[0] ? curr->name : "global", curr->func_pos, tmp);
+        debug("loop: label %s, has %d functions, get %s\n", curr->name[0] ? curr->name : "global",
+              curr->func_pos, tmp);
         for (int i = 0; i < curr->func_pos; i++)
         {
             Node *func = curr->FUNCTIONS[i];
@@ -396,6 +406,22 @@ Node *get_func(char *name)
 }
 
 // HANDLE TOKENS
+
+void free_token(Token *token)
+{
+    // if(token->name)
+    //     fre
+    // switch (token->type)
+    // {
+    // case char_:
+    //     free(token->char_);
+    //     break;
+
+    // default:
+    //     break;
+    // }
+}
+
 Token *new_token(int s, int e, Type type, size_t col)
 {
     if (tk_len == 0)
@@ -496,14 +522,14 @@ void build_tokens()
                 e++;
             continue;
         }
-        if (strlen(text + e) > 1 && strncmp(text + e, "/*", 2) == 0)
+        if (text[e] == '#')
         {
-            e += 2;
-            while (text[e + 1] && strncmp(text + e, "*/", 2))
+            e++;
+            while (text[e] && text[e] != '#')
                 e++;
-            if (!text[e + 1])
+            if (!text[e])
                 error(__LINE__, "Expected end of comment");
-            e += 2;
+            e++;
             continue;
         }
         for (int i = 0; Symbols[i].name; i++)
@@ -585,23 +611,22 @@ void print_node(Node *node, int col)
     int curr = col;
     if (node)
     {
+        Token *token = node->token;
         while (curr)
         {
             debug("   ");
             curr--;
         }
-        switch (node->token->type)
+        switch (token->type)
         {
         case if_:
         case elif_:
         case else_:
         case while_:
         {
-            debug("%s%t %s %s\n", GREEN, node->token->type,
-                  node->token->name, RESET);
-
+            debug("%s%t %s %s\n", GREEN, token->type, token->name, RESET);
             tmp = node->left;
-            if (node->token->type != else_) // condition
+            if (token->type != else_) // condition
                 print_node(tmp->left, col + 1);
             // code bloc
             tmp = node->left->right;
@@ -612,7 +637,7 @@ void print_node(Node *node, int col)
             }
             // elif / else nodes
             tmp = node;
-            while (node->token->type == if_ && tmp->right)
+            while (token->type == if_ && tmp->right)
             {
                 print_node(tmp->right, col);
                 tmp = tmp->right;
@@ -622,8 +647,8 @@ void print_node(Node *node, int col)
         case func_call_:
         case func_dec_:
         {
-            debug("%s%t %s return (%t)%s\n", GREEN, node->token->type,
-                  node->token->name, node->token->ret_type, RESET);
+            // TODO: expect return keyword
+            debug("%s%t %s return (%t)%s\n", GREEN, token->type, token->name, token->ret_type, RESET);
             // arguments
             tmp = node->left;
             while (tmp)
@@ -633,20 +658,19 @@ void print_node(Node *node, int col)
             }
             // code bloc
             tmp = node->right;
+            // TODO: verify that function get initlized by none_ ret_type
             while (tmp)
             {
                 print_node(tmp->left, col + 1);
                 tmp = tmp->right;
             }
+
             break;
         }
         case array_:
         {
-            debug("%s%t %s depth: %d %s\n", GREEN,
-                  node->token->type,
-                  node->token->name ? node->token->name : "",
-                  node->token->depth,
-                  RESET);
+            debug("%s%t %s depth: %d %s\n", GREEN, token->type, token->name ? token->name : "",
+                  token->depth, RESET);
 
             while (node)
             {
@@ -657,7 +681,7 @@ void print_node(Node *node, int col)
         }
         default:
         {
-            debug("%k\n", node->token);
+            debug("%k\n", token);
             print_node(node->left, col + 1);
             print_node(node->right, col + 1);
             break;
@@ -677,7 +701,17 @@ Node *new_node(Token *token)
 Node *copy_node(Node *node)
 {
     Node *new = calloc(1, sizeof(Node));
-    memcpy(new, node, sizeof(Node));
+    if (node->token)
+    {
+        new->token = calloc(1, sizeof(Token));
+        memcpy(new->token, node->token, sizeof(Token));
+        if (tk_pos + 2 > tk_len)
+        {
+            tk_len *= 2;
+            TOKENS = realloc(TOKENS, tk_len * sizeof(Token *));
+        }
+        TOKENS[tk_pos++] = new->token;
+    }
     if (node->left)
         new->left = copy_node(node->left);
     if (node->right)
@@ -708,7 +742,7 @@ Token *expect(int line, Type type, ...)
             return TOKENS[exe_pos++];
         type = va_arg(ap, Type);
     }
-    error(line, "Unexpected %s\n", type_to_string(line, type));
+    error(line, "Unexpected %s\n", tts(type));
     return NULL;
 }
 
@@ -723,18 +757,17 @@ Node *assign()
     Token *token;
     if (token = check(assign_, add_assign_, sub_assign_, mul_assign_, div_assign_, 0))
     {
-        // TODO: see what you can do for left
+        // TODO: I made some modification, check this
         Node *right = assign();
         Node *tmp = right;
-        if (token->type != assign_)
+        Type type = token->type;
+        if (type != assign_)
         {
-            tmp = new_node(new_token(0, 0,
-                                     token->type == add_assign_   ? add_
-                                     : token->type == sub_assign_ ? sub_
-                                     : token->type == mul_assign_ ? mul_
-                                     : token->type == div_assign_ ? div_
-                                                                  : 0,
-                                     token->col));
+            type = type == add_assign_ ? add_ : type == sub_assign_ ? sub_
+                                            : type == mul_assign_   ? mul_
+                                            : type == div_assign_   ? div_
+                                                                    : 0;
+            tmp = new_node(new_token(0, 0, type, token->col));
             tmp->left = new_node(new_token(0, 0, 0, 0));
             memcpy(tmp->left->token, left->token, sizeof(Token));
             tmp->left->token->type = identifier_;
@@ -782,8 +815,7 @@ Node *comparison()
 {
     Node *left = add_sub();
     Token *token;
-    if (token = check(less_than_, grea_than_,
-                      less_than_equal_, grea_than_equal_, 0))
+    if (token = check(less_than_, grea_than_, less_than_equal_, grea_than_equal_, 0))
     {
         Node *node = new_node(token);
         node->left = left;
@@ -843,7 +875,7 @@ Node *mul_div()
 Node *unary()
 {
     Token *token = check(add_, sub_, 0);
-    Node *left = brackets();
+    Node *left = prime();
     if (token && token->type == sub_)
     {
 #if 0
@@ -866,36 +898,20 @@ Node *unary()
     return left;
 }
 
-#define BRAC 0
-Node *brackets()
-{
-    Node *node = prime();
-#if BRAC
-    Token *token;
-    if (token = check(lbracket_, 0))
-    {
-        Node *tmp = new_node(token);
-        tmp->left = node;
-        tmp->right = new_node(expect(__LINE__, identifier_, int_, 0));
-        expect(__LINE__, rbracket_, 0);
-    }
-#endif
-    return node;
-}
-
 Node *prime()
 {
     Node *node = NULL;
     Token *token = NULL;
+    Node *tmp = NULL;
+    Type type = 0;
     if (token = check(identifier_, 0))
     {
+        // TODO: reference fom funciton
         node = new_node(token);
         if (check(lparent_, 0))
         {
-            debug("found function call\n");
             node->token->ret_type = void_;
             node->token->type = func_call_;
-            Node *tmp;
             if (TOKENS[exe_pos]->type != rparent_)
             {
                 // function arguments
@@ -927,10 +943,9 @@ Node *prime()
                 }
             }
         }
-#if !BRAC
         while (token = check(lbracket_, 0))
         {
-            Node *tmp = new_node(token);
+            tmp = new_node(token);
             tmp->left = node;
 
             node = tmp;
@@ -938,170 +953,14 @@ Node *prime()
                 node->right = new_node(expect(__LINE__, identifier_, int_, 0));
             expect(__LINE__, rbracket_, 0);
         }
-#endif
         return node;
-    }
-    else if (check(lparent_, 0))
-    {
-        node = expr();
-        expect(__LINE__, rparent_);
-    }
-    else if (token = check(lbracket_, 0))
-    {
-        token->name = NULL;
-        node = new_node(token);
-        node->token->type = array_;
-
-        Node *tmp = node;
-        int deep = 1;
-        Type type = none_;
-        while (!check(rbracket_, 0))
-        {
-            tmp->left = prime();
-            type == none_ ? type = tmp->left->token->type : none_;
-            if (TOKENS[exe_pos]->type != rbracket_)
-                expect(__LINE__, coma_);
-            if (tmp->left->token->type != type)
-                error(__LINE__, "in getting array 0");
-            // TODO: check for empty arrays
-            if (tmp->left->token->type == array_)
-                deep = tmp->left->token->depth + 1;
-            if (check(rbracket_))
-                break;
-            tmp->right = new_node(NULL);
-            tmp = tmp->right;
-        }
-        node->token->child_type = type;
-        node->token->depth = deep;
-        return node;
-    }
-    else if (token = check(array_, 0))
-    {
-        free(token->name);
-        token->name = NULL;
-        debug("found array\n");
-        node = new_node(token);
-        expect(__LINE__, lbracket_);
-        int deep = 1;
-        while (check(lbracket_))
-            deep++;
-        node->token->depth = deep;
-        // data type
-        node->token->child_type = expect(__LINE__, char_, int_, float_, bool_, 0)->type;
-        while (deep)
-        {
-            expect(__LINE__, rbracket_);
-            deep--;
-        }
-        debug("array has deep %d\n", node->token->depth);
-        token = expect(__LINE__, identifier_, 0);
-        node->token->name = token->name;
-    }
-    else if (token = check(char_, int_, float_, bool_, 0))
-    {
-        if (token->name)
-        {
-            Type type = token->type;
-            token = expect(__LINE__, identifier_);
-            token->type = type;
-        }
-        node = new_node(token);
-    }
-
-    else if (token = check(if_, 0))
-    {
-        free(token->name);
-        token->name = "";
-        node = new_node(token);
-        node->token->index_ = Label_index++; // current label index
-        Label_index++;
-        /*
-            cur Label = node->token->index_
-            end Label = node->token->index_ - 1
-        */
-        node->left = new_node(NULL);
-        Node *tmp = node->left;
-
-        // the condition bloc
-        tmp->left = expr();
-        expect(__LINE__, dots_);
-        // statement bloc
-        while (TOKENS[exe_pos]->col > node->token->col && TOKENS[exe_pos]->type != eof_)
-        {
-            tmp->right = new_node(NULL);
-            tmp = tmp->right;
-#if 0       
-            // TODO: add this one for the others
-            if (TOKENS[exe_pos]->type == continue_ || TOKENS[exe_pos]->type == break_)
-            {
-                // tmp->left = new_node(check(continue_, break_));
-                Token *token = TOKENS[exe_pos];
-                exe_pos++;
-                while (TOKENS[exe_pos]->col > node->token->col && TOKENS[exe_pos]->type != eof_)
-                    free_node(expr());
-                token->col -= 1;
-                TOKENS[exe_pos - 1] = token;
-            }
-            else
-#endif
-            tmp->left = expr();
-        }
-        // elif
-        Node *tmp1 = node;
-        while (token = check(elif_, else_, 0))
-        {
-            free(token->name);
-            token->name = "";
-
-            tmp = tmp1;
-            tmp->right = new_node(token);
-            tmp1 = tmp1->right; // set second tmp
-
-            tmp = tmp->right;
-            tmp->token->index_ = Label_index++;
-
-            tmp->left = new_node(NULL);
-            tmp = tmp->left;
-            if (token->type != else_)
-                tmp->left = expr(); // condition
-            expect(__LINE__, dots_);
-            // code bloc
-            while (TOKENS[exe_pos]->col > node->token->col && TOKENS[exe_pos]->type != eof_)
-            {
-                tmp->right = new_node(NULL);
-                tmp = tmp->right;
-                tmp->left = expr();
-            }
-            // TODO; check this one
-            if (token->type == else_ || token->type == continue_ || token->type == break_)
-                break;
-        }
-    }
-    else if (token = check(while_, 0))
-    {
-        // free(token->name);
-        // token->name = "";
-        node = new_node(token);
-        node->token->index_ = (Label_index += 3);
-        node->left = new_node(NULL);
-        Node *tmp = node->left;
-
-        tmp->left = expr();
-        expect(__LINE__, dots_);
-
-        tmp = node->left;
-        while (TOKENS[exe_pos]->col > node->token->col && TOKENS[exe_pos]->type != eof_)
-        {
-            tmp->right = new_node(NULL);
-            tmp = tmp->right;
-            tmp->left = expr();
-        }
     }
     else if (token = check(func_dec_, 0))
     {
+        // TODO: expect return if function has ret_type
         if (!(token = check(int_, float_, bool_, char_, void_, 0)))
             error(__LINE__, "Expected a valid datatype for function declaration");
-        Type type = token->type;
+        type = token->type;
         if (!(token = expect(__LINE__, identifier_, 0)))
             error(__LINE__, "Expected name for function declaration");
         token->type = func_dec_;
@@ -1110,7 +969,6 @@ Node *prime()
         char *new_name = strjoin(node->token->name, "_");
         free(node->token->name);
         node->token->name = new_name;
-        Node *tmp;
         expect(__LINE__, lparent_);
         if (TOKENS[exe_pos]->type != rparent_)
         {
@@ -1140,11 +998,163 @@ Node *prime()
             tmp->left = expr();
         }
     }
+    else if (check(lparent_, 0))
+    {
+        node = expr();
+        expect(__LINE__, rparent_);
+    }
+    else if (token = check(lbracket_, 0))
+    {
+        token->name = NULL;
+        node = new_node(token);
+        node->token->type = array_;
+
+        tmp = node;
+        int deep = 1;
+        type = none_;
+        while (!check(rbracket_, 0))
+        {
+            tmp->left = prime();
+            type == none_ ? type = tmp->left->token->type : none_;
+            if (TOKENS[exe_pos]->type != rbracket_)
+                expect(__LINE__, coma_);
+            if (tmp->left->token->type != type)
+                error(__LINE__, "in getting array 0");
+            // TODO: check for empty arrays
+            if (tmp->left->token->type == array_)
+                deep = tmp->left->token->depth + 1;
+            if (check(rbracket_))
+                break;
+            tmp->right = new_node(NULL);
+            tmp = tmp->right;
+        }
+        node->token->child_type = type;
+        node->token->depth = deep;
+        return node;
+    }
+    else if (token = check(array_, 0))
+    {
+        free(token->name);
+        token->name = NULL;
+        node = new_node(token);
+        expect(__LINE__, lbracket_);
+        int deep = 1;
+        while (check(lbracket_))
+            deep++;
+        node->token->depth = deep;
+        // data type
+        node->token->child_type = expect(__LINE__, char_, int_, float_, bool_, 0)->type;
+        while (deep)
+        {
+            expect(__LINE__, rbracket_);
+            deep--;
+        }
+        token = expect(__LINE__, identifier_, 0);
+        node->token->name = token->name;
+    }
+    else if (token = check(ref_, 0))
+    {
+        token = expect(__LINE__, char_, int_, float_, bool_, 0);
+        if (!token->name)
+            error(__LINE__, "expected a identifier after ref keyword");
+        type = token->type;
+        node = new_node(expect(__LINE__, identifier_, 0));
+        node->token->type = type;
+        node->token->is_ref = true;
+        return node;
+    }
+    else if (token = check(char_, int_, float_, bool_, 0))
+    {
+        if (token->name) // it might be int variable or int value
+        {
+            type = token->type;
+            token = expect(__LINE__, identifier_);
+            token->type = type;
+        }
+        node = new_node(token);
+    }
+    else if (token = check(if_, 0))
+    {
+        /*
+            end         : label - 1
+            conditon    : label
+        */
+        node = new_node(token);
+        Label_index++;
+        node->token->index_ = Label_index++; // current label index
+        node->left = new_node(NULL);
+        tmp = node->left;
+
+        // the condition bloc
+        tmp->left = expr();
+        expect(__LINE__, dots_);
+        // statement bloc
+        while (TOKENS[exe_pos]->col > node->token->col && TOKENS[exe_pos]->type != eof_)
+        {
+            tmp->right = new_node(NULL);
+            tmp = tmp->right;
+            tmp->left = expr();
+        }
+        // elif
+        Node *tmp1 = node;
+        while (token = check(elif_, else_, 0))
+        {
+            tmp = tmp1;
+            tmp->right = new_node(token);
+            tmp1 = tmp1->right; // set second tmp
+
+            tmp = tmp->right;
+            tmp->token->index_ = Label_index++;
+
+            tmp->left = new_node(NULL);
+            tmp = tmp->left;
+            if (token->type != else_)
+                tmp->left = expr(); // condition
+            expect(__LINE__, dots_);
+            // code bloc
+            while (TOKENS[exe_pos]->col > node->token->col && TOKENS[exe_pos]->type != eof_)
+            {
+                tmp->right = new_node(NULL);
+                tmp = tmp->right;
+                tmp->left = expr();
+            }
+            if (token->type == else_)
+                break;
+        }
+    }
+    else if (token = check(while_, 0))
+    {
+        /*
+            condition   : label
+            bloc        : label + 1
+            end         : label + 2
+        */
+        node = new_node(token);
+        node->token->index_ = Label_index++;
+        Label_index += 2;
+        node->left = new_node(NULL);
+        tmp = node->left;
+
+        tmp->left = expr();
+        expect(__LINE__, dots_);
+
+        tmp = node->left;
+        while (TOKENS[exe_pos]->col > node->token->col && TOKENS[exe_pos]->type != eof_)
+        {
+            tmp->right = new_node(NULL);
+            tmp = tmp->right;
+            tmp->left = expr();
+        }
+    }
+    else if (token = check(return_, 0))
+    {
+        node = new_node(token);
+        node->left = expr();
+    }
     else if (token = check(eof_, continue_, break_, 0))
         node = new_node(token);
     else
-        error(__LINE__, "Unexpected %s in prime",
-              token ? type_to_string(__LINE__, token->type) : "(null)");
+        error(__LINE__, "Unexpected %s in prime", token ? tts(token->type) : "(null)");
     return node;
 }
 
@@ -1194,17 +1204,22 @@ void finalize()
         if (!TOKENS[i]->name && TOKENS[i]->index_ && TOKENS[i]->type == char_)
             print_asm("STR%zu: .string \"%s\"\n", TOKENS[i]->index_, TOKENS[i]->char_);
         if (!TOKENS[i]->name && TOKENS[i]->index_ && TOKENS[i]->type == float_)
-            print_asm("FLT%zu: .long %zu /* %f */\n", TOKENS[i]->index_,
-                      *((float *)(&TOKENS[i]->float_)),
+            print_asm("FLT%zu: .long %zu /* %f */\n", TOKENS[i]->index_, *((float *)(&TOKENS[i]->float_)),
                       TOKENS[i]->float_);
     }
     print_asm(".section	.note.GNU-stack,\"\",@progbits\n");
 }
 
+bool skip_check;
 Token *evaluate(Node *node)
 {
+    /*
+        mov	rax, QWORD PTR -8[rbp]
+        mov	eax, DWORD PTR [rax]
+    */
     Token *left = NULL, *right = NULL;
     Type type = node->token->type;
+    bool is_ref;
     switch (type)
     {
     case identifier_:
@@ -1223,22 +1238,22 @@ Token *evaluate(Node *node)
         if (node->token->name)
         {
             if (get_var(node->token->name))
-                error(__LINE__, "redefinition of variable");
+                error(__LINE__, "redefinition of variable in %s", __func__);
             new_variable(node->token);
         }
         break;
     }
     case array_:
     {
+        is_ref = node->token->is_ref;
         if (node->token->name)
         {
             if (get_var(node->token->name))
-                error(__LINE__, "redefinition of variable");
+                error(__LINE__, "redefinition of variable in %s", __func__);
             new_variable(node->token);
         }
         else
         {
-            debug("%sfound array without name%s\n", GREEN, RESET);
             size_t len = 100;
             size_t r = 0;
             size_t l = 0;
@@ -1254,7 +1269,6 @@ Token *evaluate(Node *node)
             }
             while (queue[l]->token->type == array_)
             {
-                // TODO: check it it has ptr
                 Node *tmp = queue[l++];
                 while (tmp)
                 {
@@ -1266,7 +1280,6 @@ Token *evaluate(Node *node)
             while (r > 0)
             {
                 r--;
-                debug("loop %d\n", r);
                 Token *token = queue[r]->token;
                 if (!token->ptr)
                     token->ptr = (ptr += 8);
@@ -1340,20 +1353,13 @@ Token *evaluate(Node *node)
     {
         left = evaluate(node->left);
         right = evaluate(node->right);
-        /*
-            TODOS:
-                + check if right has number or ptr
-                + left must have name and ptr
-        */
         if (left->type != array_ && left->type != lbracket_)
-            error(__LINE__, "Expected array to iterate over %s", type_to_string(__LINE__, left->type));
+            error(__LINE__, "Expected array to iterate over %s", tts(left->type));
         if (!left->name && left->type != array_)
             error(__LINE__, "Expected identifier in brackets");
-        if (right->type != int_) // TODO: check that in parsing
+        if (right->type != int_)
             error(__LINE__, "Expected number inside brackets");
-        debug("left: %k | right: %k\n", left, right);
 
-        debug("<%k> <%k> \n", left, right);
         node->token->ptr = (ptr += 8);
         if (left->depth <= 1)
             node->token->type = left->child_type;
@@ -1362,9 +1368,8 @@ Token *evaluate(Node *node)
             node->token->type = left->type;
             node->token->child_type = left->child_type;
         }
-
         // TODO: this approach works only for array of integers
-        print_asm("   /* %s[] (%s) */\n", left->name, type_to_string(__LINE__, node->token->type));
+        print_asm("   /* %s[] (%s) */\n", left->name, tts(node->token->type));
         if (right->ptr)
         {
             print_asm("   mov     rax, QWORD PTR -%zu[rbp]\n", left->ptr);
@@ -1385,65 +1390,102 @@ Token *evaluate(Node *node)
     }
     case assign_:
     {
+        left = evaluate(node->left);
+        right = evaluate(node->right);
+
+        debug("%sassign:\n     %k\n     %k%s\n\n", RED, left, right, RESET);
+        if (!left->name ||
+            !left->ptr ||
+            (right->type != func_call_ && left->type != right->type) ||
+            (right->type == func_call_ && left->type != right->ret_type)
+        )
+            error(__LINE__, "Invalid assignement %s / %s", tts(left->type), tts(right->type));
+
         /*
             TODOS:
                 + assign / initializing
                 + deep / shallow copy
+                - handle those cases:
+                    - left ref, right var
+                    - left var, right var
+                    - left var, right ref
+                    - left ref, right ref
         */
-        left = evaluate(node->left);
-        right = evaluate(node->right);
-        debug("assign:\n     %k\n     %k\n\n", left, right);
+        if (right->is_ref && !right->has_ref)
+            error(__LINE__, "%s must have a reference before get used", right->name);
+        if (!skip_check && left->is_ref && !left->has_ref && !right->name)
+            error(__LINE__, "reference %s must be assigned to variable first time", left->name);
 
-        if (!left->name || left->type != right->type || !left->ptr)
-            error(__LINE__, "Invalid assignement %s / %s",
-                  type_to_string(__LINE__, left->type), type_to_string(__LINE__, right->type));
         node->token = left;
-        switch (left->type)
+#if 0
+        if (left->is_ref && right->is_ref)
         {
-        case int_:
-        {
-            if (right->ptr)
-            {
-                print_asm("   mov     rax, QWORD PTR -%zu[rbp]\n", right->ptr);
-                print_asm("   mov     QWORD PTR -%zu[rbp], rax /* assign %s */\n",
-                          left->ptr, left->name);
-            }
-            else
-                print_asm("   mov     QWORD PTR -%zu[rbp], %d /* assign %s */\n",
-                          left->ptr, right->int_, left->name);
-            break;
+            error(__LINE__, "left is ref , right is ref\n");
+            exit(1);
+            print_asm("   mov     rax, QWORD PTR -%zu[rbp]\n", right->ptr);
+            print_asm("   mov     QWORD PTR -%zu[rbp], rax /* assign %s */\n", left->ptr, left->name);
         }
-        case float_:
-        { // TODO: check xmms, with multiple LABELS[lb_pos]->VARIABLES
-            if (right->ptr)
-            {
-                print_asm("   movss   xmm1, DWORD PTR -%zu[rbp]\n", right->ptr);
-                print_asm("   movss   DWORD PTR -%zu[rbp], xmm1 /* assign %s */\n",
-                          left->ptr, left->name);
-            }
-            else
-            {
-                print_asm("   movss   xmm1, DWORD PTR FLT%zu[rip]\n", right->index_);
-                print_asm("   movss   DWORD PTR -%zu[rbp], xmm1 /* assign %s */\n",
-                          left->ptr, left->name);
-            }
-            break;
-        }
-        case char_:
+        else
+#endif
+        if (left->is_ref && !left->has_ref)
         {
-            /*
-                TODO:
-                    + check right has ptr, then load value from there
-                    + strdup from right
-            */
+            left->has_ref = true;
+            print_asm("   lea     rax, -%zu[rbp]\n", right->ptr);
+            print_asm("   mov     QWORD PTR -%zu[rbp], rax\n", left->ptr);
+        }
+        else
+        {
+            switch (left->type)
+            {
+            case int_:
+            {
+                if (right->ptr)
+                {
+                    print_asm("   mov     rax, QWORD PTR -%zu[rbp]\n", right->ptr);
+                    if (right->is_ref)
+                        print_asm("   mov     rax, QWORD PTR [rax], /* assign from ref %s */\n", right->name);
+                }
+                else if (right->type != func_call_)
+                    print_asm("   mov     rax, %ld \n", right->int_);
+                if (left->is_ref)
+                {
+                    print_asm("   mov     rbx,  QWORD PTR -%zu[rbp]\n", left->ptr);
+                    print_asm("   mov     QWORD PTR [rbx], rax /* assign ref %s */\n", left->name);
+                }
+                else
+                    print_asm("   mov     QWORD PTR -%zu[rbp], rax /* assign %s */\n", left->ptr, left->name);
+                break;
+            }
+            case float_:
+            {
+                // TODO: check xmms, with multiple LABELS[lb_pos]->VARIABLES
+                if (right->ptr)
+                {
+                    print_asm("   movss   xmm1, DWORD PTR -%zu[rbp]\n", right->ptr);
+                    print_asm("   movss   DWORD PTR -%zu[rbp], xmm1 /* assign %s */\n", left->ptr, left->name);
+                }
+                else
+                {
+                    print_asm("   movss   xmm1, DWORD PTR FLT%zu[rip]\n", right->index_);
+                    print_asm("   movss   DWORD PTR -%zu[rbp], xmm1 /* assign %s */\n", left->ptr, left->name);
+                }
+                break;
+            }
+            case char_:
+            {
+                /*
+                    TODO:
+                        + check right has ptr, then load value from there
+                        + strdup from right
+                */
 #if 0
             if (left->sub_type == fix_)
             {
 #endif
-            if (right->index_)
-                print_asm("   lea     rax, STR%zu[rip]\n", right->index_);
-            else
-                print_asm("   mov     rax, QWORD PTR -%zu[rbp]\n", right->ptr);
+                if (right->index_)
+                    print_asm("   lea     rax, STR%zu[rip]\n", right->index_);
+                else
+                    print_asm("   mov     rax, QWORD PTR -%zu[rbp]\n", right->ptr);
 #if 0
             }
             else if (left->sub_type == dyn_)
@@ -1459,42 +1501,42 @@ Token *evaluate(Node *node)
             else
                 error(__LINE__,"in assign char\n");
 #endif
-            print_asm("   mov     QWORD PTR -%zu[rbp], rax /* assign  %s */\n",
-                      left->ptr, left->name);
-            break;
-        }
-        case bool_:
-        {
-            if (right->ptr)
-            {
-                print_asm("   mov     al, BYTE PTR -%zu[rbp]\n", right->ptr);
-                print_asm("   mov     BYTE PTR -%zu[rbp], al /* assign  %s */\n",
-                          left->ptr, left->name);
+                print_asm("   mov     QWORD PTR -%zu[rbp], rax /* assign  %s */\n", left->ptr, left->name);
+                break;
             }
-            else if (right->c)
-                print_asm("   mov     BYTE PTR -%zu[rbp], %cl\n", left->ptr, right->c);
-            else
-                print_asm("   mov     BYTE PTR -%zu[rbp], %d /* assign  %s */\n",
-                          left->ptr, right->bool_, left->name);
-            break;
-        }
-        case array_:
-        {
-            // TODO: check if left already has value / check right also
-            // having different sizes may causes problem
-            size_t len = 0;
-            if (right->ptr)
+            case bool_:
             {
-                print_asm("   lea     rax, QWORD PTR -%zu[rbp] /* assign to %s */\n", right->ptr, left->name);
-                print_asm("   mov     QWORD PTR -%zu[rbp], rax\n", left->ptr);
+                if (right->ptr)
+                {
+                    print_asm("   mov     al, BYTE PTR -%zu[rbp]\n", right->ptr);
+                    print_asm("   mov     BYTE PTR -%zu[rbp], al /* assign  %s */\n", left->ptr,
+                              left->name);
+                }
+                else if (right->c)
+                    print_asm("   mov     BYTE PTR -%zu[rbp], %cl\n", left->ptr, right->c);
+                else
+                    print_asm("   mov     BYTE PTR -%zu[rbp], %d /* assign  %s */\n", left->ptr,
+                              right->bool_, left->name);
+                break;
             }
-            else
-                error(__LINE__, "handle this one");
-            break;
-        }
-        default:
-            error(__LINE__, "add assembly for this one 0");
-            break;
+            case array_:
+            {
+                // TODO: check if left already has value / check right also
+                // having different sizes may causes problem
+                size_t len = 0;
+                if (right->ptr)
+                {
+                    print_asm("   lea     rax, QWORD PTR -%zu[rbp] /* assign to %s */\n", right->ptr, left->name);
+                    print_asm("   mov     QWORD PTR -%zu[rbp], rax\n", left->ptr);
+                }
+                else
+                    error(__LINE__, "handle this one %s", __func__);
+                break;
+            }
+            default:
+                error(__LINE__, "add assembly for this one 0, %s", __func__);
+                break;
+            }
         }
         visualize();
         break;
@@ -1511,7 +1553,7 @@ Token *evaluate(Node *node)
             error(__LINE__, "Uncompatible type in math operation");
         node->token->type = left->type;
         // has no name (optimization)
-        if (!left->name && !right->name)
+        if (!left->ptr && !right->ptr)
         {
             debug("0. do %t between %k with %k\n", type, left, right);
             left->index_ = 0;
@@ -1742,13 +1784,14 @@ Token *evaluate(Node *node)
                 else
                     print_asm("%d\n", right->int_);
 
-                print_asm("   %s   al\n", type == equal_             ? "sete "
-                                          : type == equal_           ? "setne"
-                                          : type == less_than_       ? "setl "
-                                          : type == less_than_equal_ ? "setle"
-                                          : type == grea_than_       ? "setg "
-                                          : type == grea_than_equal_ ? "setge"
-                                                                     : NULL);
+                print_asm("   %s   al\n",
+                          type == equal_             ? "sete "
+                          : type == equal_           ? "setne"
+                          : type == less_than_       ? "setl "
+                          : type == less_than_equal_ ? "setle"
+                          : type == grea_than_       ? "setg "
+                          : type == grea_than_equal_ ? "setge"
+                                                     : NULL);
 
 #if BOOL_PTR
                 print_asm("   mov     BYTE PTR -%zu[rbp], al\n", node->token->ptr);
@@ -1853,7 +1896,7 @@ Token *evaluate(Node *node)
             if (left->type != bool_)
                 error(__LINE__, "0.Expected boolean value");
 
-            print_asm("   /* %s operation %d */\n", type_to_string(__LINE__, node->token->type), i++);
+            print_asm("   /* %s operation %d */\n", tts(node->token->type), i++);
             if (left->ptr)
                 print_asm("   cmp     BYTE PTR -%zu[rbp], 1\n", left->ptr);
             else if (left->c)
@@ -1881,8 +1924,9 @@ Token *evaluate(Node *node)
     }
     case if_:
     {
+        enter_label(node);
         Node *curr = node->left;
-        size_t end_index = node->token->index_ + 1;
+        size_t end_index = node->token->index_ - 1;
         left = evaluate(curr->left);
         if (left->type != bool_)
             error(__LINE__, "Expected a valid condition in if statement");
@@ -1916,7 +1960,6 @@ Token *evaluate(Node *node)
         curr = node->right;
         while (curr)
         {
-
             if (curr->token->type == elif_)
             {
                 Node *tmp0 = curr->left;
@@ -1937,8 +1980,8 @@ Token *evaluate(Node *node)
                     print_asm("   cmp     al, 1\n");
                 }
                 if (curr->right)
-                    print_asm("   jne     %s%zu %39s\n", LABEL->name,
-                              curr->right->token->index_, "/* jmp next statement */");
+                    print_asm("   jne     %s%zu %39s\n", LABEL->name, curr->right->token->index_,
+                              "/* jmp next statement */");
                 else
                     print_asm("   jne     %s%zu %38s\n", LABEL->name, end_index, "/* jmp end statemnt */");
                 tmp = tmp->right;
@@ -1965,30 +2008,24 @@ Token *evaluate(Node *node)
         }
         // end statement bloc
         print_asm("%s%zu: %44s\n", LABEL->name, end_index, "/* end statement */");
-
+        exit_label(node);
         break;
     }
     case while_:
     {
         enter_label(node);
         Node *curr = node->left;
-        print_asm("   jmp     %s%zu %46s\n", LABEL->name,
-                  node->token->index_ - 1, "/* jmp to while condition*/");
+        print_asm("   jmp     %s%zu %46s\n", LABEL->name, node->token->index_, "/* jmp to while condition*/");
         // while bloc
-        print_asm("%s%zu: %44s\n", LABEL->name, node->token->index_, "/* while bloc*/");
+        print_asm("%s%zu: %44s\n", LABEL->name, node->token->index_ + 1, "/* while bloc*/");
         Node *tmp = curr->right;
         while (tmp)
         {
-            Token *token = evaluate(tmp->left);
-            if (token->type == break_)
-                print_asm("   jmp      %s%zu %4s\n", LABEL->name, node->token->index_ - 2, "/* break while*/");
-            else if (token->type == continue_)
-                print_asm("   jmp      %s%zu %4s\n", LABEL->name, node->token->index_ - 1, "/* continue while*/");
+            evaluate(tmp->left);
             tmp = tmp->right;
         }
         // while condition
-        print_asm("%s%zu: %53s\n", LABEL->name, node->token->index_ - 1,
-                  "/* while condition */");
+        print_asm("%s%zu: %53s\n", LABEL->name, node->token->index_, "/* while condition */");
         left = evaluate(curr->left);
         if (left->type != bool_)
             error(__LINE__, "Expected a valid condition in if statment");
@@ -2001,17 +2038,13 @@ Token *evaluate(Node *node)
             print_asm("   mov     al, %d\n", left->bool_);
             print_asm("   cmp     al, 1\n");
         }
-        print_asm("   je      %s%zu %43s\n", LABEL->name, node->token->index_, "/* je to while bloc*/");
-        print_asm("%s%zu: %4s\n", LABEL->name, node->token->index_ - 2, "/* end while*/");
+        print_asm("   je      %s%zu %43s\n", LABEL->name, node->token->index_ + 1, "/* je to while bloc*/");
+        print_asm("%s%zu: %4s\n", LABEL->name, node->token->index_ + 2, "/* end while*/");
         exit_label(node);
-        print_node(node, 1);
-        // exit(1);
         break;
     }
-
     case func_call_:
     {
-        debug("found function call has name '%s'\n", node->token->name);
         if (strncmp("output", node->token->name, strlen("output")) == 0)
         {
             Node *tmp = node->left;
@@ -2023,53 +2056,104 @@ Token *evaluate(Node *node)
         }
         else
         {
-            char *name = strjoin(node->token->name, "_");
-            Node *func;
-            if (!(func = get_func(name)))
+            Node *dec = NULL;
+            Node *call = node;
+            char *name = strjoin(call->token->name, "_");
+            if (!(dec = get_func(name)))
             {
                 visualize();
-                error(__LINE__, "Undeclared function '%s'\n", node->token->name);
+                error(__LINE__, "Undeclared function '%s'\n", call->token->name);
             }
-            if (func->left)
+            if (dec->left)
             {
                 // push arguments:
                 int stack_len = 100;
                 int stack_pos = 0;
                 Token **stack = calloc(stack_len, sizeof(Token *));
-                Node *tmp = func->left;
-                while (tmp)
+
+                Node *d_tmp = dec->left;
+                Node *c_tmp = call->left; // TODO: protect it from SEGV
+
+                // check arguments conptability
+                while (d_tmp && c_tmp)
                 {
-                    stack[stack_pos++] = get_var(tmp->left->token->name);
+                    c_tmp->left->token = evaluate(c_tmp->left);
+                    if (d_tmp->left->token->type != c_tmp->left->token->type)
+                        error(__LINE__, "Uncompatible type in function call");
+                    Token *token = c_tmp->left->token;
+                    // TODO: to be checked
+                    // token->is_ref = d_tmp->left->token->is_ref;
+                    // stack[stack_pos++] = c_tmp->left->token;
+                    stack[stack_pos] = calloc(1, sizeof(Token));
+                    memcpy(stack[stack_pos], c_tmp->left->token, sizeof(Token));
+                    if (d_tmp->left->token->is_ref && c_tmp->left->token->is_ref)
+                        stack[stack_pos]->is_ref = false;
+                    else
+                    {
+                        stack[stack_pos]->is_ref = d_tmp->left->token->is_ref;
+                        stack[stack_pos]->has_ref = true;
+                    }
+                    stack_pos++;
                     if (stack_pos + 2 > stack_len)
                     {
                         stack = realloc(stack, 2 * stack_len * sizeof(Token *));
                         stack_len *= 2;
                     }
-                    tmp = tmp->right;
+                    d_tmp = d_tmp->right;
+                    c_tmp = c_tmp->right;
                 }
+                if (d_tmp)
+                    error(__LINE__, "'%s' require arguments", call->token->name);
                 stack_pos--;
-                tmp = func->left;
+                // push arguments
+                c_tmp = call->left;
                 while (stack_pos >= 0)
                 {
+                    // declaration stack
                     Token *token = stack[stack_pos];
-                    //  TODO: check argument type if variable or value....
-                    Token *arg = tmp->left->token;
-                    if (arg->type != token->type)
-                        error(__LINE__, "Incompatible type in function call\n");
-                    if (token->ptr)
+                    if (token->is_ref)
+                    {
+                        print_asm("   lea     rax, -%zu[rbp]\n", c_tmp->left->token->ptr);
+                        print_asm("   push    rax\n", token->ptr);
+                    }
+                    else if (token->ptr)
                         print_asm("   push    QWORD PTR -%zu[rbp]\n", token->ptr);
+                    else
+                    {
+                        switch (token->type)
+                        {
+                        case char_:
+                            if (token->index_)
+                                print_asm("   lea     rax, STR%zu[rip]\n", token->index_);
+                            else
+                                error(__LINE__, "something went wrong");
+                            break;
+                        case int_:
+                            print_asm("    mov     rax, %ld\n", token->int_);
+                            break;
+                        default:
+                            error(__LINE__, "handle this case");
+                            break;
+                        }
+                        print_asm("   push    rax\n");
+                    }
+                    free(stack[stack_pos]);
                     stack_pos--;
-                    tmp = tmp->right;
+                    c_tmp = c_tmp->right;
                 }
                 free(stack);
             }
-            print_asm("   call    %s\n", func->token->name);
+            print_asm("   call    %s\n", dec->token->name);
             free(name);
+            call->token->ret_type = dec->token->ret_type;
         }
+        
         break;
     }
     case func_dec_:
     {
+        size_t tmp_rbp = ptr;
+        ptr = 0;
         new_func(node);
         char *name = node->token->name;
         enter_label(node);
@@ -2083,32 +2167,69 @@ Token *evaluate(Node *node)
         while (tmp)
         {
             Token *token = evaluate(tmp->left);
-            // TODO: I did only test for integers, check other data types
+            if (token->is_ref)
+                token->has_ref = true;
+            /*
+                TODO:
+                    I did only test for (integers/char), check other data types
+            */
+
             print_asm("   mov	  rax, QWORD PTR %zu[rbp]\n", token->ptr + 8);
             print_asm("   mov     QWORD PTR -%zu[rbp], rax\n", token->ptr);
             tmp = tmp->right;
         }
 
         // code bloc
+        skip_check = true;
         tmp = node->right;
         while (tmp)
         {
             if (tmp->left->token->type == func_dec_)
-                print_asm("   jmp     end_%s%s\n", name, tmp->left->token->name);
-
-            evaluate(tmp->left);
+                print_asm("   jmp     end_%s%s\n", LABEL->name, tmp->left->token->name);
+            if (tmp->left->token->type == return_)
+            {
+                debug("found return\n");
+                // exit(1);
+                Token *token = evaluate(tmp->left->left);
+                // TODO check token type, this handeling is not enough
+                if (token->ptr)
+                    print_asm("   mov	  rax, QWORD PTR -%zu[rbp]\n", token->ptr);
+            }
+            else
+                evaluate(tmp->left);
             tmp = tmp->right;
         }
+        skip_check = false;
         print_asm("   leave\n");
         print_asm("   ret\n");
         print_asm("end_%s:\n\n", name);
         exit_label(node);
-
+        ptr = tmp_rbp;
         break;
     }
     case continue_:
     case break_:
+    {
+        int lb_tmp = lb_pos;
+        while (lb_tmp >= 0)
+        {
+            // TODO: to be check ther might be function that starts with 'while' as name
+            if (strncmp(LABELS[lb_tmp]->name, "while", strlen("while")) == 0)
+            {
+                if (node->token->type == break_)
+                    print_asm("   jmp      %s%zu %4s\n", LABELS[lb_tmp]->name,
+                              LABELS[lb_tmp]->node->token->index_ + 2, "/* break while*/");
+                else if (node->token->type == continue_)
+                    print_asm("   jmp      %s%zu %4s\n", LABELS[lb_tmp]->name,
+                              LABELS[lb_tmp]->node->token->index_, "/* continue while*/");
+                break;
+            }
+            lb_tmp--;
+        }
+        if (lb_tmp == 0)
+            error(__LINE__, "Expected a loop to do %s\n", tts(node->token->type));
         break;
+    }
     default:
         error(__LINE__, "in evaluate %t", type);
         break;
@@ -2125,7 +2246,7 @@ Token *evaluate(Node *node)
 
 int main(int argc, char **argv)
 {
-    // TODO: check if file ends with .hr
+    // TODO: check if file ends with .w
     if (argc != 2)
         error(__LINE__, "require one file.hr as argument\n");
     file = fopen(argv[1], "r");
@@ -2147,7 +2268,7 @@ int main(int argc, char **argv)
     build_tokens();
     debug("\n");
     free(text);
-    rsp = 30;
+    rsp = 100;
     initialize();
     finalize();
     debug("\nresult: (exiting with %d)\n", EXIT_STATUS);
