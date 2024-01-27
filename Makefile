@@ -1,8 +1,8 @@
 all:
-	docker-compose up --build -d
+	docker-compose up  -d
 
 down:
-	docker-compose down
+	docker-compose down --rmi all
 
 clean: down
 	docker system prune -a -f
