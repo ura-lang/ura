@@ -33,7 +33,7 @@ typedef enum Type Type;
 // stupid implicit declaration error
 Token *get_var(char *name);
 Token *evaluate(Node *node);
-void print_node(Node *node, int level);
+void pnode(Node *node, int level);
 Node *expr();
 Node *assign();     // = += -= *= /=
 Node *logic();      // || or && and
@@ -87,6 +87,7 @@ enum Type
     // Data types
     void_,
     char_,
+    chars_,
     int_,
     float_,
     bool_,
@@ -117,17 +118,14 @@ struct
     char *name;
 } DataTypes[] = {
     {void_, "void"},
-    // char
+    {chars_, "chars"},
     {char_, "char"},
 #if 0
-    {char_, "fix:char"},
-    {char_, "dyn:char"},
+    {chars_, "fix:char"},
+    {chars_, "dyn:char"},
 #endif
-    // int
     {int_, "int"},
-    // float
     {float_, "float"},
-    // bool
     {bool_, "bool"},
     {array_, "array"},
     {ref_, "ref"},
@@ -191,7 +189,7 @@ struct
     {return_, "return"},
     {class_, "class"},
     {none_, "none"},
-    {0, NULL},
+    {(Type)0, NULL},
     {identifier_, "identifier"},
     {func_call_, "fcall"},
     {neg_, "negative"},
@@ -206,17 +204,21 @@ struct Token
     size_t col;
     bool is_ref;
     bool has_ref;
-    union
+    struct
     {
         // INTEGER
         long long int_;
         // FLOAT
-        uint32_t float_;
+        struct
+        {
+            uint32_t float_;
+            size_t float_index_;
+        };
         // CHARACTER
         struct
         {
-            char *char_;
-            size_t index_;
+            char *chars_;
+            size_t chars_index_;
         };
         // ARRAY
         struct
@@ -227,6 +229,7 @@ struct Token
             */
             size_t depth;
             Type child_type;
+            size_t arrlen_;
         };
         // BOOLEAN
         struct
@@ -234,6 +237,7 @@ struct Token
             bool bool_;
             char c;
         };
+        size_t label_index_;
         // FUNCTION
         Type ret_type;
     };
@@ -281,7 +285,6 @@ size_t rsp;
 
 // LABELS
 Label **LABELS;
-Label *LABEL;
 int lb_len;
 int lb_pos;
 
