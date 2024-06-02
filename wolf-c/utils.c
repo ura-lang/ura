@@ -4,7 +4,7 @@ char *to_string(Type type)
 {
     sType **arr = (sType *[]){
         dataTypes,
-        blocTypes,
+        // blocTypes,
         symbTypes,
         randTypes,
         NULL,
@@ -21,12 +21,12 @@ char *to_string(Type type)
 
 void free_tokens()
 {
-    for (size_t i = 0; i < pos0; i++)
+    for (size_t i = 0; i < tk_pos; i++)
     {
         if (tokens[i]->name)
             free(tokens[i]->name);
-        if (tokens[i]->_string.value)
-            free(tokens[i]->_string.value);
+        // if (tokens[i]->_string.value)
+        //     free(tokens[i]->_string.value);
         free(tokens[i]);
     }
     free(tokens);
@@ -47,29 +47,24 @@ void print_token(Token *token, bool end)
     if (token)
     {
         printf("token type [%s] ", to_string(token->type));
-        if (token->declaration)
-            printf("[declaration] name [%s] ", token->name ? token->name : "");
+        if (token->declare)
+            printf("[declare] ");
+        if (token->name)
+            printf("name [%s] ", token->name ? token->name : "");
         else
             switch (token->type)
             {
             case int_:
-                printf("value [%lld]", token->_int.value);
-                break;
-            case float_:
-                // printf("value [%ld]", token->_int.value);
-                break;
-            case string_:
-                printf("value [%s]", token->_string.value);
-                break;
-            case char_:
-                printf("value [%c]", token->_char.value);
+                printf("value [%lld] ", token->_int.value);
                 break;
             case name_:
-                printf("name [%s]", token->name);
+                printf("name [%s] ", token->name);
                 break;
             default:
                 break;
             }
+        if (token->index)
+            printf("index [%zu] ", token->index);
     }
     else
         printf("token [NULL] ");
@@ -91,69 +86,4 @@ void print_node(Node *node, char *side, int space)
         print_node(node->left, " LEFT", space + 4);
         print_node(node->right, "RIGHT", space + 4);
     }
-}
-
-void pasm(char *fmt, ...)
-{
-    va_list ap;
-    va_start(ap, fmt);
-    if (!strchr(fmt, ':') && !strstr(fmt, ".section	.note.GNU-stack,\"\",@progbits") &&
-        !strstr(fmt, ".intel_syntax noprefix") && !strstr(fmt, ".include") &&
-        !strstr(fmt, ".text") && !strstr(fmt, ".globl	main"))
-        fprintf(asm_fd, "   ");
-    vfprintf(asm_fd, fmt, ap);
-}
-
-void mov(char *fmt, ...)
-{
-    va_list ap;
-    va_start(ap, fmt);
-    vfprintf(asm_fd, "   mov   ", ap);
-    vfprintf(asm_fd, fmt, ap);
-}
-
-void add(char *fmt, ...)
-{
-    va_list ap;
-    va_start(ap, fmt);
-    vfprintf(asm_fd, "   add   ", ap);
-    vfprintf(asm_fd, fmt, ap);
-}
-
-void sub(char *fmt, ...)
-{
-    va_list ap;
-    va_start(ap, fmt);
-    vfprintf(asm_fd, "   sub   ", ap);
-    vfprintf(asm_fd, fmt, ap);
-}
-
-void mul__(char *fmt, ...)
-{
-    va_list ap;
-    va_start(ap, fmt);
-    vfprintf(asm_fd, "   mull   ", ap);
-    vfprintf(asm_fd, fmt, ap);
-}
-
-void div__(char *fmt, ...)
-{
-    va_list ap;
-    va_start(ap, fmt);
-    vfprintf(asm_fd, "   div   ", ap);
-    vfprintf(asm_fd, fmt, ap);
-}
-
-void comment(char *fmt, ...)
-{
-    va_list ap;
-    va_start(ap, fmt);
-    fprintf(asm_fd, " /* ");
-    vfprintf(asm_fd, fmt, ap);
-    fprintf(asm_fd, " */\n");
-}
-
-void push(char *fmt)
-{
-    fprintf(asm_fd, "   push  %s", fmt);
 }
