@@ -1,5 +1,4 @@
+int a = 1
+int b = 2 + 3 + 4 + a + 5 +6 + 7 +8 + 9
+int c = a + b
 
-main():
-    int x = 10
-    array[[int]] arr = [[x,22,3], [14, 55, 66]]
-    output("arr[0][0] is: ",arr[0][0], "\n")
