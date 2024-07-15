@@ -1,124 +1,4 @@
-#include "header.h"
-
-// DEBUG
-void print_token(Token *token)
-{
-    printf("token ");
-    switch (token->type)
-    {
-    case int_:
-    {
-        if (token->name)
-            printf("[int] name [%s]", token->name);
-        else
-            printf("[int] value [%d]", token->value);
-        break;
-    }
-    case fcall_:
-    {
-        printf("[func call] name [%s]", token->name);
-        break;
-    }
-    case id_:
-        printf("[id] name [%s]", token->name);
-        break;
-    default:
-        printf("[%c]", token->type);
-    }
-    printf("\n");
-}
-
-void print_node(Node *node, char *side, int space)
-{
-    if (node)
-    {
-        int i = 0;
-        while (i < space)
-            i += printf(" ");
-        if (side)
-            printf("%s:", side);
-        if (node->token)
-        {
-            printf("node: ");
-            print_token(node->token);
-            print_node(node->left, "LEFT ", space + 5);
-            print_node(node->right, "RIGHT", space + 5);
-        }
-        else
-            printf("\n");
-    }
-}
-
-// UTILS
-char *open_file(char *filename)
-{
-    FILE *file = fopen(filename, "r");
-    fseek(file, 0, SEEK_END);
-    size_t size = ftell(file);
-    fseek(file, 0, SEEK_SET);
-    char *input = calloc(size + 1, sizeof(char));
-    fread(input, size, sizeof(char), file);
-    fclose(file);
-    return input;
-}
-
-void free_node(Node *node)
-{
-    if (node)
-    {
-        free_node(node->left);
-        free_node(node->right);
-        free(node);
-    }
-}
-
-char *to_string(Type type)
-{
-    switch (type)
-    {
-    case add_:
-        return "ADD   ";
-    case sub_:
-        return "SUB   ";
-    case mul_:
-        return "MUL   ";
-    case div_:
-        return "DIV   ";
-    case int_:
-        return "INT   ";
-    case assign_:
-        return "ASSIGN";
-    case lpar_:
-        return "LPARENT";
-    case rpar_:
-        return "RPARENT";
-    case fcall_:
-        return "FUNC CALL";
-    case end_:
-        return "END";
-    default:
-        break;
-    }
-    return NULL;
-}
-
-void clear(Node *head, char *input)
-{
-    free_node(head);
-    for (int i = 0; i < tk_pos; i++)
-    {
-        if (tokens[i]->name)
-            free(tokens[i]->name);
-        free(tokens[i]);
-    }
-    for (int i = 0; i < inst_pos; i++)
-    {
-        // if(insts)
-        free(insts[i]);
-    }
-    free(insts);
-    free(input);
-}
+#include "utils.c"
 
 // TOKENIZE
 Token **tokens;
@@ -255,6 +135,7 @@ Node *assign()
 {
     Node *left = add_sub();
     Token *token = NULL;
+#if 1
     while ((token = check((Type[]){assign_, 0})))
     {
         Node *node = new_node(token);
@@ -262,6 +143,15 @@ Node *assign()
         node->right = add_sub();
         left = node;
     }
+#else
+    if ((token = check((Type[]){assign_, 0})))
+    {
+        Node *node = new_node(token);
+        node->left = left;
+        node->right = assign();
+        left = node;
+    }
+#endif
     return left;
 }
 
@@ -269,6 +159,7 @@ Node *add_sub()
 {
     Node *left = mul_div();
     Token *token = NULL;
+#if 1
     while ((token = check((Type[]){add_, sub_, 0})))
     {
         Node *node = new_node(token);
@@ -276,6 +167,15 @@ Node *add_sub()
         node->right = mul_div();
         left = node;
     }
+#else
+    if ((token = check((Type[]){add_, sub_, 0})))
+    {
+        Node *node = new_node(token);
+        node->left = left;
+        node->right = add_sub();
+        left = node;
+    }
+#endif
     return left;
 }
 
@@ -283,6 +183,7 @@ Node *mul_div()
 {
     Node *left = prime();
     Token *token = NULL;
+#if 1
     while ((token = check((Type[]){mul_, div_, 0})))
     {
         Node *node = new_node(token);
@@ -290,6 +191,15 @@ Node *mul_div()
         node->right = prime();
         left = node;
     }
+#else
+    if ((token = check((Type[]){mul_, div_, 0})))
+    {
+        Node *node = new_node(token);
+        node->left = left;
+        node->right = mul_div();
+        left = node;
+    }
+#endif
     return left;
 }
 
@@ -368,30 +278,64 @@ void new_variable(Token *token)
 }
 
 // INSTRUCTIONS
+Inst **first_insts;
 Inst **insts;
 int inst_size;
 int inst_pos;
 
+void copy_insts()
+{
+    if (insts)
+        free(insts);
+    insts = calloc(inst_size, sizeof(Inst *)); // TODO: protect it if no instruction created
+    int j = 0;
+    for (int i = 0; i < inst_pos; i++)
+    {
+        if (!first_insts[i]->remove)
+            insts[j++] = first_insts[i];
+    }
+}
+
 void add_inst(Inst *inst)
 {
-    if (insts == NULL)
+    if (first_insts == NULL)
     {
         inst_size = 100;
-        insts = calloc(inst_size, sizeof(Inst *));
+        first_insts = calloc(inst_size, sizeof(Inst *));
     }
     else if (inst_pos + 1 == inst_size)
     {
         Inst **tmp = calloc(inst_size * 2, sizeof(Inst *));
-        memcpy(tmp, insts, inst_pos * sizeof(Inst *));
-        free(insts);
-        insts = tmp;
+        memcpy(tmp, first_insts, inst_pos * sizeof(Inst *));
+        free(first_insts);
+        first_insts = tmp;
         inst_size *= 2;
     }
-    insts[inst_pos++] = inst;
+    first_insts[inst_pos++] = inst;
 }
 
-Inst *regs[100];
-int reg = 1;
+Inst **regs;
+int reg_pos;
+int reg_size;
+
+void add_reg(Inst *inst)
+{
+    inst->r1 = ++reg_pos;
+    if (regs == NULL)
+    {
+        reg_size = 10;
+        regs = calloc(reg_size, sizeof(Inst *));
+    }
+    else if (reg_pos + 1 == reg_size)
+    {
+        Inst **tmp = calloc(reg_size * 2, sizeof(Inst *));
+        memcpy(tmp, regs, reg_pos * sizeof(Inst *));
+        reg_size *= 2;
+        free(regs);
+        regs = tmp;
+    }
+    regs[inst->r1] = inst;
+}
 
 Inst *new_inst(Node *node)
 {
@@ -400,12 +344,11 @@ Inst *new_inst(Node *node)
     {
         new->type = node->token->type;
         new->value = node->token->value;
-        new->r1 = reg++;
         if (node->token->name)
         {
             for (int i = 0; i < inst_pos; i++)
             {
-                if (insts[i]->name && strcmp(insts[i]->name, node->token->name) == 0)
+                if (first_insts[i]->name && strcmp(first_insts[i]->name, node->token->name) == 0)
                 {
                     printf("%sRedefinition of %s%s\n", RED, node->token->name, RESET);
                     exit(1);
@@ -414,14 +357,14 @@ Inst *new_inst(Node *node)
             new->name = node->token->name;
             new->declare = node->token->declare;
         }
-        regs[new->r1] = new;
+        add_reg(new);
     }
     else
     {
         new->type = node->token->type;
         if (node->token->type != assign_)
         {
-            new->r1 = reg++;
+            add_reg(new);
             regs[new->r1] = new;
         }
     }
@@ -431,17 +374,17 @@ Inst *new_inst(Node *node)
 
 Inst *get_variable(char *name)
 {
-    for (int i = 0; insts[i]; i++)
+    for (int i = 0; first_insts[i]; i++)
     {
-        if (insts[i]->name && strcmp(insts[i]->name, name) == 0)
-            return insts[i];
+        if (first_insts[i]->name && strcmp(first_insts[i]->name, name) == 0)
+            return first_insts[i];
     }
     printf("%s%s Not found%s\n", RED, name, RESET);
     exit(1);
     return NULL;
 }
 
-int generate(Node *node)
+int generate_ir(Node *node)
 {
     switch (node->token->type)
     {
@@ -463,8 +406,8 @@ int generate(Node *node)
     case mul_:
     case div_:
     {
-        int left = generate(node->left);
-        int right = generate(node->right);
+        int left = generate_ir(node->left);
+        int right = generate_ir(node->right);
         Inst *inst = new_inst(node);
         inst->r2 = left;
         inst->r3 = right;
@@ -479,18 +422,12 @@ int generate(Node *node)
     return -1;
 }
 
-bool is_operation(Type type)
+bool check_type(Type *types, Type type)
 {
-    switch (type)
+    for (int i = 0; types[i]; i++)
     {
-    case add_:
-    case sub_:
-    case mul_:
-    case div_:
-    case assign_:
-        return true;
-    default:
-        break;
+        if (types[i] == type)
+            return true;
     }
     return false;
 }
@@ -499,10 +436,8 @@ void print_ir()
 {
     printf(SPLIT);
     int j = 0;
-    for (int i = 0; i < inst_pos; i++)
+    for (int i = 0; insts[i]; i++)
     {
-        if (insts[i]->remove)
-            continue;
         switch (insts[i]->type)
         {
         case add_:
@@ -515,19 +450,9 @@ void print_ir()
             printf("r%.2d: ", insts[i]->r1);
             char *name = regs[insts[i]->r2]->name;
             printf("%s (%s) r%d ", to_string(insts[i]->type), name ? name : "", insts[i]->r2);
-            if (regs[insts[i]->r3]->name || is_operation(regs[insts[i]->r3]->type))
-            {
-#if 1
+            Type type = regs[insts[i]->r3]->type;
+            if (regs[insts[i]->r3]->name || check_type((Type[]){add_, sub_, mul_, div_, assign_, 0}, type))
                 printf("r%d\n", insts[i]->r3);
-#else
-                printf("r%d ", insts[i]->r3);
-                if (regs[insts[i]->r3]->name)
-                    printf(" has name %s", regs[insts[i]->r3]->name);
-                else if (is_operation(insts[i]->type))
-                    printf("OP %s", to_string(insts[i]->type));
-                printf("\n");
-#endif
-            }
             else
                 printf("%d\n", regs[insts[i]->r3]->value);
             break;
@@ -537,10 +462,7 @@ void print_ir()
             if (regs[insts[i]->r1]->name && regs[insts[i]->r1]->declare)
                 printf("r%.2d: declare %s\n", insts[i]->r1, insts[i]->name);
             else
-            {
                 continue;
-                // printf("r%.2d: value   %d (%s)\n",insts[i]->r1, insts[i]->value, to_string(insts[i]->type));
-            }
             break;
         }
         default:
@@ -550,115 +472,210 @@ void print_ir()
     }
     printf("%.2d Instructions on total\n", j);
     printf(SPLIT);
-}
-
-bool is_math_operation(Type type)
-{
-    return type == add_ || type == sub_ || type == mul_ || type == div_;
-};
-
-int op_index;
-void optimize_ir1()
-{
-    printf("OPTIMIZATION %d (calculate operations on numbers)\n", ++op_index);
-    bool op = true;
-    int i = 0;
-    while (i < inst_pos)
+    for (int i = 1; regs[i]; i++)
     {
-        if (is_math_operation(insts[i]->type))
-        {
-            int c = insts[i]->r1;
-            int l = insts[i]->r2;
-            int r = insts[i]->r3;
-            if (
-                regs[l]->type == int_ && regs[r]->type == int_ &&
-                !regs[l]->name && !regs[r]->name)
-            {
-                switch (insts[i]->type)
-                {
-                case add_:
-                    insts[i]->value = regs[l]->value + regs[r]->value;
-                    break;
-                case sub_:
-                    insts[i]->value = regs[l]->value - regs[r]->value;
-                    break;
-                case mul_:
-                    insts[i]->value = regs[l]->value * regs[r]->value;
-                    break;
-                case div_:
-                    insts[i]->value = regs[l]->value / regs[r]->value;
-                    break;
-                default:
-                    break;
-                }
-                insts[i]->type = int_;
-                regs[l]->remove = true;
-                regs[r]->remove = true;
-            }
-        }
-        i++;
+        if (regs[i]->type == int_ && !regs[i]->name)
+            printf("r%.2d: value  %d ", regs[i]->r1, regs[i]->value);
+        else
+            printf("r%.2d: %s r%d r%d ", regs[i]->r1, to_string(regs[i]->type), regs[i]->r2, regs[i]->r3);
+        if (regs[i]->remove)
+            printf("remove");
+        printf("\n");
     }
+    printf(SPLIT);
 }
 
-void optimize_ir2()
+void optimize_ir()
 {
-    printf("OPTIMIZATION %d (remove reassigned variables)\n", ++op_index);
-    int i = -1;
-    while (++i < inst_pos)
+    static int op_index;
+    switch (op_index)
     {
-        if (insts[i]->remove)
-            continue;
-        if (insts[i]->type == assign_)
+    case 0:
+    {
+        printf("OPTIMIZATION %d (calculate operations on numbers type 0)\n", ++op_index);
+        int i = 0;
+        while (insts[i])
         {
-            int j = i + 1;
-            while (j < inst_pos)
+            if (check_type((Type[]){add_, sub_, mul_, div_, 0}, insts[i]->type))
             {
-                if (insts[j]->type == assign_ && insts[j]->r2 == insts[i]->r2)
+                Inst *lreg = regs[insts[i]->r2];
+                Inst *rreg = regs[insts[i]->r3];
+                if (
+                    lreg->type == int_ && rreg->type == int_ &&
+                    !lreg->name && !rreg->name)
                 {
-                    insts[i]->remove = true;
-                    break;
+                    switch (insts[i]->type)
+                    {
+                    case add_:
+                        insts[i]->value = lreg->value + rreg->value;
+                        break;
+                    case sub_:
+                        insts[i]->value = lreg->value - rreg->value;
+                        break;
+                    case mul_:
+                        insts[i]->value = lreg->value * rreg->value;
+                        break;
+                    case div_:
+                        insts[i]->value = lreg->value / rreg->value;
+                        break;
+                    default:
+                        break;
+                    }
+                    insts[i]->type = int_;
+                    lreg->remove = true;
+                    rreg->remove = true;
                 }
-                else
+            }
+            if (insts[i]->type == int_ && !insts[i]->name)
+            {
+                printf("found to remove in r%d\n", insts[i]->r1);
+                insts[i]->remove = true;
+            }
+            i++;
+        }
+        break;
+    }
+    case 1:
+    {
+        printf("OPTIMIZATION %d (calculate operations on numbers type 1)\n", ++op_index);
+        int i = 1;
+        while (insts[i])
+        {
+            if (
+                insts[i]->type == add_ &&
+                insts[i - 1]->type == add_ &&
+                insts[i]->r2 == insts[i - 1]->r1 &&
+                !regs[insts[i - 1]->r3]->name &&
+                !regs[insts[i]->r3]->name)
+            {
+                printf("found r%d\n", insts[i]->r1);
+                insts[i]->remove = true;
+                regs[insts[i - 1]->r3]->value = regs[insts[i - 1]->r3]->value + regs[insts[i]->r3]->value;
+                if (insts[i + 1]->r2 == insts[i]->r1)
                 {
-                    // if used some where
+                    insts[i + 1]->r2 = insts[i - 1]->r1;
+                }
+                i = 1;
+                copy_insts();
+                continue;
+            }
+            i++;
+        }
+        break;
+    }
+    case 2:
+    {
+        printf("OPTIMIZATION %d (remove reassigned variables)\n", ++op_index);
+        for (int i = 0; insts[i]; i++)
+        {
+            if (insts[i]->declare)
+            {
+                int j = i + 1;
+                while (insts[j])
+                {
+                    if (insts[j]->type == assign_ && insts[j]->r2 == insts[i]->r1)
+                    {
+                        insts[i]->declare = false;
+                        insts[i]->remove = true;
+                        break;
+                    }
                     if (insts[j]->r2 == insts[i]->r1 || insts[j]->r3 == insts[i]->r1)
                         break;
+                    j++;
                 }
-                j++;
             }
-            if (j == inst_pos)
+            else if (insts[i]->type == assign_)
             {
-#if 0
-                int l = insts[i]->r2;
-                char *name = regs[l]->name;
-                printf("%s<%s> Not found%s\n", RED, name, RESET);
-                exit(1);
-#endif
+                int j = i + 1;
+                while (insts[j])
+                {
+                    if (insts[j]->type == assign_ && insts[j]->r2 == insts[i]->r2)
+                    {
+                        insts[i]->remove = true;
+                        break;
+                    }
+                    else
+                    {
+                        // if used some where
+                        if (insts[j]->r2 == insts[i]->r1 || insts[j]->r3 == insts[i]->r1)
+                            break;
+                    }
+                    j++;
+                }
             }
         }
+        break;
+    }
+    default:
+        printf("Optimization %d, Not implemented\n", op_index);
+        break;
     }
 }
 
-void optimize_ir3()
+char gen_reg;
+size_t stack_ptr;
+void generate_asm()
 {
-    printf("OPTIMIZATION %d (remove declaration before assignement)\n", ++op_index);
-    int i = -1;
-    while (++i < inst_pos)
+    printf("GENERATE ASM\n");
+    for (int i = 0; insts[i]; i++)
     {
-        if (insts[i]->remove)
-            continue;
-        if(insts[i]->declare)
+        Inst *inst = insts[i];
+        // printf("GEN: %s -> %s\n", to_string(insts[i]->type), to_string(inst->type));
+        if (inst->declare)
         {
-            int j = i;
-            while(++j < inst_pos)
+            inst->ptr = (stack_ptr += 8);
+            printf("/*declare %s*/\n", inst->name);
+            printf("mov QWORD PTR -%zu[rbp], 0\n", inst->ptr);
+        }
+        else
+        {
+            switch (inst->type)
             {
-                if(insts[j]->type == assign_ && insts[j]->r2 == insts[i]->r1)
+            case assign_:
+            {
+                Inst *left = regs[insts[i]->r2];
+                Inst *right = regs[insts[i]->r3];
+                printf("/*assign %s*/\n", left->name);
+                if (!left->ptr)
+                    left->ptr = (stack_ptr += 8);
+                if (right->ptr)
                 {
-                    insts[i]->remove = true;
-                    break;
+                    printf("mov rax, -%zu[rbp]\n", right->ptr);
+                    printf("mov -%zu[rbp], rax\n", left->ptr);
                 }
-                if(insts[j]->r2 == insts[i]->r1 || insts[j]->r3 == insts[i]->r1)
-                    break;
+                else if (right->c)
+                    printf("mov -%zu[rbp], r%cx\n", left->ptr, right->c);
+                else
+                    printf("mov -%zu[rbp], %d\n", left->ptr, right->value);
+                break;
+            }
+            case add_:
+            {
+                Inst *left = regs[insts[i]->r2];
+                Inst *right = regs[insts[i]->r3];
+
+                inst->c = 'a';
+                if (left->ptr)
+                    printf("mov r%cx, -%zu[rbp]\n", inst->c, left->ptr);
+                else if (left->c && left->c != inst->c)
+                    printf("mov r%cx, r%cx\n", inst->c, left->c);
+                else if (!left->c)
+                    printf("mov r%cx, %d\n", inst->c, left->value);
+
+                if (right->ptr)
+                    printf("add r%cx, -%zu[rbp]\n", inst->c, right->ptr);
+                else if (right->c) // TODO: to be checked
+                    printf("add r%cx, r%cx\n", inst->c, right->c);
+                else if (!right->c)
+                    printf("add r%cx, %d\n", inst->c, right->value);
+                break;
+            }
+            case int_:
+            {
+                break;
+            }
+            default:
+                break;
             }
         }
     }
@@ -695,15 +712,24 @@ int main()
     curr = head;
     while (curr->left)
     {
-        generate(curr->left);
+        generate_ir(curr->left);
         curr = curr->right;
     }
+
+    copy_insts();
     print_ir();
-    optimize_ir1();
+    optimize_ir();
+
+    copy_insts();
     print_ir();
-    optimize_ir2();
+    optimize_ir();
+
+    copy_insts();
     print_ir();
-    optimize_ir3();
+    optimize_ir();
+
+    copy_insts();
     print_ir();
+    generate_asm();
     clear(head, input);
 }
