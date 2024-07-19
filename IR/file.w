@@ -1,1 +1,1 @@
-bool v = 10 == 10
+string str = "abcd"
