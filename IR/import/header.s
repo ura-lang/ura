@@ -1,11 +1,11 @@
-_putstr:
+.putstr:
 	push	rbp
 	mov		rbp, rsp
 	sub		rsp, 16
 	mov		QWORD PTR -8[rbp], rdi
 	mov		rax, QWORD PTR -8[rbp]
 	mov		rdi, rax
-	call	_strlen
+	call	.strlen
 	mov		rdx, rax
 	mov		rax, QWORD PTR -8[rbp]
 	mov		rsi, rax
@@ -15,7 +15,7 @@ _putstr:
 	leave
 	ret
 
-_putchar:
+.putchar:
 	push	rbp
 	mov		rbp, rsp
 	sub		rsp, 16
@@ -30,36 +30,36 @@ _putchar:
 	leave
 	ret
 
-_strlen:
+.strlen:
 	push	rbp
 	mov		rbp, rsp
 	mov		QWORD PTR -24[rbp], rdi
 	mov		QWORD PTR -8[rbp], 0
-	jmp		_strlen0
-_strlen2:
+	jmp		.strlen0
+.strlen2:
 	add		QWORD PTR -8[rbp], 1
-_strlen0:
+.strlen0:
 	cmp		QWORD PTR -24[rbp], 0
-	je		_strlen1
+	je		.strlen1
 	mov		rdx, QWORD PTR -24[rbp]
 	mov		rax, QWORD PTR -8[rbp]
 	add		rax, rdx
 	movzx	eax, BYTE PTR [rax]
 	test	al, al
-	jne	 	_strlen2
-_strlen1:
+	jne	 	.strlen2
+.strlen1:
 	mov		rax, QWORD PTR -8[rbp]
 	pop		rbp
 	ret
 
-_strcpy:
+.strcpy:
 	push	rbp
 	mov		rbp, rsp
 	mov		QWORD PTR -24[rbp], rdi
 	mov		QWORD PTR -32[rbp], rsi
 	mov		DWORD PTR -4[rbp], 0
-	jmp		_strcpy0
-_strcpy1:
+	jmp		.strcpy0
+.strcpy1:
 	mov		eax, DWORD PTR -4[rbp]
 	movsx	rdx, eax
 	mov		rax, QWORD PTR -32[rbp]
@@ -71,64 +71,64 @@ _strcpy1:
 	movzx	eax, BYTE PTR [rax]
 	mov		BYTE PTR [rdx], al
 	add		DWORD PTR -4[rbp], 1
-_strcpy0:
+.strcpy0:
 	cmp		QWORD PTR -24[rbp], 0
-	je		_strcpy2
+	je		.strcpy2
 	cmp		QWORD PTR -32[rbp], 0
-	je		_strcpy2
+	je		.strcpy2
 	mov		eax, DWORD PTR -4[rbp]
 	movsx	rdx, eax
 	mov		rax, QWORD PTR -32[rbp]
 	add		rax, rdx
 	movzx	eax, BYTE PTR [rax]
 	test	al, al
-	jne		_strcpy1
-_strcpy2:
+	jne		.strcpy1
+.strcpy2:
 	nop
 	pop		rbp
 	ret
 
-_strcmp:
+.strcmp:
 	push	rbp
 	mov		rbp, rsp
 	mov		QWORD PTR -24[rbp], rdi
 	mov		QWORD PTR -32[rbp], rsi
 	mov		QWORD PTR -8[rbp], 0
 	cmp		QWORD PTR -24[rbp], 0
-	jne		_strcmp0
+	jne		.strcmp0
 	cmp		QWORD PTR -32[rbp], 0
-	jne		_strcmp0
+	jne		.strcmp0
 	mov		eax, 1
-	jmp		_strcmp1
-_strcmp0:
+	jmp		.strcmp1
+.strcmp0:
 	cmp		QWORD PTR -24[rbp], 0
-	jne		_strcmp2
+	jne		.strcmp2
 	cmp		QWORD PTR -32[rbp], 0
-	je		_strcmp2
+	je		.strcmp2
 	mov		eax, 0
-	jmp		_strcmp1
-_strcmp2:
+	jmp		.strcmp1
+.strcmp2:
 	cmp		QWORD PTR -24[rbp], 0
-	je		_strcmp3
+	je		.strcmp3
 	cmp		QWORD PTR -32[rbp], 0
-	jne		_strcmp3
+	jne		.strcmp3
 	mov		eax, 0
-	jmp		_strcmp1
-_strcmp5:
+	jmp		.strcmp1
+.strcmp5:
 	add		QWORD PTR -8[rbp], 1
-_strcmp3:
+.strcmp3:
 	mov		rdx, QWORD PTR -24[rbp]
 	mov		rax, QWORD PTR -8[rbp]
 	add		rax, rdx
 	movzx	eax, BYTE PTR [rax]
 	test	al, al
-	je		_strcmp4
+	je		.strcmp4
 	mov		rdx, QWORD PTR -32[rbp]
 	mov		rax, QWORD PTR -8[rbp]
 	add		rax, rdx
 	movzx	eax, BYTE PTR [rax]
 	test	al, al
-	je		_strcmp4
+	je		.strcmp4
 	mov		rdx, QWORD PTR -24[rbp]
 	mov		rax, QWORD PTR -8[rbp]
 	add		rax, rdx
@@ -138,8 +138,8 @@ _strcmp3:
 	add		rax, rcx
 	movzx	eax, BYTE PTR [rax]
 	cmp		dl, al
-	je		_strcmp5
-_strcmp4:
+	je		.strcmp5
+.strcmp4:
 	mov		rdx, QWORD PTR -24[rbp]
 	mov		rax, QWORD PTR -8[rbp]
 	add		rax, rdx
@@ -150,25 +150,25 @@ _strcmp4:
 	movzx	eax, BYTE PTR [rax]
 	cmp		dl, al
 	sete	al
-_strcmp1:
+.strcmp1:
 	pop		rbp
 	ret
 
-_sign: .string "-"
+.sign: .string "-"
 
-_putnbr:
+.putnbr:
 	push	rbp
 	mov		rbp, rsp
 	sub		rsp, 16
 	mov		QWORD PTR -8[rbp], rdi
 	cmp		QWORD PTR -8[rbp], 0
-	jns		_putnbr0
+	jns		.putnbr0
 	neg		QWORD PTR -8[rbp]
 	mov		edi, 45
-	call	_putchar
-_putnbr0:
+	call	.putchar
+.putnbr0:
 	cmp		QWORD PTR -8[rbp], 9
-	jle		_putnbr1
+	jle		.putnbr1
 	mov		rcx, QWORD PTR -8[rbp]
 	movabs	rdx, 7378697629483820647
 	mov		rax, rcx
@@ -179,7 +179,7 @@ _putnbr0:
 	mov		rdx, rcx
 	sub		rax, rdx
 	mov		rdi, rax
-	call	_putnbr
+	call	.putnbr
 	mov		rcx, QWORD PTR -8[rbp]
 	movabs	rdx, 7378697629483820647
 	mov		rax, rcx
@@ -198,60 +198,60 @@ _putnbr0:
 	add		eax, 48
 	movsx	eax, al
 	mov		edi, eax
-	call	_putchar
-	jmp		_putnbr2
-_putnbr1:
+	call	.putchar
+	jmp		.putnbr2
+.putnbr1:
 	mov		rax, QWORD PTR -8[rbp]
 	add		eax, 48
 	movsx	eax, al
 	mov		edi, eax
-	call	_putchar
-_putnbr2:
+	call	.putchar
+.putnbr2:
 	nop
 	leave
 	ret
 
-_minus_1_float:	.long	-2147483648
-_ten_float: .long	1092616192
-_putfloat:
+.minus_1_float:	.long	-2147483648
+.ten_float: .long	1092616192
+.putfloat:
 	push		rbp
 	mov			rbp, rsp
 	sub			rsp, 32
 	movss		DWORD PTR -20[rbp], xmm0
 	pxor		xmm0, xmm0
 	comiss		xmm0, DWORD PTR -20[rbp]
-	jbe			_putfloat0
+	jbe			.putfloat0
 	mov			edi, 45
-	call		_putchar
+	call		.putchar
 	movss		xmm0, DWORD PTR -20[rbp]
-	movss		xmm1, DWORD PTR _minus_1_float[rip]
+	movss		xmm1, DWORD PTR .minus_1_float[rip]
 	xorps		xmm0, xmm1
 	movss		DWORD PTR -20[rbp], xmm0
-_putfloat0:	
+.putfloat0:	
 	movss		xmm0, DWORD PTR -20[rbp]
 	cvttss2si	rax, xmm0
 	mov			QWORD PTR -16[rbp], rax
 	mov			rax, QWORD PTR -16[rbp]
 	mov			rdi, rax
-	call		_putnbr
+	call		.putnbr
 	mov			edi, 46
-	call		_putchar
+	call		.putchar
 	pxor		xmm1, xmm1
 	cvtsi2ss	xmm1, QWORD PTR -16[rbp]
 	movss		xmm0, DWORD PTR -20[rbp]
 	subss		xmm0, xmm1
 	movss		DWORD PTR -4[rbp], xmm0
 	mov			DWORD PTR -8[rbp], 0
-	jmp			_putfloat1
-_putfloat2:
+	jmp			.putfloat1
+.putfloat2:
 	movss		xmm1, DWORD PTR -4[rbp]
-	movss		xmm0, DWORD PTR _ten_float[rip]
+	movss		xmm0, DWORD PTR .ten_float[rip]
 	mulss		xmm0, xmm1
 	movss		DWORD PTR -4[rbp], xmm0
 	movss		xmm0, DWORD PTR -4[rbp]
 	cvttss2si	rax, xmm0
 	mov			rdi, rax
-	call		_putnbr
+	call		.putnbr
 	movss		xmm0, DWORD PTR -4[rbp]
 	cvttss2si	rax, xmm0
 	pxor		xmm1, xmm1
@@ -260,101 +260,101 @@ _putfloat2:
 	subss		xmm0, xmm1
 	movss		DWORD PTR -4[rbp], xmm0
 	add			DWORD PTR -8[rbp], 1
-_putfloat1:
+.putfloat1:
 	cmp			DWORD PTR -8[rbp], 5
-	jle			_putfloat2
+	jle			.putfloat2
 	nop
 	leave
 	ret
 
-_True: .string	"True"
-_False: .string	"False"
-_putbool:
+.True: .string	"True"
+.False: .string	"False"
+.putbool:
 	push	rbp
 	mov		rbp, rsp
 	sub		rsp, 16
 	mov		eax, edi
 	mov		BYTE PTR -4[rbp], al
 	cmp		BYTE PTR -4[rbp], 0
-	je		_putbool0
-	lea		rax, _True[rip]
+	je		.putbool0
+	lea		rax, .True[rip]
 	mov		rdi, rax
-	call	_putstr
-	jmp		_putbool1
-_putbool0:
-	lea		rax, _False[rip]
+	call	.putstr
+	jmp		.putbool1
+.putbool0:
+	lea		rax, .False[rip]
 	mov		rdi, rax
-	call	_putstr
-_putbool1:
+	call	.putstr
+.putbool1:
 	mov		eax, 0
 	leave
 	ret
 
-_strdup:
+.strdup:
 	push	rbp
 	mov		rbp, rsp
 	sub		rsp, 32
 	mov		QWORD PTR -24[rbp], rdi
 	cmp		QWORD PTR -24[rbp], 0
-	jne		_strdup1
+	jne		.strdup1
 	mov		edi, 1
-	call	_allocate
-	jmp		_strdup0
-_strdup1:
+	call	.allocate
+	jmp		.strdup0
+.strdup1:
 	mov		rax, QWORD PTR -24[rbp]
 	mov		rdi, rax
-	call	_strlen
+	call	.strlen
 	add		rax, 1
 	mov		rdi, rax
-	call	_allocate
+	call	.allocate
 	mov		QWORD PTR -8[rbp], rax
 	mov		rdx, QWORD PTR -24[rbp]
 	mov		rax, QWORD PTR -8[rbp]
 	mov		rsi, rdx
 	mov		rdi, rax
-	call	_strcpy
+	call	.strcpy
 	mov		rax, QWORD PTR -8[rbp]
-_strdup0:
+.strdup0:
 	leave
 	ret
 
 /* allocation function */
 .bss
-	head:	.zero	8
-	curr:	.zero	8
-	pos:	.zero	8
+	.head:	.zero	8
+	.curr:	.zero	8
+	.pos:	.zero	8
 .text
 
-_allocate:
+.allocate:
 	push	rbp
 	mov		rbp, rsp
 	push	rbx
 	sub		rsp, 40
 	mov		QWORD PTR -40[rbp], rdi
-	mov		rax, QWORD PTR head[rip]
+	mov		rax, QWORD PTR .head[rip]
 	test	rax, rax
-	jne		_allocate0
+	jne		.allocate0
 	mov		esi, 808
 	mov		edi, 1
 	call	calloc@PLT
-	mov		QWORD PTR head[rip], rax
-	mov		rax, QWORD PTR head[rip]
-	mov		QWORD PTR curr[rip], rax
-	jmp		_allocate1
-_allocate0:
-	mov		rax, QWORD PTR pos[rip]
+	mov		QWORD PTR .head[rip], rax
+	mov		rax, QWORD PTR .head[rip]
+	mov		QWORD PTR .curr[rip], rax
+	jmp		.allocate1
+.allocate0:
+	mov		rax, QWORD PTR .pos[rip]
 	cmp		rax, 100
-	jne		_allocate1
-	mov		QWORD PTR pos[rip], 0
-	mov		rbx, QWORD PTR curr[rip]
+	jne		.allocate1
+	mov		QWORD PTR .pos[rip], 0
+	mov		rbx, QWORD PTR .curr[rip]
 	mov		esi, 808
 	mov		edi, 1
 	call	calloc@PLT
 	mov		QWORD PTR 800[rbx], rax
-	mov		rax, QWORD PTR curr[rip]
+	mov		rax, QWORD PTR .curr[rip]
 	mov		rax, QWORD PTR 800[rax]
-	mov		QWORD PTR curr[rip], rax
-_allocate1:
+	mov		QWORD PTR .curr[rip], rax
+.allocate1:
 	mov		rax, QWORD PTR -40[rbp]
 	add		rax, 8
 	mov		esi, 1
@@ -364,10 +364,10 @@ _allocate1:
 	mov		rax, QWORD PTR -24[rbp]
 	mov		rdx, QWORD PTR -40[rbp]
 	mov		QWORD PTR [rax], rdx
-	mov		rdx, QWORD PTR curr[rip]
-	mov		rax, QWORD PTR pos[rip]
+	mov		rdx, QWORD PTR .curr[rip]
+	mov		rax, QWORD PTR .pos[rip]
 	lea		rcx, 1[rax]
-	mov		QWORD PTR pos[rip], rcx
+	mov		QWORD PTR .pos[rip], rcx
 	mov		rcx, QWORD PTR -24[rbp]
 	mov		QWORD PTR [rdx+rax*8], rcx
 	mov		rax, QWORD PTR -24[rbp]
@@ -376,41 +376,41 @@ _allocate1:
     leave
     ret
 
-_free_memory:
+.free_memory:
 	push	rbp
 	mov		rbp, rsp
 	sub		rsp, 16
-	jmp		_free_memory0
-_free_memory3:
+	jmp		.free_memory0
+.free_memory3:
 	mov		DWORD PTR -4[rbp], 0
-	jmp		_free_memory1
-_free_memory2:
-	mov		rax, QWORD PTR head[rip]
+	jmp		.free_memory1
+.free_memory2:
+	mov		rax, QWORD PTR .head[rip]
 	mov		edx, DWORD PTR -4[rbp]
 	movsx	rdx, edx
 	mov		rax, QWORD PTR [rax+rdx*8]
 	mov		rdi, rax
 	call	free@PLT
 	add		DWORD PTR -4[rbp], 1
-_free_memory1:
+.free_memory1:
 	cmp		DWORD PTR -4[rbp], 99
-	jle		_free_memory2
-	mov		rax, QWORD PTR head[rip]
+	jle		.free_memory2
+	mov		rax, QWORD PTR .head[rip]
 	mov		QWORD PTR -16[rbp], rax
-	mov		rax, QWORD PTR head[rip]
+	mov		rax, QWORD PTR .head[rip]
 	mov		rax, QWORD PTR 800[rax]
-	mov		QWORD PTR head[rip], rax
+	mov		QWORD PTR .head[rip], rax
 	mov		rax, QWORD PTR -16[rbp]
 	mov		rdi, rax
 	call	free@PLT
-_free_memory0:
-	mov		rax, QWORD PTR head[rip]
+.free_memory0:
+	mov		rax, QWORD PTR .head[rip]
 	test	rax, rax
-	jne		_free_memory3
+	jne		.free_memory3
     leave
     ret
 
-_strjoin:
+.strjoin:
 	push	rbp
 	mov		rbp, rsp
 	sub		rsp, 32
@@ -418,43 +418,43 @@ _strjoin:
 	mov		QWORD PTR -32[rbp], rsi
 	mov		rax, QWORD PTR -24[rbp]
 	mov		rdi, rax
-	call	_strlen
+	call	.strlen
 	mov		QWORD PTR -8[rbp], rax
 	mov		rax, QWORD PTR -32[rbp]
 	mov		rdi, rax
-	call	_strlen
+	call	.strlen
 	mov		rdx, QWORD PTR -8[rbp]
 	add		rax, rdx
 	add		rax, 1
 	mov		rdi, rax
-	call	_allocate
+	call	.allocate
 	mov		QWORD PTR -16[rbp], rax
 	mov		rdx, QWORD PTR -24[rbp]
 	mov		rax, QWORD PTR -16[rbp]
 	mov		rsi, rdx
 	mov		rdi, rax
-	call	_strcpy
+	call	.strcpy
 	mov		rdx, QWORD PTR -16[rbp]
 	mov		rax, QWORD PTR -8[rbp]
 	add		rdx, rax
 	mov		rax, QWORD PTR -32[rbp]
 	mov		rsi, rax
 	mov		rdi, rdx
-	call	_strcpy
+	call	.strcpy
 	mov		rax, QWORD PTR -16[rbp]
 	leave
 	ret
 
-.macro  _strjoin_macro  left right dest
+.macro  .strjoin_macro  left right dest
 	mov		rax, \left
    	mov     rdi, rax
 	mov		rax, \right
 	mov     rsi, rax
-	call	_strjoin
+	call	.strjoin
 	mov		\dest, rax
 .endm
 
-_memcpy:
+.memcpy:
 	push	rbp
 	mov		rbp, rsp
 	mov		QWORD PTR -40[rbp], rdi
@@ -465,8 +465,8 @@ _memcpy:
 	mov		rax, QWORD PTR -48[rbp]
 	mov		QWORD PTR -24[rbp], rax
 	mov		QWORD PTR -8[rbp], 0
-	jmp		_memcpy0
-_memcpy1:
+	jmp		.memcpy0
+.memcpy1:
 	mov		rdx, QWORD PTR -24[rbp]
 	mov		rax, QWORD PTR -8[rbp]
 	add		rax, rdx
@@ -476,16 +476,16 @@ _memcpy1:
 	movzx	eax, BYTE PTR [rax]
 	mov		BYTE PTR [rdx], al
 	add		QWORD PTR -8[rbp], 1
-_memcpy0:
+.memcpy0:
 	mov		rax, QWORD PTR -8[rbp]
 	cmp		rax, QWORD PTR -56[rbp]
-	jb		_memcpy1
+	jb		.memcpy1
 	nop
 	nop
 	pop		rbp
 	ret
 
-_memdub:
+.memdub:
 	push	rbp
 	mov		rbp, rsp
 	sub		rsp, 48
@@ -505,7 +505,7 @@ _memdub:
 	mov		rax, QWORD PTR -8[rbp]
 	mov		rsi, rcx
 	mov		rdi, rax
-	call	_memcpy
+	call	.memcpy
 	mov		rax, QWORD PTR -8[rbp]
 	leave
 	ret
