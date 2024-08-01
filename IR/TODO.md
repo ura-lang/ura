@@ -1,5 +1,6 @@
-+ handle string
-+ memory mangement
-
-+ divide by 0
-+ check calloc failure
++ function:
+    + take params:
+        + check arguments compatibility
+        + by value
+        + by refrence
+    + return keyword

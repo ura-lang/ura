@@ -1,37 +1,52 @@
-	.file	"tmp.c"
+	.text
 	.intel_syntax noprefix
-	.text
-	.section	.rodata
-.LC0:
-	.string	"abcde"
-	.text
-	.globl	main
-	.type	main, @function
-main:
-	endbr64
+	.file	"tmp.c"
+	.globl	print
+	.p2align	4, 0x90
+	.type	print,@function
+print:
 	push	rbp
 	mov	rbp, rsp
-	lea	rdi, .LC0[rip]
-	call	puts@PLT
-	mov	eax, 0
+	sub	rsp, 16
+	mov	qword ptr [rbp - 8], rdi
+	mov	rax, qword ptr [rbp - 8]
+	mov	esi, dword ptr [rax]
+	movabs	rdi, offset .L.str
+	mov	al, 0
+	call	printf
+	add	rsp, 16
 	pop	rbp
 	ret
-	.size	main, .-main
-	.ident	"GCC: (Ubuntu 10.5.0-1ubuntu1~22.04) 10.5.0"
-	.section	.note.GNU-stack,"",@progbits
-	.section	.note.gnu.property,"a"
-	.align 8
-	.long	 1f - 0f
-	.long	 4f - 1f
-	.long	 5
-0:
-	.string	 "GNU"
-1:
-	.align 8
-	.long	 0xc0000002
-	.long	 3f - 2f
-2:
-	.long	 0x3
-3:
-	.align 8
-4:
+.Lfunc_end0:
+	.size	print, .Lfunc_end0-print
+
+	.globl	main
+	.p2align	4, 0x90
+	.type	main,@function
+main:
+	push	rbp
+	mov	rbp, rsp
+	sub	rsp, 16
+	mov	dword ptr [rbp - 4], 10
+	lea	rax, [rbp - 4]
+	mov	qword ptr [rbp - 16], rax
+	mov	rdi, qword ptr [rbp - 16]
+	call	print
+	xor	eax, eax
+	add	rsp, 16
+	pop	rbp
+	ret
+.Lfunc_end1:
+	.size	main, .Lfunc_end1-main
+
+	.type	.L.str,@object
+	.section	.rodata.str1.1,"aMS",@progbits,1
+.L.str:
+	.asciz	"%d"
+	.size	.L.str, 3
+
+	.ident	"Ubuntu clang version 12.0.1-19ubuntu3"
+	.section	".note.GNU-stack","",@progbits
+	.addrsig
+	.addrsig_sym print
+	.addrsig_sym printf
