@@ -1,6 +1,5 @@
-func void sayHi(int a):
-    output(a, "\n")
+func int sayHi(int a):
+    return 0
 main():
-    int a
-    a = 10
-    sayHi(a)
+    int b = 5
+    sayHi(b)
