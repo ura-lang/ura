@@ -298,7 +298,8 @@
 	cmp		QWORD PTR -24[rbp], 0
 	jne		.strdup1
 	mov		edi, 1
-	call	.allocate
+	mov		esi, 1
+	call	calloc@PLT
 	jmp		.strdup0
 .strdup1:
 	mov		rax, QWORD PTR -24[rbp]
@@ -306,7 +307,8 @@
 	call	.strlen
 	add		rax, 1
 	mov		rdi, rax
-	call	.allocate
+	mov		esi, 1
+	call	calloc@PLT
 	mov		QWORD PTR -8[rbp], rax
 	mov		rdx, QWORD PTR -24[rbp]
 	mov		rax, QWORD PTR -8[rbp]
