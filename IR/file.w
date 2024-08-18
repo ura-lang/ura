@@ -1,9 +1,10 @@
-struct var:
-    int a1
-    int a2
-    int a3
+
+
 
 main():
-    var v
+    int i = 0
+    while i < 10:
+        output(i)
+        i += 1
 
 

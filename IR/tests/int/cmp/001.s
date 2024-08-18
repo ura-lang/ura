@@ -7,10 +7,11 @@ main:
     push    rbp
     mov     rbp, rsp
     sub     rsp, 16
-    /*assign b*/
-    mov     QWORD PTR -8[rbp], 5
-    mov     rax, 0
+    /*assign_node b*/
+    mov     DWORD PTR -4[rbp], 5
+    mov     eax, DWORD PTR -4[rbp]
     leave
     ret
+.endmain:
 .section	.note.GNU-stack,"",@progbits
 
