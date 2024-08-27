@@ -1,28 +1,24 @@
-	.file	"tmp.c"
+	.file	"001.c"
 	.intel_syntax noprefix
 	.text
-	.section	.rodata
-.LC0:
-	.string	"%d"
-	.text
-	.globl	print
-	.type	print, @function
-print:
+	.globl	func
+	.type	func, @function
+func:
 	endbr64
 	push	rbp
 	mov	rbp, rsp
-	sub	rsp, 16
-	mov	QWORD PTR -8[rbp], rdi
-	mov	rax, QWORD PTR -8[rbp]
-	mov	eax, DWORD PTR [rax]
-	mov	esi, eax
-	lea	rdi, .LC0[rip]
-	mov	eax, 0
-	call	printf@PLT
-	nop
-	leave
+	mov	QWORD PTR -40[rbp], rdi
+	mov	rcx, QWORD PTR -40[rbp]
+	mov	rax, QWORD PTR -32[rbp]
+	mov	rdx, QWORD PTR -24[rbp]
+	mov	QWORD PTR [rcx], rax
+	mov	QWORD PTR 8[rcx], rdx
+	mov	rax, QWORD PTR -16[rbp]
+	mov	QWORD PTR 16[rcx], rax
+	mov	rax, QWORD PTR -40[rbp]
+	pop	rbp
 	ret
-	.size	print, .-print
+	.size	func, .-func
 	.globl	main
 	.type	main, @function
 main:
@@ -33,18 +29,16 @@ main:
 	mov	rax, QWORD PTR fs:40
 	mov	QWORD PTR -8[rbp], rax
 	xor	eax, eax
-	mov	DWORD PTR -20[rbp], 10
-	lea	rax, -20[rbp]
-	mov	QWORD PTR -16[rbp], rax
-	mov	rax, QWORD PTR -16[rbp]
+	lea	rax, -32[rbp]
 	mov	rdi, rax
-	call	print
+	mov	eax, 0
+	call	func
 	mov	eax, 0
 	mov	rdx, QWORD PTR -8[rbp]
 	sub	rdx, QWORD PTR fs:40
-	je	.L4
+	je	.L5
 	call	__stack_chk_fail@PLT
-.L4:
+.L5:
 	leave
 	ret
 	.size	main, .-main

@@ -3,19 +3,18 @@
 
 .text
 .globl	main
-
 main:
     push    rbp
     mov     rbp, rsp
-    sub     rsp, 24
-    /*declare b*/
-    mov     QWORD PTR -16[rbp], 0
-    /*assign b*/
-    mov     QWORD PTR -16[rbp], 5
-    lea     rbx, -16[rbp]
-    mov     QWORD PTR [rbx], 7
-    mov     rax, QWORD PTR -16[rbp]
+    sub     rsp, 16
+    /*assign_node a*/
+    mov     BYTE PTR -1[rbp], 99
+
+    /*assign_node b*/
+    mov     al, BYTE PTR -1[rbp]
+    mov     BYTE PTR -2[rbp], al
     leave
     ret
+.endmain:
 .section	.note.GNU-stack,"",@progbits
 
