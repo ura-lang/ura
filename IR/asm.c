@@ -20,7 +20,6 @@ void finalize()
         if(curr->type == float_ && !curr->name && !curr->ptr && curr->index)
             pasm(".FLT%zu: .long %zu /* %f */\n", curr->index,  
             *((uint32_t *)(&curr->Float.value)), curr->Float.value);
-        if(curr->creg) free(curr->creg);
     }
     pasm(".section	.note.GNU-stack,\"\",@progbits\n\n");
 #endif
@@ -159,7 +158,7 @@ void generate_asm()
                     default: error("%s: Unkown type [%s]\n", FUNC, to_string(left->type)); break;
                 }
                 curr->retType = bool_;
-                curr->creg = strdup("al");
+                curr->creg = "al";
                 pasm("%i%r\n", inst, curr);
                 break;
             }
@@ -181,13 +180,9 @@ void generate_asm()
                 if(right->name)
                 {
                     if(left->ptr)
-                    {
                         pasm("mov %s, %a\n", right->name, left);
-                    }
                     else if(left->creg)
-                    {
                         pasm("mov %s, %r\n", right->name, left);
-                    }
                     else
                     {
                         switch (left->type)
@@ -213,7 +208,51 @@ void generate_asm()
                 }
                 else
                 {
-                    error("%s:%d handle this case\n");
+                    if(left->ptr)
+                    {
+                        pasm("mov %r, %a\n", left, left);
+                        pasm("push rax\n");
+                    }
+                    else if(left->creg)
+                    {
+                        pasm("mov %r, %a\n", left, left);
+                        pasm("push rax\n");
+                    }
+                    else
+                    {
+                        error("%s:%d handle this case\n", FUNC, LINE);
+                    }
+                }
+                break;
+            }
+            case pop_:
+            {
+                if(right->name)
+                {
+                    pasm("//pop [%s]\n", left->name);
+                    if(left->ptr)
+                    {
+                        switch(left->type)
+                        {
+                            case int_: pasm("mov DWORD PTR -%zu[rbp], %s\n", left->ptr, right->name); break;
+                            default:
+                            {
+                                error("%s:%d handle this case [%s]\n", FUNC, LINE, to_string(left->type)); 
+                                exit(1);
+                                break;
+                            }
+                        }
+                    }
+                    else
+                    {
+                        error("%s:%d handle this case [%s]\n", FUNC, LINE, to_string(left->type)); 
+                        exit(1);
+                    }
+                }
+                else
+                {
+
+                    // error("%s:%d handle this case\n", FUNC, LINE);
                 }
                 break;
             }
@@ -246,14 +285,14 @@ void generate_asm()
             {
                 pasm("%ial, 1\n", "cmp");
                 pasm("%i.%s%zu\n", "je", curr->name, curr->index);
-                // curr->creg = strdup("al");
+                // curr->creg = "al";
                 break;
             }
             case jne_:
             {
                 pasm("%ial, 1\n", "cmp");
                 pasm("%i.%s%zu\n", "jne", curr->name, curr->index);
-                // curr->creg = strdup("al");
+                // curr->creg = "al";
                 break;
             }
             case jmp_:
