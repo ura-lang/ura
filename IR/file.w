@@ -1,3 +1,4 @@
+
+
 main():
-    bool a = 'c'
-    bool b = a
+    int a = 1*10*5

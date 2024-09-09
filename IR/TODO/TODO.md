@@ -1,4 +1,4 @@
-+ use a variadic functions instead of vprintf
++ refector the code
 + 16/08:
     - variable declaration/assignement:
         - int, char, bool, float, chars
@@ -93,3 +93,6 @@
 + after:
     + handle this "aaaa""efg"
     + handle unsigned data
+    + in output try this approach:
+        int a = 10;
+        output("this is %a")

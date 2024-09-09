@@ -20,7 +20,6 @@ void finalize()
         if(curr->type == float_ && !curr->name && !curr->ptr && curr->index)
             pasm(".FLT%zu: .long %zu /* %f */\n", curr->index,  
             *((uint32_t *)(&curr->Float.value)), curr->Float.value);
-        if(curr->creg) free(curr->creg);
     }
     pasm(".section	.note.GNU-stack,\"\",@progbits\n\n");
 #endif
@@ -33,43 +32,6 @@ TODOS:
         + left should be always an identifier
 */
 
-
-char* defaultReg(Token *token)
-{
-    switch(token->type)
-    {
-    case chars_: return "rax";
-    case int_:   return "eax";
-    case char_:  return "al";
-    case float_: return "xmm0";
-    default: error("%s: Unkown type [%s]\n", FUNC, to_string(token->type)); break;
-    }
-    return NULL;
-}
-
-void paddr(Token *token)
-{
-    switch(token->type)
-    {
-    case chars_: pasm("QWORD PTR -%ld[rbp]", token->ptr); break;
-    case int_:   pasm("DWORD PTR -%ld[rbp]", token->ptr); break;
-    case char_:  pasm("BYTE PTR -%ld[rbp]", token->ptr); break;
-    case float_: pasm("DWORD PTR -%ld[rbp]", token->ptr); break;
-    default: error("%s: Unkown type [%s]\n", FUNC, to_string(token->type)); break;
-    }
-}
-
-void pvalue(Token *token)
-{
-    switch (token->type)
-    {
-    case int_:  pasm("%lld", token->Int.value); break;
-    case bool_: pasm("%d", token->Bool.value); break;
-    case char_: pasm("%d\n", token->Char.value); break;
-    default: error("handle this case in %s:%d\n", FUNC, LINE); break;
-    }
-}
-
 void generate_asm()
 {
     initialize();
@@ -81,41 +43,41 @@ void generate_asm()
 
         switch(curr->type)
         {
+            case int_: case bool_: case chars_: case char_: case float_:
+            {
+                if(curr->declare)
+                {
+                    pasm("//declare [%s]\n", curr->name);
+                    pasm("mov %a, 0\n", curr);
+                }
+                // else if(curr->isarg)
+                    // error("%s:%d handle this case\n", FUNC, LINE);
+                break;
+            }
             case assign_:
             {
                 curr->ptr = left->ptr;
-                pasm("    /*assign_node %s*/\n", left->name);
+                pasm("//assign [%s]\n", left->name);
                 if(right->ptr || right->creg)
                 {
-                    char *reg = right->creg ? right->creg : defaultReg(right);
-                    if(right->ptr)
-                    {
-                        left->type == float_ ? movss("%s, ", reg) : mov("%s, ", reg);
-                        paddr(right);
-                        pasm("\n");
-                    }
-                    left->type == float_ ? movss("", "") : mov("", "");
-                    paddr(left);
-                    pasm(", %s\n", reg);
+                    char *inst = left->type == float_ ? "movss " : "mov ";
+                    if(right->ptr && !right->creg) pasm("%i%r, %a\n", inst, left, right);
+                    pasm("%i%a, %r\n", inst, left, left);
                 }
                 else
                 {
                     switch (right->type)
                     {
                     case int_: case bool_: case char_:
-                        mov("", "");
-                        paddr(left);
-                        pasm(", ");
-                        pvalue(right);
-                        pasm("\n");
+                        pasm("mov %a, %v\n", left, right);
                         break;
                     case chars_:
-                        lea("rax, .STR%zu[rip]\n", right->index);
-                        mov("QWORD PTR -%ld[rbp], rax\n", left->ptr);
+                        pasm("lea %r, .STR%zu[rip]\n", right, right->index);
+                        pasm("mov %a, %r\n", left, left);
                         break;
                     case float_:
-                        movss("xmm0, DWORD PTR .FLT%zu[rip]\n", right->index);
-                        movss("DWORD PTR -%ld[rbp], xmm0\n", left->ptr);
+                        pasm("movss %r, DWORD PTR .FLT%zu[rip]\n", right, right->index);
+                        pasm("movss %a, %r\n", left, left);
                         break;
                     default:
                         error("handle this case in %s:%d\n", FUNC, LINE);
@@ -124,21 +86,189 @@ void generate_asm()
                 }
                 break;
             }
+            case add_: case sub_: case mul_: case div_: // TODO: check all math_op operations
+            {
+                // TODO: use rax for long etc...
+                Type type = curr->type;
+                char *inst = left->type == float_ ? "movss" : "mov";
+
+                if(left->ptr)
+                    pasm("%i%r, %a\n", inst, curr, left);
+                else if(left->creg && strcmp(left->creg, right->creg))
+                    pasm("%i%r, %r\n", inst, curr, left);
+                else if(!left->creg)
+                    pasm("%i%r, %v\n", inst, curr, left);
+                
+                switch(curr->type)
+                {
+                    case add_: inst = left->type == float_ ? "addss "  : "add " ; break;
+                    case sub_: inst = left->type == float_ ? "subss "  : "sub " ; break;
+                    case mul_: inst = left->type == float_ ? "imulss " : "imul "; break;
+                    case div_: inst = left->type == float_ ? "divss "  : "div " ; break;
+                    default: break;
+                }
+                if(right->ptr)
+                    pasm("%i%r, %a\n", inst, curr, right);
+                else if(right->creg)
+                    pasm("%i%r, %r\n", inst, curr, right);
+                else if(!right->creg)
+                    pasm("%i%r, %v\n", inst,  curr, left);
+                curr->type = left->type;
+                break;
+            }
+            case equal_: case not_equal_:
+            case less_ : case less_equal_:
+            case more_ : case more_equal_:
+            {
+                char *inst = left->type == float_ ? "movss" : "mov";
+                if(left->ptr)
+                    pasm("%i%r, %a\n", inst, left, left);
+                else if(left->creg /*&& strcmp(left->creg, r->creg)*/)
+                    pasm("%i%r, %r\n", inst, left, left);
+                else if(!left->creg)
+                    pasm("%i%r, %v\n", inst, left, left);
+                
+                char *reg = NULL;
+                
+                #define setCase(case_, var, value) case case_: var = value; break; 
+                switch(left->type)
+                {
+                    setCase(int_,   reg, "ebx");
+                    setCase(float_, reg, "xmm1");
+                    setCase(char_,  reg, "bl");
+                    setCase(bool_,  reg, "ebx");
+                    default: error("%s: Unkown type [%s]\n", FUNC, to_string(left->type)); break;
+                }
+                if(right->ptr)
+                    pasm("%i%s, %a\n", inst, reg, right);
+                else if(right->creg)
+                    pasm("%i%s, %r\n", inst, reg, right);
+                else if(!right->creg)
+                    pasm("%i%s, %v\n", inst, reg, right);
+                inst = left->type == float_ ? "ucomiss" : "cmp";
+                pasm("%i%r, %s\n", inst, left, reg);
+                switch(curr->type)
+                {
+                    setCase(equal_,     inst, "sete");
+                    setCase(not_equal_, inst, "setne");
+                    setCase(less_,      inst, "setl");
+                    setCase(less_equal_,inst, "setle");
+                    setCase(more_,      inst, "setg");
+                    setCase(more_equal_,inst, "setge");
+                    default: error("%s: Unkown type [%s]\n", FUNC, to_string(left->type)); break;
+                }
+                curr->retType = bool_;
+                curr->creg = "al";
+                pasm("%i%r\n", inst, curr);
+                break;
+            }
+            case fdec_:
+            {
+                pasm("%s:\n", curr->name);
+                pasm("push rbp\n");
+                pasm("mov rbp, rsp\n");
+                pasm("sub rsp, %zu\n", (((ptr) + 15) / 16) * 16);
+                break;
+            }
+            case fcall_:
+            {
+                pasm("%i%s\n", "call", curr->name);
+                break;
+            }
+            case push_:
+            {
+                if(right->name)
+                {
+                    if(left->ptr)
+                        pasm("mov %s, %a\n", right->name, left);
+                    else if(left->creg)
+                        pasm("mov %s, %r\n", right->name, left);
+                    else
+                    {
+                        switch (left->type)
+                        {
+                        case int_: case bool_: case char_:
+                            pasm("mov %s, %v\n", right->name, left);
+                            break;
+                        case chars_:
+                            pasm("lea %r, .STR%zu[rip]\n", left, left->index);
+                            pasm("mov %s, %r\n", right->name, left);
+                            break;
+                        case float_:
+                            pasm("movss %r, DWORD PTR .FLT%zu[rip]\n", left, left->index);
+                            pasm("movss %s, %r\n", right->name, left);
+                            break;
+                        default:
+                            error("handle this case in %s:%d\n", FUNC, LINE);
+                            break;
+                        }
+                        // pasm("mov %s, %v\n", right->name, left);
+                        // error("%s:%d handle this case\n");
+                    }
+                }
+                else
+                {
+                    if(left->ptr)
+                    {
+                        pasm("mov %r, %a\n", left, left);
+                        pasm("push rax\n");
+                    }
+                    else if(left->creg)
+                    {
+                        pasm("mov %r, %a\n", left, left);
+                        pasm("push rax\n");
+                    }
+                    else
+                    {
+                        error("%s:%d handle this case\n", FUNC, LINE);
+                    }
+                }
+                break;
+            }
+            case pop_:
+            {
+                if(right->name)
+                {
+                    pasm("//pop [%s]\n", left->name);
+                    if(left->ptr)
+                    {
+                        switch(left->type)
+                        {
+                            case int_: pasm("mov DWORD PTR -%zu[rbp], %s\n", left->ptr, right->name); break;
+                            default:
+                            {
+                                error("%s:%d handle this case [%s]\n", FUNC, LINE, to_string(left->type)); 
+                                exit(1);
+                                break;
+                            }
+                        }
+                    }
+                    else
+                    {
+                        error("%s:%d handle this case [%s]\n", FUNC, LINE, to_string(left->type)); 
+                        exit(1);
+                    }
+                }
+                else
+                {
+
+                    // error("%s:%d handle this case\n", FUNC, LINE);
+                }
+                break;
+            }
             case ret_:
             {
                 if(left->ptr)
                 {
-                    mov("", "");
-                    pasm("%s, ", defaultReg(left));
-                    paddr(left);
-                    pasm("\n");
+                    // mov("", ""), pasm("%s, ", defaultReg(left)), paddr(left), pasm("\n");
+                    pasm("mov %r, %a\n", left, left);
                 }
                 else
                 {
                     switch(left->type)
                     {
-                        case int_: mov("eax, %ld\n", left->Int.value); break;
-                        case void_:mov("eax, 0\n",""); break;
+                        case int_: pasm("mov %r, %ld\n", left, left->Int.value); break;
+                        case void_:pasm("mov eax, 0\n"); break;
                         default:
                         {
                             error("%s:%d handle this case [%s]\n", FUNC, LINE, to_string(left->type)); 
@@ -147,16 +277,32 @@ void generate_asm()
                         }
                     }
                 }
-                pasm("    leave\n");
-                pasm("    ret\n");
+                pasm("leave\n");
+                pasm("ret\n");
                 break;
             }
-            case fdec_:
+            case je_:
             {
-                pasm("%s:\n", curr->name);
-                push("rbp\n", "");
-                mov("rbp, rsp\n", "");
-                pasm("    sub     rsp, %zu\n", (((ptr) + 15) / 16) * 16);
+                pasm("%ial, 1\n", "cmp");
+                pasm("%i.%s%zu\n", "je", curr->name, curr->index);
+                // curr->creg = "al";
+                break;
+            }
+            case jne_:
+            {
+                pasm("%ial, 1\n", "cmp");
+                pasm("%i.%s%zu\n", "jne", curr->name, curr->index);
+                // curr->creg = "al";
+                break;
+            }
+            case jmp_:
+            {
+                pasm("%i.%s%zu\n", "jmp", curr->name, curr->index);
+                break;
+            }
+            case bloc_:
+            {
+                pasm(".%s%zu:\n", curr->name, curr->index);
                 break;
             }
             case end_bloc_:

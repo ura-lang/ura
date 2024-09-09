@@ -70,16 +70,21 @@ Token *new_token(char *input, int s, int e, int space, Type type)
         {
             new->name = calloc(e - s + 1, sizeof(char));
             strncpy(new->name, input + s, e - s);
-            if 
-            (
-                (strcmp(new->name, "True") == 0 && (new->Bool.value = true))
-                ||
-                (strcmp(new->name, "False") == 0 && (new->Bool.value = false))
-            )
+
+            if(strcmp(new->name, "True") == 0)
             {
                 free(new->name);
                 new->name = NULL;
                 new->type = bool_;
+                new->Bool.value = true;
+            }
+            else
+            if(strcmp(new->name, "False") == 0)
+            {
+                free(new->name);
+                new->name = NULL;
+                new->type = bool_;
+                new->Bool.value = false;
             }
             // else if (strcmp(new->name, "sys") == 0)
             // {
@@ -102,7 +107,6 @@ Token *new_token(char *input, int s, int e, int space, Type type)
 Token *copy_token(Token *token)
 {
     if(token == NULL) return NULL;
-    RLOG(FUNC, "call it [%s]\n", to_string(token->type));
     Token *new = calloc(1, sizeof(Token));
     memcpy(new, token, sizeof(Token));
     if(token->name) // TODO: check all values that can be copied exmaple: name ...
@@ -204,11 +208,13 @@ void tokenize(char *input)
 #if AST
 Node *expr_node();
 Node *assign_node();
+Node *logic_node();
 Node *equality_node();
 Node *comparison_node();
 Node *add_sub_node();
 Node *mul_div_node();
 Node *dot_node();
+Node *sign_node();
 Node *prime_node();
 
 Node *new_node(Token *token)
@@ -249,13 +255,13 @@ Node *expr_node()
 
 Node *assign_node()
 {
-    Node *left = equality_node();
+    Node *left = logic_node();
     Token *token;
     while ((token = check(assign_, add_assign_, sub_assign_, mul_assign_, div_assign_, 0)))
     {
         Node *node = new_node(token);
         node->token->space = left->token->space;
-        Node *right = equality_node();
+        Node *right = logic_node();
         switch(token->type)
         {
             case add_assign_: case sub_assign_: case mul_assign_: case div_assign_:
@@ -278,6 +284,20 @@ Node *assign_node()
         }
         node->left = left;
         node->right = right;
+        left = node;
+    }
+    return left;
+}
+
+Node *logic_node()
+{
+    Node *left = equality_node();
+    Token *token;
+    while (token = check(or_, and_, 0))
+    {
+        Node *node = new_node(token);
+        node->left = left;
+        node->right = equality_node();
         left = node;
     }
     return left;
@@ -341,13 +361,13 @@ Node *mul_div_node()
 
 Node *dot_node()
 {
-    Node *left = prime_node();
+    Node *left = sign_node();
     Token *token = NULL;
     if((token = check(module_, 0)))
     {
         Node *node = new_node(token);
         node->left = left;
-        node->right = prime_node();
+        node->right = sign_node();
         // GLOG("", "found module\n");
         // pnode(node, NULL, 0);
         // exit(1);
@@ -363,6 +383,25 @@ Node *dot_node()
     return left;
 }
 
+Node *sign_node()
+{
+    Token *token = NULL;
+    if((token = check(sub_, 0)))
+    {
+        //TODO: check type could be int or float only
+        token->type = mul_;
+        Node *node = new_node(token);
+        node->left = prime_node();
+        node->right = new_node(new_token(NULL, 0, 0, token->space, int_));
+        node->right->token->Int.value = -1;
+        // GLOG("", "found module\n");
+        // pnode(node, NULL, 0);
+        // exit(1);
+        return node;
+    }
+    return prime_node();
+}
+
 Specials DataTypes[] = {
     {"int", int_}, {"bool", bool_}, {"chars", chars_}, {"void", void_},
     {"float", float_}, {"char", char_},
@@ -372,14 +411,15 @@ int sizeofToken(Token* token)
 {
     switch(token->type)
     {
-        case int_:    return sizeof(int);
-        case float_:  return sizeof(float);
-        case chars_:  return sizeof(char*);
-        case char_:   return sizeof(char);
+        case int_  : return sizeof(int);
+        case float_: return sizeof(float);
+        case chars_: return sizeof(char*);
+        case char_ : return sizeof(char);
+        case bool_ : return sizeof(bool);
         // case struct_: return token->size;
         default:
         {
-            error("%s:%d add this type [%s]\n", FUNC, LINE, to_string(token->type));
+            error("%s %s:%d add this type [%s]\n", FILE, FUNC, LINE, to_string(token->type));
             exit(1);
         }
     }
@@ -499,7 +539,7 @@ Node *prime_node()
             {
                 curr->right = new_node(NULL);
                 curr = curr->right;
-                curr->left = prime_node();
+                curr->left = expr_node();
                 // TODO: check all types
                 if(!check_type((Type[]){int_, char_, chars_, bool_, float_, 0},
                     curr->left->token->type) || !curr->left->token->declare)
