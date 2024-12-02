@@ -1,6 +1,4 @@
 main():
-    int b = 2
-    int c = 3
-    int a = 1
-    int d = a + 2 + b
+    bool a = 1 == 1
+
 
