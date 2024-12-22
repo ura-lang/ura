@@ -3,17 +3,20 @@
 
 .text
 .globl	main
+factorial:
+	push    rbp
+	mov     rbp, rsp
+	sub     rsp, 16
+	mov     eax, 1
+	leave   
+	ret     
+.endfactorial:
 main:
 	push    rbp
 	mov     rbp, rsp
 	sub     rsp, 16
-	//      assign [i]
-	mov     DWORD PTR -4[rbp], 8
-	//      assign [j]
-	mov     DWORD PTR -8[rbp], 25
-	mov     eax, 2
-	leave   
-	ret     
-.endmain:
-.section	.note.GNU-stack,"",@progbits
-
+	//      assign [num]
+	mov     DWORD PTR -4[rbp], 5
+	call    output
+	call    factorial
+	//      assign [result]
