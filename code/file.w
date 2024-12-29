@@ -1,10 +1,5 @@
+func int hello(int a, int b):
+   return 12
+
 main():
-    int a = 3
-    int b 
-    if a == 1:
-        b = 1
-    else:
-        b = 2
-
-
-
+   return hello(1)
