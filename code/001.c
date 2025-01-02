@@ -1,27 +1,36 @@
-#include <unistd.h>
 
-void putnbr(int n)
+int putchar(char c)
 {
-    if(n < 9)
-    {
-        char c = '0' + n;
-        write(1, &c, 1);
-    }
-    else
-    {
-        putnbr(n / 10);
-        putnbr(n % 10);
-    }
+  return write(1, &c, 1);
 }
 
+
+int putnbr(int n)
+{
+  int res = 0;
+  if (n == -2147483648)
+    return write(1, "-2147483648", 11);
+  if (n < 0)
+  {
+    res += putchar('-');
+    n = -n;
+  }
+  if (n > 9)
+    res += putnbr(n / 10);
+  res += putchar(n % 10 + '0');
+  return res;
+}
+
+// int hello(char *str)
+// {
+//   return 1;
+// }
+// #include <stdio.h>
 int main()
 {
-    int i = 0;
-    while(i < 5)
-    {
-        i = i + 1;
-        putnbr(i);
-        write(1, " ", 1);
-    }
-    return i;
+  // hello("abc");
+  // puts("fffff");
+  char *str = "Ffffff";
+  int i = strlen(str);
+  return i;
 }
