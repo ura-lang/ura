@@ -1,5 +1,9 @@
-func int hello(int a, int b):
-   return 12
 
 main():
-   return hello(1)
+	int a = 1 + 2 +3
+	int b = 4
+	int c = 4 + a
+	putnbr(a) 
+	putnbr(b) 
+	putnbr(c)
+

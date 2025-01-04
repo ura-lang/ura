@@ -3,24 +3,24 @@
 
 .text
 .globl	main
-hello:
-	push    rbp
-	mov     rbp, rsp
-	sub     rsp, 0
-	mov     edi, 0
-	mov     esi, 0
-	mov     eax, 12
-	leave   
-	ret     
-.endhello:
+
 main:
-	push    rbp
-	mov     rbp, rsp
-	sub     rsp, 0
-	mov     edi, 1
-	call    hello
-	leave   
-	ret     
-.endmain:
-.section	.note.GNU-stack,"",@progbits
+    push rbp
+    mov  rbp, rsp
+    sub  rsp, 16
+    mov  DWORD PTR -4[rbp], 6 ;// assign [a]
+    mov  DWORD PTR -8[rbp], 4 ;// assign [b]
+    mov  eax, 4
+    add  eax, DWORD PTR -4[rbp]
+    mov  DWORD PTR -12[rbp], eax ;// assign [c]
+    mov  edi, DWORD PTR -4[rbp] ;// assign [edi]
+    call putnbr
+    mov  edi, DWORD PTR -8[rbp] ;// assign [edi]
+    call putnbr
+    mov  edi, DWORD PTR -12[rbp] ;// assign [edi]
+    call putnbr
+    mov  eax, 0
+    leave 
+    ret  
+.endmain:.section	.note.GNU-stack,"",@progbits
 
