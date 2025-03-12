@@ -44,6 +44,31 @@ void check_error(const char *filename, const char *funcname, int line, bool cond
    exit(1);
 }
 
+const char *to_string(Type type) {
+   const char *type_strings[] = {
+      [ASSIGN] = "ASSIGN", [ADD_ASSIGN] = "ADD ASSIGN", [SUB_ASSIGN] = "SUB ASSIGN",
+      [MUL_ASSIGN] = "MUL ASSIGN", [DIV_ASSIGN] = "DIV ASSIGN", [EQUAL] = "EQUAL",
+      [NOT_EQUAL] = "NOT EQUAL", [LESS_EQUAL] = "LESS THAN OR EQUAL",
+      [MORE_EQUAL] = "MORE THAN OR EQUAL", [LESS] = "LESS THAN", [MORE] = "MORE THAN",
+      [ADD] = "ADD", [SUB] = "SUB", [MUL] = "MUL", [DIV] = "DIV", [MOD] = "MOD",
+      [AND] = "AND", [OR]  = "OR", [RPAR] = "R_PAR", [LPAR] = "L_PAR", [COMA] = "COMMA",
+      [DOTS] = "DOTS", [DOT] = "DOT", [RETURN] = "RETURN", [IF] = "IF", [ELIF] = "ELIF",
+      [ELSE] = "ELSE", [WHILE] = "HILE", [FDEC] = "F_DEC", [FCALL] = "F_CALL", [INT] = "INT",
+      [VOID] = "VOID", [CHARS] = "CHARS", [CHAR] = "CHAR", [BOOL] = "BOOL", [FLOAT] = "FLOAT",
+      [STRUCT] = "STRUCT", [ID] = "ID", [END_BLOC] = "END_BLOC", [BLOC] = "BLOC", [JNE] = "JNE",
+      [JE] = "JE", [JMP] = "JMP", [END] = "END"
+   };
+   if
+   (
+      type >= 1 &&
+      type < sizeof(type_strings) / sizeof(type_strings[0]) &&
+      type_strings[type] != NULL
+   )
+      return type_strings[type];
+   check(1, "Unknown type [%d]\n", type);
+   return NULL;
+}
+
 void ptoken(Token *token)
 {
    if (!DEBUG) return;
@@ -98,6 +123,7 @@ void *allocate_func(size_t line, size_t len, size_t size)
 
 char *open_file(char *filename)
 {
+   
    struct _IO_FILE *file = fopen(filename, "r");
    check(!file, "failed to open file %s\n", filename);
    fseek(file, 0, SEEK_END);
@@ -821,21 +847,6 @@ Node *ast()
 }
 
 // IR
-
-typedef struct
-{
-   char *name;
-
-   Node **functions;
-   size_t fpos;
-   size_t fsize;
-
-   Token **vars;
-   size_t vpos;
-   size_t vsize;
-
-} Scoop;
-
 Scoop *Gscoop;
 Scoop *scoop;
 size_t scoopSize;
@@ -871,13 +882,6 @@ void exit_scoop()
    scoop[scoopPos] = (Scoop) {};
    scoop = &Gscoop[--scoopPos];
 }
-
-typedef struct
-{
-   Token *token;
-   Token *left;
-   Token *right;
-} Inst;
 
 Inst **OrgInsts;
 Inst **insts;
