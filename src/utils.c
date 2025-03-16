@@ -15,51 +15,48 @@ Token* new_token(char *input, size_t s, size_t e, Type type, size_t space)
       while (s < e) new->Int.value = new->Int.value * 10 + input[s++] - '0';
       break;
    }
-   // case BLOC: case ID: case JMP: case JE: case JNE: case FDEC:
-   case ID:
+   case BLOC: case ID: case JMP: case JE: case JNE: case FDEC: case END_BLOC:
    {
-      if (e > s)
+      if (e <= s)
+         break;
+      new->name = allocate(e - s + 1, sizeof(char));
+      strncpy(new->name, input + s, e - s);
+      // if (type != ID) break;
+      if (strcmp(new->name, "True") == 0)
       {
-         new->name = allocate(e - s + 1, sizeof(char));
-         strncpy(new->name, input + s, e - s);
-         if (strcmp(new->name, "True") == 0)
+         free(new->name);
+         new->name = NULL;
+         new->type = BOOL;
+         new->Bool.value = true;
+         break;
+      }
+      else if (strcmp(new->name, "False") == 0)
+      {
+         free(new->name);
+         new->name = NULL;
+         new->type = BOOL;
+         new->Bool.value = false;
+         break;
+      }
+      for (int j = 0; dataTypes[j].value; j++)
+      {
+         if (strncmp(dataTypes[j].value, new->name, strlen(dataTypes[j].value)) == 0)
          {
+            new->type = dataTypes[j].type;
+            new->declare = true;
             free(new->name);
             new->name = NULL;
-            new->type = BOOL;
-            new->Bool.value = true;
-         }
-         else if (strcmp(new->name, "False") == 0)
-         {
-            free(new->name);
-            new->name = NULL;
-            new->type = BOOL;
-            new->Bool.value = false;
-         }
-         else
-         {
-            for (int j = 0; dataTypes[j].value; j++)
-            {
-               if (strncmp(dataTypes[j].value, new->name, strlen(dataTypes[j].value)) == 0)
-               {
-                  new->type = dataTypes[j].type;
-                  new->declare = true;
-                  free(new->name);
-                  new->name = NULL;
-                  break;
-               }
-            }
+            break;
          }
       }
       break;
    }
    case CHARS:
    {
-      if (e > s)
-      {
-         new->Chars.value = allocate(e - s + 1, sizeof(char));
-         strncpy(new->Chars.value, input + s, e - s);
-      }
+      if (e <= s)
+         break;
+      new->Chars.value = allocate(e - s + 1, sizeof(char));
+      strncpy(new->Chars.value, input + s, e - s);
       break;
    }
    case CHAR:
@@ -68,6 +65,7 @@ Token* new_token(char *input, size_t s, size_t e, Type type, size_t space)
       break;
    }
    default:
+      check(e > s, "implement adding name for this one %s", to_string(type));
       break;
    }
    add_token(new);
@@ -95,6 +93,18 @@ void add_token(Token *token)
    tokens[pos++] = token;
 }
 
+Token *copy_token(Token *token)
+{
+   if (token == NULL) return NULL;
+   Token *new = allocate(1, sizeof(Token));
+   memcpy(new, token, sizeof(Token));
+   // TODO: check all values that can be copied example: name ...
+   if (token->name) new->name = strdup(token->name);
+   if (token->Chars.value) new->Chars.value = strdup(token->Chars.value);
+   add_token(new);
+   return new;
+}
+
 // ABSTRACT SYNTAX TREE
 Node *new_node(Token *token)
 {
@@ -103,8 +113,18 @@ Node *new_node(Token *token)
    return new;
 }
 
+Node *copy_node(Node *node)
+{
+   Node *new = allocate(1, sizeof(Node));
+   new->token = copy_token(node->token);
+   if (node->left) new->left = copy_node(node->left);
+   if (node->right) new->right = copy_node(node->right);
+   return new;
+}
+
 Token *find(Type type, ...)
 {
+   if (found_error) return NULL;
    va_list ap;
    va_start(ap, type);
    while (type)
@@ -118,9 +138,8 @@ Token *find(Type type, ...)
 
 bool within_space(size_t space)
 {
-   return tokens[exe_pos]->space > space && tokens[exe_pos]->type != END;
+   return tokens[exe_pos]->space > space && tokens[exe_pos]->type != END && !found_error;
 }
-
 
 // INTERMEDIATE REPRESENTATION
 void setName(Token *token, char *name)
@@ -131,6 +150,7 @@ void setName(Token *token, char *name)
       token->name = NULL;
    }
    if (name) token->name = strdup(name);
+   else token->name = NULL;
 }
 
 void setReg(Token *token, char *creg)
@@ -141,6 +161,7 @@ void setReg(Token *token, char *creg)
       token->creg = NULL;
    }
    if (creg) token->creg = strdup(creg);
+   else token->creg = NULL;
 }
 
 void add_inst(Inst *inst)
@@ -180,8 +201,7 @@ int sizeofToken(Token *token)
 
 bool includes(Type *types, Type type)
 {
-   for (int i = 0; types[i]; i++)
-      if (types[i] == type) return true;
+   for (int i = 0; types[i]; i++) if (types[i] == type) return true;
    return false;
 }
 
@@ -274,20 +294,44 @@ void clone_insts()
    }
 }
 
+Node **builtins_functions;
+size_t builtins_pos;
+size_t builtins_size;
+void create_builtin(char *name, Type *params, Type retType)
+{
+   Node *func = new_node(new_token(name, 0, strlen(name), FDEC, 0));
+   func->token->retType = retType;
+   setReg(func->token, "eax");
+   func->left = new_node(NULL);
+   Node *curr = func->left;
+   int i = 0;
+   while (params[i])
+   {
+      curr->right = new_node(NULL);
+      curr = curr->right;
+      curr->left = new_node(new_token(NULL, 0, 0, params[i], func->token->space + TAB));
+      i++;
+   }
+   if (builtins_functions == NULL)
+   {
+      builtins_size = 2;
+      builtins_functions = allocate(builtins_size, sizeof(Node *));
+   }
+   else if (builtins_pos + 1 == builtins_size)
+   {
+      Node **tmp = allocate(builtins_size * 2, sizeof(Node *));
+      memcpy(tmp, builtins_functions, builtins_pos * sizeof(Node *));
+      free(builtins_functions);
+      builtins_size *= 2;
+      builtins_functions = tmp;
+   }
+   builtins_functions[builtins_pos++] = func;
+   // debug("%screate builin [%s]%s\n", GREEN, func->token->name, RESET);
+}
+
 Node *new_function(Node *node)
 {
    debug("new_func %s in %s scoop has return %d\n", node->token->name, scoop->name, node->token->retType);
-#if 0
-   char *builtins[] = {"output", 0};
-   for (int i = 0; builtins[i]; i++)
-   {
-      if (strcmp(node->token->name, builtins[i]) == 0)
-      {
-         error("%s is a built in function\n", node->token->name);
-         exit(1);
-      }
-   }
-#endif
    for (size_t i = 0; i < scoop->fpos; i++)
    {
       Node *func = scoop->functions[i];
@@ -315,7 +359,7 @@ Node *get_function(char *name)
 {
    // TODO: remove output from here
    debug("get_func %s in %s scoop\n", name, scoop->name);
-#if 0
+#if 1
    for (size_t i = 0; i < builtins_pos; i++)
    {
       debug("loop [%d]\n", i);
@@ -375,7 +419,10 @@ Token *get_variable(char *name)
 // TODO: implement it
 bool compatible(Token *left, Token *right)
 {
-   return true;
+   return (
+             left->type == right->type || left->type == right->retType ||
+             left->retType == right->type || left->retType == right->retType
+          );
 }
 
 
@@ -385,8 +432,8 @@ bool compatible(Token *left, Token *right)
 const char *to_string(Type type) {
    const char *type_strings[] = {
       [ASSIGN] = "ASSIGN", [ADD_ASSIGN] = "ADD ASSIGN", [SUB_ASSIGN] = "SUB ASSIGN",
-      [MUL_ASSIGN] = "MUL ASSIGN", [DIV_ASSIGN] = "DIV ASSIGN", [EQUAL] = "EQUAL",
-      [NOT_EQUAL] = "NOT EQUAL", [LESS_EQUAL] = "LESS THAN OR EQUAL",
+      [MUL_ASSIGN] = "MUL ASSIGN", [DIV_ASSIGN] = "DIV ASSIGN", [MOD_ASSIGN] = "MOD_ASSIGN",
+      [EQUAL] = "EQUAL", [NOT_EQUAL] = "NOT EQUAL", [LESS_EQUAL] = "LESS THAN OR EQUAL",
       [MORE_EQUAL] = "MORE THAN OR EQUAL", [LESS] = "LESS THAN", [MORE] = "MORE THAN",
       [ADD] = "ADD", [SUB] = "SUB", [MUL] = "MUL", [DIV] = "DIV", [MOD] = "MOD",
       [AND] = "AND", [OR]  = "OR", [RPAR] = "R_PAR", [LPAR] = "L_PAR", [COMA] = "COMMA",
@@ -433,13 +480,203 @@ void check_error(const char *filename, const char *funcname, int line, bool cond
    va_end(ap);
 }
 
+// ASSEMBLY
+void pasm(char *fmt, ...)
+{
+   did_pasm = true;
+   int i = 0;
+   va_list args;
+   va_start(args, fmt);
+
+#if 0
+#define isInstruction(inst)                        \
+  do                                               \
+  {                                                \
+    if (strncmp(fmt + i, inst, strlen(inst)) == 0) \
+    {                                              \
+      i += strlen(inst);                           \
+      fprintf(asm_fd, "%-8s", inst);             \
+    }                                              \
+  } while (0)
+   isInstruction("movss ");
+   isInstruction("mov ");
+   isInstruction("sub ");
+   isInstruction("lea ");
+   isInstruction("cmp ");
+   isInstruction("push ");
+   isInstruction("call ");
+   isInstruction("leave");
+   isInstruction("ret");
+   isInstruction("jne ");
+   isInstruction("jmp ");
+#endif
+
+// #if WITH_COMMENTS
+//   isInstruction("//");
+// #else
+//   if (strncmp(fmt + i, "//", 2) == 0)
+//     return;
+// #endif
+
+   while (fmt[i])
+   {
+#if !WITH_COMMENTS
+      if (strncmp(fmt + i, "//", 2) == 0)
+      {
+         while (fmt[i] && fmt[i] != '\n') i++;
+         while (fmt[i] == '\n') i++;
+      }
+      else
+#endif
+         if (fmt[i] == '%')
+         {
+            i++;
+            if (fmt[i] == 'i')
+            {
+               i++;
+               fprintf(asm_fd, "%-4s ", va_arg(args, char *));
+            }
+            else if (fmt[i] == 'r')
+            {
+               i++;
+               Token *token = va_arg(args, Token *);
+               if (token->creg)
+               {
+                  // printf("%s:%dhas been used\n",FUNC, LINE);
+                  // exit(1);
+                  fprintf(asm_fd, "%s", token->creg);
+               }
+               else
+               {
+                  Type type = token->retType ? token->retType : token->type;
+                  switch (type)
+                  {
+                  case CHARS: fputs("rax", asm_fd); break;
+                  case INT: fputs("eax", asm_fd); break;
+                  case BOOL: case CHAR: fputs("al", asm_fd); break;
+                  case FLOAT: fputs("xmm0", asm_fd); break;
+                  default: check(1, "Unknown type [%s]\n", to_string(token->type)); break;
+                  }
+               }
+            }
+            else if (fmt[i] == 'a')
+            {
+               i++;
+               Token *token = va_arg(args, Token *);
+               if (token->creg)
+                  fprintf(asm_fd, "%s", token->creg);
+               else
+                  switch (token->type)
+                  {
+                  case CHARS: fprintf(asm_fd, "QWORD PTR -%ld[rbp]", token->ptr); break;
+                  case INT: fprintf(asm_fd, "DWORD PTR -%ld[rbp]", token->ptr); break;
+                  case CHAR: fprintf(asm_fd, "BYTE PTR -%ld[rbp]", token->ptr); break;
+                  case BOOL: fprintf(asm_fd, "BYTE PTR -%ld[rbp]", token->ptr); break;
+                  case FLOAT: fprintf(asm_fd, "DWORD PTR -%ld[rbp]", token->ptr); break;
+                  default: check(1, "Unknown type [%s]\n", to_string(token->type)); break;
+                  }
+            }
+            else if (fmt[i] == 'v')
+            {
+               i++;
+               Token *token = va_arg(args, Token *);
+               switch (token->type)
+               {
+               case INT: fprintf(asm_fd, "%lld", token->Int.value); break;
+               case BOOL: fprintf(asm_fd, "%d", token->Bool.value); break;
+               case CHAR: fprintf(asm_fd, "%d", token->Char.value); break;
+               default: check(1, "Unknown type [%s]\n", to_string(token->type)); break;
+               }
+            }
+            else
+            {
+               int handled = 0;
+#define check_format(string, type)                     \
+               do                                                   \
+               {                                                    \
+                  if (strncmp(fmt + i, string, strlen(string)) == 0) \
+                  {                                                  \
+                     handled = 1;                                     \
+                     i += strlen(string);                             \
+                     fprintf(asm_fd, "%" string, va_arg(args, type)); \
+                  }                                                  \
+               } while (0)
+               check_format("d", int);
+               check_format("ld", long);
+               check_format("s", char *);
+               check_format("zu", unsigned long);
+               check_format("f", double);
+               check(!handled, "handle this case [%s]\n", fmt + i);
+            }
+         }
+         else
+         {
+            fputc(fmt[i], asm_fd);
+            i++;
+         }
+   }
+   va_end(args);
+}
+
+void initialize()
+{
+   pasm(".intel_syntax noprefix\n");
+   pasm(".include \"/import/header.s\"\n\n");
+   pasm(".text\n");
+   pasm(".globl	main\n");
+}
+
+void finalize()
+{
+#if TOKENIZE
+   for (int i = 0; tokens[i]; i++)
+   {
+      Token *curr = tokens[i];
+      // test char variable before making any modification
+      if (curr->type == CHARS && !curr->name && !curr->ptr && curr->index)
+         pasm(".STR%zu: .string %s\n", curr->index, curr->Chars.value ? curr->Chars.value : "\"\"");
+      if (curr->type == FLOAT && !curr->name && !curr->ptr && curr->index)
+         pasm(".FLT%zu: .long %zu /* %f */\n", curr->index,
+              *((uint32_t *)(&curr->Float.value)), curr->Float.value);
+   }
+   pasm(".section	.note.GNU-stack,\"\",@progbits\n\n");
+#endif
+}
+
+bool did_pasm;
+void skip_space(int space)
+{
+   if (did_pasm)
+   {
+      pasm("\n");
+      int j = -1; while (++j < space) pasm(" ");
+      did_pasm = false;
+   }
+}
+
 // LOGGING
+void print_value(Token *token)
+{
+   switch (token->type)
+   {  // TODO: handle the other cases
+   case INT: debug("%lld", token->Int.value); break;
+   case BOOL: debug("%s", token->Bool.value ? "True" : "False"); break;
+   case FLOAT: debug("%f", token->Float.value); break;
+   case CHAR: debug("%c", token->Char.value); break;
+   case CHARS: debug("%s", token->Chars.value); break;
+   default:
+   {
+      check(1, "handle this case [%s]\n", to_string(token->type));
+      break;
+   }
+   }
+}
 void print_ir()
 {
    if (!DEBUG) return;
+   clone_insts();
    debug(GREEN "==========   PRINT IR  =========\n" RESET);
    int i = 0;
-   clone_insts();
    for (i = 0; insts[i]; i++)
    {
       Token *curr = insts[i]->token;
@@ -460,23 +697,7 @@ void print_ir()
 
          if (right->reg) debug("r%.2d (%s)", right->reg, right->name ? right->name : "");
          else if (right->creg) debug("[%s]", right->creg);
-         else
-         {
-            // if(right->type == ADD) debug("<r%.2d>\n", right->reg);
-            switch (right->type)
-            {  // TODO: handle the other cases
-            case INT: debug("%lld", right->Int.value); break;
-            case BOOL: debug("%s", right->Bool.value ? "True" : "False"); break;
-            case FLOAT: debug("%f", right->Float.value); break;
-            case CHAR: debug("%c", right->Char.value); break;
-            case CHARS: debug("%s", right->Chars.value); break;
-            default:
-            {
-               check(1, "handle this case [%s]\n", to_string(right->type));
-               break;
-            }
-            }
-         }
+         else print_value(right);
          break;
       }
       case ADD: case SUB: case MUL: case DIV:
@@ -488,33 +709,11 @@ void print_ir()
          {
             check(1, "handle this case");
          }
-         else
-         {
-            switch (left->type)
-            {  // TODO: handle the other cases
-            case INT: debug("%lld", left->Int.value); break;
-            case BOOL: debug("%s", left->Bool.value ? "True" : "False"); break;
-            case FLOAT: debug("%f", left->Float.value); break;
-            case CHAR: debug("%c", left->Char.value); break;
-            case CHARS: debug("%s", left->Chars.value); break;
-            default: check(1, "handle this case [%s]\n", to_string(left->type));
-            }
-         }
+         else print_value(left);
          if (left->name) debug(" (%s)", left->name);
          debug(" to ");
          if (right->reg) debug("r%.2d", right->reg);
-         else
-         {
-            switch (right->type)
-            {  // TODO: handle the other cases
-            case INT: debug("%lld", right->Int.value); break;
-            case BOOL: debug("%s", right->Bool.value ? "True" : "False"); break;
-            case FLOAT: debug("%f", right->Float.value); break;
-            case CHAR: debug("%c", right->Char.value); break;
-            case CHARS: debug("%s", right->Chars.value); break;
-            default: check(1, "handle this case [%s]\n", to_string(right->type)); break;
-            }
-         }
+         else print_value(right);
          if (right->name) debug(" (%s)", right->name);
          break;
       }
@@ -573,7 +772,7 @@ void print_ir()
 int ptoken(Token *token)
 {
    int res = 0;
-   if (!DEBUG) return res;
+   // if (!DEBUG) return res;
 
    res += debug("[%-6s] ", to_string(token->type));
    switch (token->type)
@@ -586,11 +785,11 @@ int ptoken(Token *token)
       {
          switch (token->type)
          {
-         case INT: res += debug("value [%lld]", token->Int.value); break;
-         case CHARS: res += debug("value [%s]", token->Chars.value); break;
-         case CHAR: res += debug("value [%c]", token->Char.value); break;
-         case BOOL: res += debug("value [%d]", token->Bool.value); break;
-         case FLOAT: res += debug("value [%f]", token->Float.value); break;
+         case INT: res += debug("value [%lld] ", token->Int.value); break;
+         case CHARS: res += debug("value [%s] ", token->Chars.value); break;
+         case CHAR: res += debug("value [%c] ", token->Char.value); break;
+         case BOOL: res += debug("value [%d] ", token->Bool.value); break;
+         case FLOAT: res += debug("value [%f] ", token->Float.value); break;
          default: break;
          }
       }
@@ -600,6 +799,7 @@ int ptoken(Token *token)
    default: break;
    }
    if (token->remove) res += debug("[remove] ");
+   if (token->retType) res += debug("ret [%t] ", token->retType);
    res += debug("space [%zu] ", token->space);
    return res;
 }
@@ -650,6 +850,7 @@ int pnode(Node *node, char *side, size_t space)
 
 int debug(char *conv, ...)
 {
+   if(!DEBUG) return 0;
    size_t i = 0;
    int res = 0;
 
@@ -662,17 +863,9 @@ int debug(char *conv, ...)
       {
          i++;
          int left_align = 0;
-         if (conv[i] == '-')
-         {
-            left_align = 1;
-            i++;
-         }
+         if (conv[i] == '-') { left_align = 1; i++; }
          int width = 0;
-         while (conv[i] >= '0' && conv[i] <= '9')
-         {
-            width = width * 10 + (conv[i] - '0');
-            i++;
-         }
+         while (conv[i] >= '0' && conv[i] <= '9') { width = width * 10 + (conv[i] - '0'); i++; }
          int precision = -1;
          if (conv[i] == '.')
          {
@@ -706,53 +899,35 @@ int debug(char *conv, ...)
                char *str = va_arg(args, char *);
                if (left_align)
                {
-                  if (precision >= 0)
-                     res += fprintf(stdout, "%-*.*s", width, precision, str);
-                  else
-                     res += fprintf(stdout, "%-*s", width, str);
+                  if (precision >= 0) res += fprintf(stdout, "%-*.*s", width, precision, str);
+                  else res += fprintf(stdout, "%-*s", width, str);
                }
                else
                {
-                  if (precision >= 0)
-                     res += fprintf(stdout, "%*.*s", width, precision, str);
-                  else
-                     res += fprintf(stdout, "%*s", width, str);
+                  if (precision >= 0) res += fprintf(stdout, "%*.*s", width, precision, str);
+                  else res += fprintf(stdout, "%*s", width, str);
                }
                break;
             }
-            case 'p':
-               res += fprintf(stdout, "%p", (void *)(va_arg(args, void *)));
-               break;
+            case 'p': res += fprintf(stdout, "%p", (void *)(va_arg(args, void *))); break;
             case 'x':
-               if (precision >= 0)
-                  res += fprintf(stdout, "%.*x", precision, va_arg(args, unsigned int));
-               else
-                  res += fprintf(stdout, "%x", va_arg(args, unsigned int));
+               if (precision >= 0) res += fprintf(stdout, "%.*x", precision, va_arg(args, unsigned int));
+               else  res += fprintf(stdout, "%x", va_arg(args, unsigned int));
                break;
             case 'X':
-               if (precision >= 0)
-                  res += fprintf(stdout, "%.*X", precision, va_arg(args, unsigned int));
-               else
-                  res += fprintf(stdout, "%X", va_arg(args, unsigned int));
+               if (precision >= 0) res += fprintf(stdout, "%.*X", precision, va_arg(args, unsigned int));
+               else res += fprintf(stdout, "%X", va_arg(args, unsigned int));
                break;
             case 'd':
-               if (precision >= 0)
-                  res += fprintf(stdout, "%.*d", precision, va_arg(args, int));
-               else
-                  res += fprintf(stdout, "%d", va_arg(args, int));
+               if (precision >= 0) res += fprintf(stdout, "%.*d", precision, va_arg(args, int));
+               else res += fprintf(stdout, "%d", va_arg(args, int));
                break;
             case 'f':
-               if (precision >= 0)
-                  res += fprintf(stdout, "%.*f", precision, va_arg(args, double));
-               else
-                  res += fprintf(stdout, "%f", va_arg(args, double));
+               if (precision >= 0) res += fprintf(stdout, "%.*f", precision, va_arg(args, double));
+               else res += fprintf(stdout, "%f", va_arg(args, double));
                break;
-            case '%':
-               res += fprintf(stdout, "%%");
-               break;
-            case 't':
-               res += fprintf(stdout, "%s", to_string((Type)va_arg(args, Type)));
-               break;
+            case '%': res += fprintf(stdout, "%%"); break;
+            case 't': res += fprintf(stdout, "%s", to_string((Type)va_arg(args, Type))); break;
             case 'k':
             {
                Token *token = va_arg(args, Token *);
@@ -766,16 +941,13 @@ int debug(char *conv, ...)
                break;
             }
             default:
-               fprintf(stderr, "invalid format specifier [%c]\n", conv[i]);
+               check(1, "invalid format specifier [%c]\n", conv[i]);
                exit(1);
                break;
             }
          }
       }
-      else
-      {
-         res += fprintf(stdout, "%c", conv[i]);
-      }
+      else res += fprintf(stdout, "%c", conv[i]);
       i++;
    }
 
@@ -785,8 +957,12 @@ int debug(char *conv, ...)
 // CLEAR MEMORY
 void free_token(Token *token)
 {
+   // debug("free %k\n", token);
    if (token->name) free(token->name);
-   if (token->creg) free(token->creg);
+   if (token->creg)
+   {
+      free(token->creg);
+   }
    if (token->Chars.value) free(token->Chars.value);
    free(token);
 }
