@@ -17,31 +17,34 @@
 #define TAB 4
 
 #if TOKENIZE
-   #define AST 1
+#define AST 1
 #endif
 
 #if AST
-   #define IR 1
+#define IR 1
 #else
-   #define IR 0
+#define IR 0
 #endif
 
 #define WITH_COMMENTS 1
 
 #if IR
-   #define BUILTINS 0
-   #ifndef OPTIMIZE
-      #define OPTIMIZE 1
-   #endif
+#define BUILTINS 0
+#ifndef OPTIMIZE
+#define OPTIMIZE 1
+#endif
 
-   #define ASM 1
+#define ASM 1
 #else
-   #define ASM 0
+#define ASM 0
 #endif
 
 #ifndef DEBUG
-   #define DEBUG 1
+#define DEBUG 1
 #endif
 
 #define allocate(len, size) allocate_func(LINE, len, size)
-#define check(cond, fmt, ...) check_error(__FILE__, __func__, __LINE__, cond, fmt, ##__VA_ARGS__)
+#define check(cond, fmt, ...) check_error(FILE, FUNC, LINE, cond, fmt, ##__VA_ARGS__)
+#define to_string(type) to_string_(FILE, LINE, type)
+#define new_token(input, s, e, type, space) new_token_(FILE, LINE, input, s, e, type, space)
+#define ptoken(token) ptoken_(FILE, LINE, token)

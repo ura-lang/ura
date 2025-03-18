@@ -21,11 +21,12 @@ typedef enum
    AND, OR, NOT,
    RPAR, LPAR, COMA, DOT, DOTS,
    RETURN,
-   IF, ELIF, ELSE, WHILE,
+   IF, ELIF, ELSE, 
+   WHILE, CONTINUE, BREAK,
    FDEC, FCALL,
    VOID, INT, CHARS, CHAR, BOOL, FLOAT,
-   STRUCT, ID, BLOC, END_BLOC,
-   JNE, JE, JMP,
+   STRUCT, ID, REF,
+   JNE, JE, JMP, BLOC, END_BLOC,
    PUSH, POP,
    END
 } Type;
@@ -43,8 +44,10 @@ typedef struct
    char *creg;
    size_t index;
    bool isCond;
+   bool isref;
+   bool hasref;
    // size_t rsp;
-   // bool isarg;
+   bool isarg;
 
    struct
    {
@@ -94,7 +97,7 @@ typedef struct
 
 typedef struct
 {
-   char *name;
+   Token *token;
 
    Node **functions;
    size_t fpos;
@@ -122,12 +125,16 @@ extern Node *head;
 extern size_t exe_pos;
 extern Inst **OrgInsts;
 extern Inst **insts;
+extern Scoop *Gscoop;
+extern ssize_t scoopSize;
+extern ssize_t scoopPos;
 extern Scoop *scoop;
 extern size_t ptr;
 extern struct _IO_FILE *asm_fd;
 
 void open_file(char *filename);
-Token* new_token(char *input, size_t s, size_t e, Type type, size_t space);
+Token* new_token_(char *filename, int line, char *input, size_t s, size_t e, Type type, size_t space);
+
 void tokenize();
 void generate_ast();
 Node *expr();
@@ -148,15 +155,14 @@ bool within_space(size_t space);
 void add_token(Token *token);
 Node *new_node(Token *token);
 Token *find(Type type, ...);
-const char *to_string(Type type);
-void enter_scoop(char *name);
-void check_error(const char *filename, const char *funcname, int line, bool cond, char *fmt, ...);
+const char *to_string_(const char *filename, const int line, Type type);
+void enter_scoop(Token *token);
+bool check_error(const char *filename, const char *funcname, int line, bool cond, char *fmt, ...);
 void free_memory();
 void *allocate_func(size_t line, size_t len, size_t size);
 int debug(char *conv, ...);
 int pnode(Node *node, char *side, size_t space);
-int ptoken(Token *token);
-void enter_scoop(char *name);
+int ptoken_(const char*filename, int line, Token *token);
 void exit_scoop();
 void clone_insts();
 Node *new_function(Node *node);
@@ -167,10 +173,11 @@ void print_ir();
 bool compatible(Token *left, Token *right);
 void initialize();
 void finalize();
-void skip_space(int space);
+void asm_space(int space);
 void pasm(char *fmt, ...);
 void free_node(Node *node);
 Token *copy_token(Token *token);
 Node *copy_node(Node *node);
 void create_builtin(char *name, Type *params, Type retType);
 bool includes(Type *types, Type type);
+Token* generate_ir(Node *node);
