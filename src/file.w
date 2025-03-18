@@ -1,7 +1,9 @@
 
+func int m(ref int a):
+   int b = a
+   return a
+
 main():
-   int a = 1 
-   int c = 2
-   ref int b = a
-   b = c
-   putnbr(a)
+   int x = 2
+   m(3)
+   
