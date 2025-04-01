@@ -9,6 +9,7 @@
 #include <fcntl.h>
 #include <string.h>
 #include <stdint.h>
+#include <sys/types.h>
 #include "macros.h"
 
 // STRUCTS
@@ -19,7 +20,7 @@ typedef enum
    EQUAL, NOT_EQUAL, LESS_EQUAL, MORE_EQUAL, LESS, MORE,
    ADD, SUB, MUL, DIV, MOD,
    AND, OR, NOT,
-   RPAR, LPAR, COMA, DOT, DOTS,
+   LPAR, RPAR, LBRA, RBRA, COMA, DOT, DOTS,
    RETURN,
    IF, ELIF, ELSE, 
    WHILE, CONTINUE, BREAK,
@@ -50,6 +51,7 @@ typedef struct Token
    bool isarg;
    size_t struct_id;
    bool isattr;
+   size_t offset;
 
    struct
    {
@@ -81,12 +83,12 @@ typedef struct Token
       {
          char value;
       } Char;
-      // struct
-      // {
-      //    struct Token **attrs;
-      //    size_t pos;
-      //    size_t len;
-      // } Struct;
+      struct
+      {
+         struct Token **attrs;
+         size_t pos;
+         size_t len;
+      } Struct;
    };
 } Token;
 
@@ -111,7 +113,7 @@ typedef struct
    size_t fpos;
    size_t fsize;
 
-   Node **structs;
+   Token **structs;
    size_t spos;
    size_t ssize;
 
@@ -158,6 +160,7 @@ Node *add_sub();
 Node *mul_div();
 Node *dot();
 Node *sign();
+Node *brackets();
 Node *prime();
 void generate(char *name);
 Inst *new_inst(Token *token);
@@ -193,9 +196,9 @@ Node *copy_node(Node *node);
 void create_builtin(char *name, Type *params, Type retType);
 bool includes(Type *types, Type type);
 Token* generate_ir(Node *node);
-Node *new_struct(Node *node);
-Node*get_struct(Token *token);
-Node *get_struct_by_id(size_t id);
+Token *new_struct(Token *token);
+Token *get_struct(char *name);
+Token *get_struct_by_id(size_t id);
 void add_attribute(Token *obj, Token *attr);
 char *strjoin(char *str0, char *str1, char *str2);
 int sizeofToken(Token *token);
