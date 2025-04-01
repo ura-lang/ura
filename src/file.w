@@ -1,9 +1,7 @@
 
-func int m(ref int a):
-   int b = a
-   return a
+
 
 main():
-   int x = 2
-   m(3)
+   chars str = malloc(10)
+   str[1] 
    

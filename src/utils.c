@@ -1,11 +1,14 @@
 #include "./include/header.h"
 
 // TOKENIZE
-Specials *dataTypes = (Specials[]) { {"int", INT}, {"bool", BOOL}, {"chars", CHARS}, {0, (Type)0}};
+Specials *dataTypes = (Specials[]) { {"int", INT}, {"bool", BOOL}, {"chars", CHARS},
+   {"char", CHAR}, {"float", FLOAT}, {0, (Type)0}
+};
 
 Token* new_token_(char *filename, int line, char *input, size_t s, size_t e, Type type, size_t space)
 {
-   debug("new token in %s:%d\n", filename, line);
+   // debug("new token in %s:%d\n", filename, line);
+   debug("new token ");
    Token *new = allocate(1, sizeof(Token));
    new->type = type;
    new->space = ((space + TAB / 2) / TAB) * TAB;
@@ -92,6 +95,11 @@ Token *copy_token(Token *token)
    if (token->name) new->name = strdup(token->name);
    if (token->Chars.value) new->Chars.value = strdup(token->Chars.value);
    if (token->creg) new->creg = strdup(token->creg);
+   if (token->Struct.attrs)
+   {
+      new->Struct.attrs = allocate(token->Struct.len, sizeof(Token*));
+      for (size_t i = 0; i < token->Struct.pos; i++) new->Struct.attrs[i] = copy_token(token->Struct.attrs[i]);
+   }
    add_token(new);
    return new;
 }
@@ -130,6 +138,23 @@ Token *find(Type type, ...)
 bool within_space(size_t space)
 {
    return tokens[exe_pos]->space > space && tokens[exe_pos]->type != END && !found_error;
+}
+
+void add_attribute(Token *obj, Token *attr)
+{
+   if (obj->Struct.attrs == NULL)
+   {
+      obj->Struct.len = 10;
+      obj->Struct.attrs = allocate(obj->Struct.len, sizeof(Token *));
+   }
+   else if (obj->Struct.pos + 1 == obj->Struct.len)
+   {
+      Token **tmp = allocate((obj->Struct.len *= 2), sizeof(Token *));
+      memcpy(tmp, obj->Struct.attrs, obj->Struct.pos * sizeof(Token *));
+      free(obj->Struct.attrs);
+      obj->Struct.attrs = tmp;
+   }
+   obj->Struct.attrs[obj->Struct.pos++] = attr;
 }
 
 // INTERMEDIATE REPRESENTATION
@@ -184,7 +209,7 @@ int sizeofToken(Token *token)
    case CHARS: return sizeof(char *);
    case CHAR: return sizeof(char);
    case BOOL: return sizeof(bool);
-   // case struct_: return token->size;
+   case STRUCT_DEF: return token->ptr;
    default: check(1, "add this type [%s]\n", to_string(token->type));
    }
    return 0;
@@ -209,9 +234,16 @@ Inst *new_inst(Token *token)
    }
    else if (token->name && token->declare)
    {
-      // new_variable(token);
-      token->ptr = (ptr += sizeofToken(token));
-      token->reg = ++reg;
+      if (token->type == STRUCT_CALL)
+      {
+         debug("found"); exit(1);
+      }
+      else
+      {
+         // new_variable(token);
+         token->ptr = (ptr += sizeofToken(token));
+         token->reg = ++reg;
+      }
    }
    else if (includes((Type[]) {ADD, SUB, MUL, DIV, 0}, token->type))
    {
@@ -252,7 +284,7 @@ void enter_scoop(Token *token)
       Gscoop = tmp;
    }
    scoopPos++;
-   Gscoop[scoopPos] = (Scoop) { .token = token, .functions = NULL, .vars = NULL };
+   Gscoop[scoopPos] = (Scoop) { .token = token, .functions = NULL, .vars = NULL, .structs = NULL };
    scoop = &Gscoop[scoopPos];
 }
 
@@ -262,7 +294,8 @@ void exit_scoop()
    debug(CYAN "Exit Scoop: %k index %zu\n" RESET, Gscoop[scoopPos].token, scoopPos);
    free(Gscoop[scoopPos].functions);
    free(Gscoop[scoopPos].vars);
-   Gscoop[scoopPos] = (Scoop) { .token = NULL, .functions = NULL, .vars = NULL };
+   free(Gscoop[scoopPos].structs);
+   Gscoop[scoopPos] = (Scoop) { .token = NULL, .functions = NULL, .vars = NULL, .structs = NULL  };
    scoopPos--;
    if (scoopPos >= 0) scoop = &Gscoop[scoopPos];
 }
@@ -297,15 +330,22 @@ void create_builtin(char *name, Type *params, Type retType)
 {
    Node *func = new_node(new_token(name, 0, strlen(name), FDEC, 0));
    func->token->retType = retType;
-   setReg(func->token, "eax");
+   switch(retType)
+   {
+      case INT: setReg(func->token, "eax"); break;
+      case CHAR: setReg(func->token, "al"); break;
+      case CHARS: setReg(func->token, "rax"); break;
+      case VOID:  setReg(func->token, "rax"); break;
+      default: check(1, "handle this case %s", to_string(retType)) ;
+   }
    func->left = new_node(NULL);
    Node *curr = func->left;
    int i = 0;
    while (params[i])
    {
+      curr->left = new_node(new_token(NULL, 0, 0, params[i], func->token->space + TAB));
       curr->right = new_node(NULL);
       curr = curr->right;
-      curr->left = new_node(new_token(NULL, 0, 0, params[i], func->token->space + TAB));
       i++;
    }
    if (builtins_functions == NULL)
@@ -327,7 +367,7 @@ void create_builtin(char *name, Type *params, Type retType)
 
 Node *new_function(Node *node)
 {
-   debug("new_func %s in scoop %k that return %t", node->token->name, scoop->token, node->token->retType);
+   debug("new_func %s in scoop %k that return %t\n", node->token->name, scoop->token, node->token->retType);
    for (size_t i = 0; i < scoop->fpos; i++)
    {
       Node *func = scoop->functions[i];
@@ -405,6 +445,78 @@ Token *get_variable(char *name)
    check(1, "%s not found\n", name);
    return NULL;
 }
+
+Token *new_struct(Token *token)
+{
+   static size_t structs_ids;
+   if (!token->struct_id) token->struct_id = (structs_ids += 1);
+   // check(1, "implement this one");
+   debug(CYAN "new struct [%s] with id [%zu] " RESET, token->name, token->struct_id);
+   if (scoop && scoop->token) debug("in scoop %k", scoop->token);
+   else if (scoop && !scoop->token) debug("in scoop with NULL token");
+   else debug("in NULL scoop");
+   debug("\n" RESET);
+   for (size_t i = 0; i < scoop->spos; i++)
+   {
+      Token *curr = scoop->structs[i];
+      if (strcmp(curr->name, token->name) == 0) check(1, "Redefinition of %s\n", token->name);
+   }
+   if (scoop->structs == NULL)
+   {
+      scoop->ssize = 10;
+      scoop->structs = allocate(scoop->ssize, sizeof(Token *));
+   }
+   else if (scoop->spos + 1 == scoop->ssize)
+   {
+      Token **tmp = allocate(scoop->ssize *= 2, sizeof(Token *));
+      memcpy(tmp, scoop->structs, scoop->spos * sizeof(Token *));
+      free(scoop->structs);
+      scoop->structs = tmp;
+   }
+   scoop->structs[scoop->spos++] = token;
+   return token;
+}
+
+Token *get_struct(char *name)
+{
+   debug(CYAN "get struct [%s] ", name);
+   if (scoop && scoop->token) debug("from scoop %k", scoop->token);
+   else if (scoop && !scoop->token) debug("from scoop with NULL token");
+   else debug("from NULL scoop");
+   debug("\n" RESET);
+
+   for (ssize_t j = scoopPos; j >= 0; j--)
+   {
+      Scoop *scoop = &Gscoop[j];
+      for (size_t i = 0; i < scoop->spos; i++)
+         if (strcmp(scoop->structs[i]->name, name) == 0) return scoop->structs[i];
+   }
+   // check(1, "%s not found\n", name);
+   return NULL;
+}
+
+Token *get_struct_by_id(size_t id)
+{
+   debug(CYAN "get struct with id [%zu] ", id);
+   if (scoop && scoop->token) debug("from scoop %k", scoop->token);
+   else if (scoop && !scoop->token) debug("from scoop with NULL token");
+   else debug("from NULL scoop");
+   debug("\n" RESET);
+   for (ssize_t j = scoopPos; j >= 0; j--)
+   {
+      Scoop *scoop = &Gscoop[j];
+      debug("[%d] scoop [%s] has %zu structs\n", j, scoop->token->name, scoop->spos);
+      for (size_t i = 0; i < scoop->spos; i++)
+      {
+         debug(GREEN"struct has [%zu]\n"RESET, scoop->structs[i]->struct_id);
+         if (scoop->structs[i]->struct_id == id) return scoop->structs[i];
+      }
+   }
+   // check(1, "%s not found\n", name);
+   return NULL;
+}
+
+
 // TODO: implement it
 bool compatible(Token *left, Token *right)
 {
@@ -412,6 +524,7 @@ bool compatible(Token *left, Token *right)
    Type lrtype = left->retType;
    Type rtype = right->type;
    Type rrtype = right->retType;
+   if(ltype == CHARS && (rtype == VOID || rrtype == VOID)) return true;
    return (ltype == rtype || ltype == rrtype || lrtype == rtype || lrtype == rrtype);
 }
 
@@ -427,8 +540,9 @@ const char *to_string_(const char *filename, const int line, Type type) {
       [DOTS] = "DOTS", [DOT] = "DOT", [RETURN] = "RETURN", [IF] = "IF", [ELIF] = "ELIF",
       [ELSE] = "ELSE", [WHILE] = "HILE", [CONTINUE] = "continue", [BREAK] = "break", [REF] = "REF",
       [FDEC] = "F_DEC", [FCALL] = "F_CALL", [INT] = "INT", [VOID] = "VOID", [CHARS] = "CHARS",
-      [CHAR] = "CHAR", [BOOL] = "BOOL", [FLOAT] = "FLOAT", [STRUCT] = "STRUCT", [ID] = "ID",
-      [END_BLOC] = "END_BLOC", [BLOC] = "BLOC", [JNE] = "JNE", [JE] = "JE", [JMP] = "JMP",
+      [CHAR] = "CHAR", [BOOL] = "BOOL", [FLOAT] = "FLOAT", [STRUCT_CALL] = "STRUCT CALL",
+      [STRUCT_DEF] = "STRUCT DEF", [ID] = "ID", [END_BLOC] = "END_BLOC", [BLOC] = "BLOC",
+      [JNE] = "JNE", [JE] = "JE", [JMP] = "JMP", [LBRA] = "L_BRA", [RBRA] = "R_BRA",
       [END] = "END"
    };
    if (type >= 1 && type < sizeof(arr) / sizeof(arr[0]) && arr[type] != NULL) return arr[type];
@@ -754,7 +868,7 @@ void print_ir()
          if (right->name) debug(" (%s)", right->name);
          break;
       }
-      case INT: case BOOL: case CHARS:
+      case INT: case BOOL: case CHARS: case CHAR:
       {
          debug("[%-6s] ", to_string(curr->type));
          if (curr->declare) debug("declare [%s] PTR=[%zu]", curr->name, curr->ptr);
@@ -762,7 +876,7 @@ void print_ir()
          else if (curr->creg) debug("creg %s ", curr->creg);
          else if (curr->type == INT) debug("value %lld ", curr->Int.value);
          else if (curr->type == BOOL) debug("value %s ", curr->Bool.value ? "True" : "False");
-         // else if(curr->type == CHAR) debug("value %c ", curr->Char.value);
+         else if (curr->type == CHAR) debug("value %c ", curr->Char.value);
          // else if(curr->type == BOOL) debug("value %s ", curr->Bool.value ? "True" : "False");
          // else if(curr->type == FLOAT)
          // {
@@ -775,6 +889,12 @@ void print_ir()
             else debug("in %s", curr->creg);
          }
          else check(1, "handle this case in generate ir\n", "");
+         break;
+      }
+      case DOT:
+      {
+         debug("[%-6s] ", to_string(curr->type));
+         debug("access [%s] in %k", right->name, left);
          break;
       }
       case JMP: debug("jmp to [%s]", curr->name); break;
@@ -800,7 +920,7 @@ int ptoken_(const char*filename, int line, Token *token)
    res += debug("[%-6s] ", to_string_(filename, line, token->type));
    switch (token->type)
    {
-   case VOID: case CHARS: case CHAR: case INT: case BOOL: case FLOAT:
+   case VOID: case CHARS: case CHAR: case INT: case BOOL: case FLOAT: case STRUCT_CALL:
    {
       if (token->name) res += debug("name [%s] ", token->name);
       if (token->declare) res += debug("[declare] ");
@@ -818,11 +938,29 @@ int ptoken_(const char*filename, int line, Token *token)
       }
       break;
    }
-   case FCALL: case FDEC: case ID: res += debug("name [%s] ", token->name); break;
+   case STRUCT_DEF: 
+   {
+      res += debug("name [%s] ", token->name);
+      res += debug("attributes: ");
+      for(int i = 0; i < token->Struct.pos; i++)
+      {
+         Token *attr = token->Struct.attrs[i];
+#if 0
+         res += ptoken(attr) + debug(", ");
+#else
+         res += debug("%s %t [%zu], ", attr->name, attr->type, attr->ptr);
+#endif
+      }
+      break;
+   }
+   case FCALL:
+   case FDEC: case ID: res += debug("name [%s] ", token->name); break;
    default: break;
    }
+   if (token->ptr) res += debug("PTR [%zu] ", token->ptr);
    if (token->remove) res += debug("[remove] ");
    if (token->retType) res += debug("ret [%t] ", token->retType);
+   if (token->struct_id) res += debug("struct_id [%zu] ", token->struct_id);
    res += debug("space [%zu] ", token->space);
    return res;
 }
@@ -965,6 +1103,7 @@ void free_token(Token *token)
    if (token->name) free(token->name);
    if (token->creg) free(token->creg);
    if (token->Chars.value) free(token->Chars.value);
+   if (token->Struct.attrs) free(token->Struct.attrs);
    free(token);
 }
 
@@ -981,4 +1120,17 @@ void free_memory()
    free(input);
    for (int i = 0; tokens && tokens[i]; i++) free_token(tokens[i]);
    free_node(head);
+}
+
+char *strjoin(char *str0, char *str1, char *str2)
+{
+   size_t len0 = strlen(str0);
+   size_t len1 = strlen(str1);
+   size_t len2 = strlen(str2);
+
+   char *res = allocate(len0 + len1 + len2 + 1, 1);
+   strcpy(res, str0);
+   strcpy(res + len0, str1);
+   strcpy(res + len0 + len1, str2);
+   return res;
 }

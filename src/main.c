@@ -19,11 +19,11 @@ void tokenize()
       {"*=", MUL_ASSIGN}, {"/=", DIV_ASSIGN}, {"!=", NOT_EQUAL},
       {"==", EQUAL}, {"is", EQUAL}, {"<=", LESS_EQUAL}, {">=", MORE_EQUAL},
       {"<", LESS}, {">", MORE}, {"=", ASSIGN}, {"+", ADD}, {"-", SUB},
-      {"*", MUL}, {"/", DIV}, {"%", MOD}, {"(", LPAR}, {")", RPAR},
+      {"*", MUL}, {"/", DIV}, {"%", MOD}, {"(", LPAR}, {")", RPAR}, {"[", LBRA}, {"]", RBRA},
       {",", COMA}, {"if", IF}, {"elif", ELIF}, {"else", ELSE},
       {"while", WHILE}, {"func", FDEC}, {"return", RETURN},
       {"break", BREAK}, {"continue", CONTINUE}, {"ref", REF},
-      {"and", AND}, {"&&", AND}, {"or", OR}, {"||", OR},
+      {"and", AND}, {"&&", AND}, {"or", OR}, {"||", OR}, {"struct", STRUCT_DEF},
       {0, (Type)0}
    };
 
@@ -114,8 +114,10 @@ void tokenize()
 Type getRetType(Node *node)
 {
    if (!node || !node->token) return 0;
-   if (includes((Type[]) {INT, CHARS, CHAR, FLOAT, BOOL, 0}, node->token->type)) return node->token->type;
-   if (includes((Type[]) {INT, CHARS, CHAR, FLOAT, BOOL, 0}, node->token->retType)) return node->token->retType;
+   if (includes((Type[]) {INT, CHARS, CHAR, FLOAT, BOOL, 0}, 
+      node->token->type)) return node->token->type;
+   if (includes((Type[]) {INT, CHARS, CHAR, FLOAT, BOOL, 0}, 
+      node->token->retType)) return node->token->retType;
    Type left = 0, right = 0;
    if (node->left) left = getRetType(node->left);
    if (node->right) right = getRetType(node->right);
@@ -220,7 +222,33 @@ Node *mul_div()
 
 Node *dot()
 {
-   return sign();
+   Node *left = brackets();
+   Token *token;
+   while ((token = find(DOT, 0)))
+   {
+      Node *node = new_node(token);
+      node->left = left;
+      node->right = brackets();
+      // TODO: check righ should be an identifier
+      node->right->token->isattr = true;
+      left = node;
+   }
+   return left;
+}
+
+Node *brackets()
+{
+   Node *left = sign();
+   Token *token;
+   if((token = find(LBRA, 0)))
+   {
+      Node *node = new_node(token);
+      node->left = left;
+      node->right = brackets();
+      check(!find(RBRA, 0), "expected right bracket");
+      return node;
+   }
+   return left;
 }
 
 Node *sign()
@@ -233,11 +261,11 @@ Node *func_dec(Node *node)
    Token *typeName = find(INT, CHARS, CHAR, FLOAT, BOOL, 0);
    Token *fname = find(ID, 0);
    check(!typeName || !fname, "expected data type and identifier after func declaration");
-   
+
    node->token->retType = typeName->type;
    node->token->name = fname->name;
    fname->name = NULL;
-   
+
    enter_scoop(node->token);
    debug("found FDEC with retType %s\n", to_string(node->token->retType));
    char *eregs[] = {"edi", "esi", "edx", "ecx", "r8d", "r9d", NULL};
@@ -245,50 +273,19 @@ Node *func_dec(Node *node)
    int i = 0;
    Token *arg = NULL;
    Token *token = node->token;
-   
+
    node->left = new_node(NULL);
    Node *curr = node->left;
-   
+
    check(!find(LPAR, 0), "expected ( after function declaration");
-#if 0
-   while (!found_error && !(arg = find(RPAR, END, 0)))
-   {
-      Node *assign = new_node(new_token(NULL, 0, 0, ASSIGN, token->space + 2 * TAB));
-      assign->left = expr();
-      check(!assign->left->token->declare, "Invalid argument for function declaration");
-      if (assign->left->token->isref) assign->left->token->hasref = true;
-      assign->left->token->space = token->space + 2 * TAB;
-      assign->right = new_node(new_token(NULL, 0, 0, assign->left->token->type, token->space + 2 * TAB));
-      if (eregs[i])
-      {
-         // TODO: add other data type and math operations
-         switch (assign->left->token->type)
-         {
-         case CHARS: setReg(assign->right->token, rregs[i]); break;
-         case INT:   setReg(assign->right->token, eregs[i]); break;
-         default: check(1, "set reg for %s", to_string(assign->left->token->type));
-         };
-         i++;
-      }
-      else
-      {
-         // TODO:
-         check(1, "implement assigning function argument using PTR");
-      }
-      curr->left = assign;
-      find(COMA, 0);
-      curr->right = new_node(NULL);
-      curr = curr->right;
-   }
-#else
-   while(!found_error && !includes((Type[]){RPAR, END, 0}, tokens[exe_pos]->type))
+   while (!found_error && !includes((Type[]) {RPAR, END, 0}, tokens[exe_pos]->type))
    {
       Token *ref = find(REF, 0);
       arg = find(INT, CHARS, CHAR, FLOAT, BOOL, 0);
-      if(check(!arg, "expected data type in function argument")) break;
+      if (check(!arg, "expected data type in function argument")) break;
       Token *name = find(ID, 0);
-      if(check(!name, "expected identifier in function argument")) break;
-      if(ref)
+      if (check(!name, "expected identifier in function argument")) break;
+      if (ref)
       {
          name->isref = true;
          // name->hasref = true;
@@ -297,13 +294,20 @@ Node *func_dec(Node *node)
       // name->declare = true;
       if (eregs[i])
       {
-         // TODO: add other data type and math operations
-         switch (name->type)
+         if (name->isref)
          {
+            setReg(name, rregs[i]);
+         }
+         else
+         {
+            // TODO: add other data type and math operations
+            switch (name->type)
+            {
             case CHARS: setReg(name, rregs[i]); break;
             case INT:   setReg(name, eregs[i]); break;
             default: check(1, "set reg for %s", to_string(name->type));
-         };
+            };
+         }
          i++;
       }
       else
@@ -316,7 +320,6 @@ Node *func_dec(Node *node)
       curr->right = new_node(NULL);
       curr = curr->right;
    }
-#endif
    check(!found_error && !find(RPAR, 0), "expected ) after function declaration");
    check(!found_error && !find(DOTS, 0), "Expected : after function declaration");
 
@@ -329,6 +332,12 @@ Node *func_dec(Node *node)
    }
    exit_scoop();
    return node;
+}
+
+// TODO: to be used when settign struct as function parameter
+void add_param()
+{
+
 }
 
 Node *func_call(Node *node)
@@ -388,9 +397,9 @@ Node *func_call(Node *node)
          check(1, "implemnt PTR");
       }
       curr->left = assign;
-      find(COMA, 0);
       curr->right = new_node(NULL);
       curr = curr->right;
+      find(COMA, 0);
    }
    check(!found_error && arg->type != RPAR, "expected ) after function call");
    return node;
@@ -447,8 +456,8 @@ Node *if_node(Node *node)
    }
    curr = node;
    while (
-   !found_error && includes((Type[]) {ELSE, ELIF, 0}, tokens[exe_pos]->type) &&
-node->token->space == tokens[exe_pos]->space)
+   !found_error && includes((Type[]) {ELSE, ELIF, 0}, tokens[exe_pos]->type) && 
+   node->token->space == tokens[exe_pos]->space)
    {
       Token *token = find(ELSE, ELIF, 0);
 
@@ -513,13 +522,90 @@ Node *while_node(Node *node)
    return node;
 }
 
+Token *is_struct(Token *token)
+{
+   Token *res = get_struct(token->name);
+   if (res) return copy_token(res);
+   return NULL;
+}
+
+size_t calculate_padding(size_t offset, size_t alignment) {
+   size_t padding = (alignment - (offset % alignment)) % alignment;
+   return padding;
+}
+
 Node *prime()
 {
    Node *node = NULL;
    Token *token;
-   if ((token = find(ID, INT, CHARS, CHAR, FLOAT, BOOL, 0)))
+   if ((token = find(STRUCT_DEF)))
    {
-      if (token->declare) // int variable_name
+      if (check(!(token = find(ID, 0)), "expected identifier after struct definition")) return NULL;
+      if (check(!find(DOTS, 0), "expected dots after struct definition")) return NULL;
+      node = new_node(token);
+      node->token->type = STRUCT_DEF;
+
+      size_t offset = 0;
+      while (within_space(token->space))
+      {
+         Token *attr = find(INT, CHARS, CHAR, FLOAT, BOOL, ID, 0);
+         Token *id = find(ID, 0);
+         if (attr->type == ID) attr = get_struct(attr->name);
+         if (check(!attr, "expected data type followed by id")) break;
+         if (check(!id, "expected id after data type")) break;
+
+         size_t size = sizeofToken(attr); // Size of the current data type
+         size_t alignment = size; // Alignment is typically equal to the size of the data type
+         size_t padding = calculate_padding(offset, alignment);
+         if (offset) offset += padding;
+         else offset = size;
+
+         id->type = attr->type;
+         id->ptr = offset;
+         add_attribute(token, id);
+         offset += size;
+      }
+
+      node->token->offset = offset;
+      new_struct(node->token);
+      debug(CYAN "========================================\n");
+      pnode(node, NULL, 0);
+      debug("\n========================================\n", RESET);
+      return node;
+   }
+   else if ((token = find(ID, INT, CHARS, CHAR, FLOAT, BOOL, 0)))
+   {
+      Token *struct_token = NULL;
+      if (token->type == ID && token->name && (struct_token =  is_struct(token)))
+      {
+         Node *struct_node = new_node(struct_token);
+         // token = tmp_node->token;
+         if (!struct_node->token->struct_id)
+         {
+            check(1, "expected struct id\n");
+            exit(1);
+         }
+         token = find(ID, 0);
+         check(!token, "Expected variable name after struct declaration\n");
+         setName(struct_node->token, token->name);
+         struct_node->token->declare = true;
+         struct_node->token->type = STRUCT_CALL;
+         
+         // debug("curr ptr %zu\n", ptr);
+         // struct_node->token->ptr = ptr;
+         // size_t s = ptr;
+         // for(int i = 0; i < struct_node->token->Struct.pos; i++)
+         // {
+         //    Token *attr = struct_node->token->Struct.attrs[i];
+         //    attr->ptr = s + attr->ptr;
+         //    debug(">> %s is in PTR %zu\n", attr->name, attr->ptr);
+         // }
+         //ptr += struct_node->token->offset;
+         new_variable(struct_node->token);
+         //exit(1);
+         return struct_node;
+      }
+      else if (token->declare)
       {
          Token *tmp = find(ID, 0);
          check(!tmp, "Expected variable name after [%s] symbol\n", to_string(token->type));
@@ -554,6 +640,12 @@ Node *prime()
    else if ((token = find(IF, 0))) return if_node(new_node(token));
    else if ((token = find(WHILE, 0))) return while_node(new_node(token));
    else if ((token = find(BREAK, CONTINUE, 0))) return new_node(token);
+   else if((token = find(LPAR, 0)))
+   {
+      if(tokens[exe_pos]->type != RPAR) node = expr();
+      check(!find(RPAR, 0), "expected right par");
+      return node;
+   }
    else check(1, "Unexpected token has type %s\n", to_string(tokens[exe_pos]->type));
    return new_node(tokens[exe_pos]);
 }
@@ -561,6 +653,8 @@ Node *prime()
 void generate_ast()
 {
    if (found_error) return;
+   enter_scoop(new_token(".global", 0, strlen(".global"), ID, 0));
+
    debug(BLUE BOLD"AST:\n" RESET);
    head = new_node(NULL);
    Node *curr = head;
@@ -579,11 +673,13 @@ void generate_ast()
       debug("%n\n", curr->left);
       curr = curr->right;
    }
+   exit_scoop();
 }
 
 // INTERMEDIATE REPRESENTATION
 bool optimize_ir()
 {
+   return false;
    static int op = 0;
    static bool did_optimize = false;
    bool did_something = false;
@@ -598,7 +694,7 @@ bool optimize_ir()
          Token *left = insts[i]->left;
          Token *right = insts[i]->right;
 
-         Type types[] = {INT, FLOAT, 0};
+         Type types[] = {INT, FLOAT, CHAR, 0};
          Type ops[] = {ADD, SUB, MUL, DIV, 0};
          // TODO: check if left and right are compatible
          // test if left is function, and right is number ...
@@ -709,7 +805,9 @@ bool optimize_ir()
             for (int j = i + 1; insts[j] && insts[j]->token->space == token->space; j++) {
                if (!insts[j]->left || !insts[j]->right)
                   continue;
-               if (insts[j]->token->type == ASSIGN && insts[j]->left == insts[i]->left && !insts[i]->left->isref) {
+               // TODO: to be checked
+               // I replaced insts[j]->left == insts[i]->left with insts[j]->left->ptr == insts[i]->left->ptr
+               if (insts[j]->token->type == ASSIGN && insts[j]->left->ptr == insts[i]->left->ptr && !insts[i]->left->isref) {
                   token->remove = true;
                   did_optimize = true;
                   did_something = true;
@@ -743,7 +841,7 @@ bool optimize_ir()
    case 4:
    {
       // TODO: be carefull this one remove anything that don't have reg
-      debug(CYAN "OP[%d] (remove unused instructions)\n"RESET, op);
+      debug(CYAN "OP[%d] remove unused instructions\n"RESET, op);
       for (size_t i = 0; insts[i]; i++)
       {
          Token *curr = insts[i]->token;
@@ -930,64 +1028,28 @@ Token *func_dec_ir(Node *node)
    size_t tmp_ptr = ptr;
    ptr = 0;
    Inst* inst = new_inst(node->token);
-#if 0
-   // switch (node->token->retType)
-   // {
-   // case INT: setReg(node->token, "eax"); break;
-   // case CHARS: setReg(node->token, "rax"); break;
-   // default: check(1, "handle this case [%s]\n", to_string(node->token->retType)); break;
-   // }
 
-   // debug("%n", node);
-  
-
-   // arguments
-   Node *arg = node->left;
-   // dest: left  (variable inside function)
-   // src : right
-
-   while (arg && arg->left && !found_error)
-   {
-      // debug("%n", arg->left);
-      generate_ir(arg->left);
-      arg = arg->right;
-   }
-
-   // code bloc
-   Node *curr = node->right;
-   while (curr && !found_error)
-   {
-      generate_ir(curr->left);
-      curr = curr->right;
-   }
-#else
    Node *curr = node->left;
-   while(curr && curr->left)
+   while (curr && curr->left)
    {
-      if(check(!curr->left, "is NULL 0")) exit(1);
-      if(check(!curr->left->token, "is NULL 1")) exit(1);
+      // if (check(!curr->left, "is NULL 0")) exit(1);
+      // if (check(!curr->left->token, "is NULL 1")) exit(1);
       // generate_ir(curr->left);
       new_variable(curr->left->token);
-      if(curr->left->token->isref) curr->left->token->hasref = true;
+      if (curr->left->token->isref) curr->left->token->hasref = true;
       curr = curr->right;
    }
    pnode(node, NULL, 0);
    curr = node->right;
-   while(curr)
+   while (curr)
    {
-      if(check(!curr->left, "is NULL 0")) exit(1);
-      if(check(!curr->left->token, "is NULL 1")) exit(1);
+      if (check(!curr->left, "is NULL 0")) exit(1);
+      if (check(!curr->left->token, "is NULL 1")) exit(1);
       generate_ir(curr->left);
       curr = curr->right;
    }
-   // curr = node->left;
-   // while(curr && curr->left)
-   // {
-   //    curr->left->token->hasref = false;
-   //    curr = curr->right;
-   // }
-   // exit(1);
-#endif
+
+   // TODO: if RETURN not found add it
    Token *new = new_token(NULL, 0, 0, END_BLOC, node->token->space);
    new->name = strdup(node->token->name);
    new_inst(new);
@@ -1007,27 +1069,20 @@ Token *func_call_ir(Node *node)
    {
       Node *func = get_function(node->token->name);
       if (!func) return NULL;
-      
+
       node->token->retType = func->token->retType;
       setReg(node->token, func->token->creg);
       Node *arg = node;
       Node *farg = func->left;
       while (arg->left && !found_error)
       {
-         if(farg->left->token->isref)
+         if (farg->left->token->isref)
          {
-            // debug(RED"found\n" RESET);
-            // if(arg->left->token->hasref) debug(RED"has ref\n" RESET);
-            // else debug(RED"has not ref\n" RESET);
-            // pnode(arg, NULL, 0);
-            // exit(1);
-            // pnode(arg->left, NULL, 4);
-            // arg->left->left->token->isref = true;
-            // arg->left->left->token->hasref = true;
-            // pnode(arg->left, NULL, 5);
-            arg->left->token->isref = true;
             generate_ir(arg->left);
-            // arg->left->token->hasref = true;
+            arg->left->left->token->isref = true;
+            arg->left->left->token->hasref = 0;
+            arg->left->left->token->ptr = 0;
+            arg->left->token->ptr = 0;
          }
          else
          {
@@ -1084,7 +1139,11 @@ Token* generate_ir(Node *node)
    Inst *inst = NULL;
    switch (node->token->type)
    {
-   case ID: return get_variable(node->token->name);
+   case ID:
+   {
+      if (node->token->isattr) return node->token;
+      return get_variable(node->token->name);
+   }
    case INT: case BOOL: case CHAR: case FLOAT:
    {
       inst = new_inst(node->token);
@@ -1149,6 +1208,73 @@ Token* generate_ir(Node *node)
       // TODO: invalid syntax, break should be inside whie loop
       break;
    }
+   case STRUCT_DEF:
+   {
+      new_struct(node->token);
+      return NULL;
+   }
+   case STRUCT_CALL:
+   {
+      pnode(node, NULL, 0);
+      if (!node->token->struct_id)
+      {
+         check(1, "expected struct id\n");
+         exit(1);
+      }
+      if (node->token->name && node->token->declare) new_variable(node->token);
+
+      size_t start = ptr;
+      for(size_t i = 0; i < node->token->Struct.pos; i++)
+      {
+         Token *attr = node->token->Struct.attrs[i];
+         attr->declare = false;
+         Node *tmp = new_node(attr);
+         generate_ir(tmp);
+         free_node(tmp);
+         attr->declare = true;
+         attr->ptr = start + attr->ptr;
+         //s += attr->ptr;
+      }
+      ptr += node->token->offset;
+
+      // exit(1);
+      return NULL;
+      break;
+   }
+   case DOT:
+   {
+      // TODO: left and right both must have name
+      Node *res = node;
+      Token *left =  generate_ir(node->left);
+      Token *right =  generate_ir(node->right);
+      debug("access %k from %k \n", right, left);
+      for(int i = 0; i < left->Struct.pos; i++)
+      {
+         Token *attr = left->Struct.attrs[i];
+         if(strcmp(right->name, attr->name) == 0)
+         {
+            attr = copy_token(attr);
+            char *name = strjoin(left->name, ".", attr->name);
+            setName(attr, name);
+            free(name);
+            debug(GREEN"found %k\n"RESET, attr);
+            return attr;
+         }
+      }
+
+      check(1, "%s has no attribute %s", left->name, right->name);
+      exit(1);
+      return right;
+      break;
+   }
+   case LBRA:
+   {
+      Token *left = generate_ir(node->left);
+      Token *right = generate_ir(node->right);
+      debug("access %k in %k\n", right, left);
+      inst = new_inst(node->token);
+      break;
+   }
    default: check(1, "handle this case %s", to_string(node->token->type)); return NULL;
    }
    return inst->token;
@@ -1195,9 +1321,17 @@ void generate_asm(char *name)
       case ASSIGN:
       {
          char *inst = left->type == FLOAT ? "movss " : "mov ";
-         check(right->isref && !right->hasref , "can't assign from reference that don't point to anything");
+         check(right->isref && !right->hasref, "can't assign from reference that don't point to anything");
          check(left->isref && !left->hasref && !right->ptr, "first assignment for ref must have have ptr");
          check(left->isref && right->isref, "assignment between two references is forbidden");
+
+         if (left->isref) debug("left is ref\n");
+         if (left->hasref) debug("left has ref\n");
+         // if(left->isarg) debug("left is arg\n");
+
+         if (right->isref) debug("right is ref\n");
+         if (right->hasref) debug("right has ref\n");
+         // if(right->isarg) debug("right is arg\n");
 
          if (left->isref && !left->hasref)
          {
@@ -1205,7 +1339,8 @@ void generate_asm(char *name)
             // int a = 1 ref int b = a
             left->hasref = true;
             pasm("%irax, -%zu[rbp]", "lea", right->ptr); asm_space(curr->space);
-            pasm("%iQWORD PTR -%zu[rbp], rax", "mov", left->ptr);
+            if (left->ptr) pasm("%iQWORD PTR -%zu[rbp], rax", "mov", left->ptr);
+            else pasm("%irdi, rax", "mov"); // is function argument
          }
          else if (left->isref && left->hasref)
          {
@@ -1307,7 +1442,12 @@ void generate_asm(char *name)
                pasm("%i%ra, %v", "mov", left, right, left->name);
             }
          }
-         else check(1, "handle this case");
+         else
+         {
+            check(1, "handle this case");
+            debug("left:%k, right:%k\n", left, right);
+            // check(1, "handle this case left:%k, right:%k", left, right);
+         }
          if (left->name) {pasm(" ;// assign [%s]", left->name); }
          else if (left->creg) {pasm(" ;// assign [%s]", left->creg);}
          if (left->isref) {pasm(" isref"); }
@@ -1403,8 +1543,7 @@ void generate_asm(char *name)
             }
             curr->retType = BOOL;
             setReg(curr, "al");
-            asm_space(curr->space);
-            pasm("%i%ra", inst, curr);
+            asm_space(curr->space); pasm("%i%ra", inst, curr);
          }
          break;
       }
@@ -1418,6 +1557,12 @@ void generate_asm(char *name)
       }
       case RETURN:
       {
+         /*
+         TODO: handle reference return
+         func int m(ref int a):
+            a = 1
+            return a
+         */
          if (left->ptr) pasm("%i%ra, %a", "mov", left, left);
          else if (left->creg)
          {
@@ -1474,7 +1619,7 @@ void generate(char *name)
 {
    if (found_error) return;
    debug(BLUE BOLD"GENERATE IR:\n" RESET);
-   enter_scoop(NULL);
+   enter_scoop(new_token(".global", 0, strlen(".global"), ID, 0));
    Node *curr = head;
    add_builtins();
    while (curr && !found_error)
