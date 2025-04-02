@@ -1,7 +1,12 @@
 
+struct Id:
+    int nums
 
+struct User:
+    int age
+    Id id
 
 main():
-   chars str = malloc(10)
-   str[1] 
-   
+    User user
+    User user
+    //Id id
