@@ -228,7 +228,9 @@ Node *dot()
    {
       Node *node = new_node(token);
       node->left = left;
-      node->right = brackets();
+      token = find(ID, 0);
+      if (check(!token, "error, expected id after dot")) exit(1);
+      node->right = new_node(token);
       node->token->retType = getRetType(node);
       // TODO: check righ should be an identifier
       node->right->token->isattr = true;
@@ -281,7 +283,7 @@ Node *func_dec(Node *node)
    default: check(1, "handle this case %s", to_string(node->token->retType)) ;
    }
 
-   enter_scoop(node->token);
+   enter_scoop(node);
    char *eregs[] = {"edi", "esi", "edx", "ecx", "r8d", "r9d", NULL};
    char *rregs[] = {"rdi", "rsi", "rdx", "rcx", "r8d", "r9d", NULL};
    int i = 0;
@@ -491,7 +493,7 @@ Node *func_main(Node *node)
    check(!find(RPAR, 0), "expected ) after main declaration");
    check(!find(DOTS, 0), "expected : after main() declaration");
 
-   enter_scoop(node->token);
+   enter_scoop(node);
    node->token->type = FDEC;
    node->token->retType = INT;
 
@@ -513,68 +515,8 @@ Node *func_main(Node *node)
 
 Node *if_node(Node *node)
 {
-   enter_scoop(node->token);
+   enter_scoop(node);
    debug(GREEN "Enter if\n" RESET);
-#if TREE
-   node->left = new_node(NULL);
-   Node *curr = node->left; // if bloc
-
-   curr->left = expr(); // condition
-   curr->left->token->space = node->token->space;
-
-   check(!find(DOTS, 0), "Expected : after if condition\n", "");
-
-   curr->right = new_node(NULL);
-   curr = curr->right;
-   while (within_space(node->token->space))
-   {
-      curr->left = expr();
-      // curr->left->token->space = node->token->space + TAB;
-      curr->right = new_node(NULL);
-      curr = curr->right;
-   }
-   curr = node;
-   while (!found_error && includes((Type[]) {ELSE, ELIF, 0}, tokens[exe_pos]->type) &&
-node->token->space == tokens[exe_pos]->space)
-   {
-      Token *token = find(ELSE, ELIF, 0);
-
-      curr->right = new_node(NULL);
-      curr = curr->right;
-      curr->left = new_node(token);
-      if (token->type == ELIF)
-      {
-         Node *elif_node = curr->left;
-         elif_node->left = expr();
-         elif_node->left->token->space = node->token->space;
-         check(!find(DOTS, 0), "expected : after elif condition");
-         elif_node->right = new_node(NULL);
-         elif_node = elif_node->right;
-         while (within_space(token->space))
-         {
-            elif_node->left = expr();
-            elif_node->left->token->space = node->token->space + TAB;
-            elif_node->right = new_node(NULL);
-            elif_node = elif_node->right;
-         }
-      }
-      else if (token->type == ELSE)
-      {
-         check(!find(DOTS, 0), "expected : after else");
-         Node *else_node = curr->left;
-         else_node->right = new_node(NULL);
-         else_node = else_node->right;
-         while (within_space(token->space))
-         {
-            else_node->left = expr();
-            else_node->left->token->space = node->token->space + TAB;
-            else_node->right = new_node(NULL);
-            else_node = else_node->right;
-         }
-         break;
-      }
-   }
-#else
    /*
    if:
       left: condition
@@ -616,13 +558,12 @@ node->token->space == tokens[exe_pos]->space)
       }
       else if (token->type == ELSE)
       {
-         debug(GREEN "found else\n" RESET);
+         // debug(GREEN "found else\n" RESET);
          check(!find(DOTS, 0), "expected : after else");
          while (within_space(token->space)) add_child(curr, expr());
          break;
       }
    }
-#endif
    exit_scoop();
    //exit(1);
    return node;
@@ -635,7 +576,7 @@ Node *while_node(Node *node)
       left: condition
       children: code bloc
    */
-   enter_scoop(node->token);
+   enter_scoop(node);
    node->left = expr();
    node->left->token->is_cond = true;
    node->left->token->space = node->token->space;
@@ -663,37 +604,31 @@ Token *is_struct(Token *token)
 
 int calculate_padding(int offset, int alignment) {
    if (check(!alignment, "invalid alignment")) return 0;
-   int padding = (alignment - (offset % alignment)) % alignment;
-   return padding;
+   return (alignment - (offset % alignment)) % alignment;
 }
-
+/*
+16
+8
+4
+*/
 void set_struct_size(Token *token)
 {
    int offset = 0;
+   Token *attr;
    for (int i = 0; i < token->Struct.pos; i++)
    {
-      Token *attr = token->Struct.attrs[i];
-      int size = 0;
-      if (attr->type == STRUCT_CALL)
-      {
-         set_struct_size(attr);
-         // check(1, "found has size %d", attr->offset);
-        // exit(1);
-         size = attr->offset;
-      }
-      else
-      {
-         size = sizeofToken(attr); // Size of the current data type
-      }
-      int alignment = size; // Alignment is typically equal to the size of the data type
-      int padding = calculate_padding(offset, alignment);
-      if (offset) offset += padding;
-      else offset = size;
-
-      attr->ptr = offset;
+      attr = token->Struct.attrs[i];
+      int size = sizeofToken(attr);
+      int padding = calculate_padding(offset, size);
+      offset += padding;
+      attr->offset = offset;
       offset += size;
    }
+   int max_alignment = 8; // For Id struct, this would be alignof(char*)
+   int end_padding = calculate_padding(offset, max_alignment);
+   int total_size = offset + end_padding;
    token->offset = offset;
+   // token->ptr = total_size;
 }
 
 Node *prime()
@@ -706,8 +641,7 @@ Node *prime()
       if (check(!find(DOTS, 0), "expected dots after struct definition")) return NULL;
       node = new_node(token);
       node->token->type = STRUCT_DEF;
-
-      int offset = 0;
+      bool block = false;
       while (within_space(token->space))
       {
          Token *attr = find(INT, CHARS, CHAR, FLOAT, BOOL, ID, 0);
@@ -716,36 +650,40 @@ Node *prime()
          if (check(!attr, "expected data type followed by id")) break;
          if (check(!id, "expected id after data type")) break;
 
-         //int size = sizeofToken(attr); // Size of the current data type
-         //int alignment = size; // Alignment is typically equal to the size of the data type
-         //int padding = calculate_padding(offset, alignment);
-         //if (offset) offset += padding;
-         //else offset = size;
-         if(attr->type == ID)         
+         if (attr->type == ID)
          {
             attr = get_struct(attr->name);
-            if(check(!attr, "")) exit(1);
+            if (check(!attr, "")) exit(1);
+            attr = copy_token(attr);
             char *name = id->name;
             id = attr;
             setName(id, name);
             id->type = STRUCT_CALL;
+            block = true;
          }
          else
             id->type = attr->type;
-         //id->ptr = offset;
+         // attr->declare = false;
          add_attribute(token, id);
-         //offset += size;
       }
       set_struct_size(node->token);
-      //node->token->offset = offset;
       new_struct(node->token);
+      for (int i = 0; i < node->token->Struct.pos; i++)
+      {
+         Token *attr = node->token->Struct.attrs[i];
+         debug(GREEN"<%k offset %d>\n" RESET, attr, attr->offset);
+      }
+      debug(GREEN"<struct offset %d>\n" RESET, node->token->offset);
+      // if(block) exit(1);
       return node;
    }
    else if ((token = find(ID, INT, CHARS, CHAR, FLOAT, BOOL, 0)))
    {
       Token *struct_token = NULL;
+      debug("token: %k \n", token);
       if (token->type == ID && token->name && (struct_token =  is_struct(token)))
       {
+         struct_token = copy_token(struct_token);
          Node *struct_node = new_node(struct_token);
          // token = tmp_node->token;
          if (!struct_node->token->struct_id)
@@ -754,11 +692,20 @@ Node *prime()
             exit(1);
          }
          token = find(ID, 0);
-         check(!token, "Expected variable name after struct declaration\n");
+         (check(!token, "Expected variable name after struct declaration\n"));
          setName(struct_node->token, token->name);
-         struct_node->token->declare = true;
          struct_node->token->type = STRUCT_CALL;
-         new_variable(struct_node->token);
+
+         debug(RED"==========================================\n");
+         debug("offset %d\n", struct_node->token->offset);
+         ptr += struct_node->token->offset;
+         for (int i = 0; i < struct_node->token->Struct.pos; i++)
+         {
+            Token *attr = struct_node->token->Struct.attrs[i];
+            attr->ptr = ptr - attr->offset;
+            debug("<%k PTR %d>\n", attr, attr->ptr);
+         }
+         debug("==========================================\n"RESET);
          return struct_node;
       }
       else if (token->declare)
@@ -806,10 +753,12 @@ Node *prime()
    return new_node(tokens[exe_pos]);
 }
 
+Node *global;
 void generate_ast()
 {
    if (found_error) return;
-   enter_scoop(new_token(".global", 0, strlen(".global"), ID, 0));
+   global = new_node(new_token(".global", 0, strlen(".global"), ID, 0));
+   enter_scoop(global);
 
    debug(BLUE BOLD"AST:\n" RESET);
    head = new_node(NULL);
@@ -829,13 +778,14 @@ void generate_ast()
       debug("%n\n", curr->left);
       curr = curr->right;
    }
-   exit_scoop();
+   //exit_scoop();
+   //free_node(global);
 }
 
 // INTERMEDIATE REPRESENTATION
 bool optimize_ir()
 {
-   if (!OPTIMIZE) return false;
+
    static int op = 0;
    static bool did_optimize = false;
    bool did_something = false;
@@ -1039,93 +989,8 @@ int str_index;
 int bloc_index;
 Token *if_ir(Node *node)
 {
-   enter_scoop(node->token);
-#if TREE
-   Node *curr = node->left;
-   Inst *tmp = new_inst(copy_token(node->token));
-   setName(tmp->token, "if");
-   tmp->token->type =  BLOC;
-   tmp->token->index = ++bloc_index;
+   enter_scoop(node);
 
-   generate_ir(curr->left); // TODO: check if it's boolean
-   node->token->type = JNE;
-   setName(node->token, "endif");
-   node->token->index = ++bloc_index;
-
-   Token *lastInst = copy_token(node->token);
-   lastInst->space += TAB;
-   new_inst(lastInst); // jne to endif
-   curr = curr->right;
-
-   // if code bloc
-   while (curr->left)
-   {
-      generate_ir(curr->left);
-      curr = curr->right;
-   }
-   Inst *endInst = NULL;
-   if (node->right)
-   {
-      endInst = new_inst(new_token("endif", 0, 5, JMP, node->token->space));
-      endInst->token->index = node->token->index;
-   }
-   curr = node->right;
-   while (curr)
-   {
-      if (curr->left->token->type == ELIF)
-      {
-         curr->left->token->index = ++bloc_index;
-         curr->left->token->type = BLOC;
-         setName(curr->left->token, "elif");
-         {
-            setName(lastInst, "elif");
-            lastInst->index = curr->left->token->index;
-            lastInst = copy_token(lastInst);
-         }
-         new_inst(curr->left->token);
-         Node *tmp = curr->left;
-         generate_ir(tmp->left); // elif condition, TODO: check is boolean
-         new_inst(lastInst);
-         tmp = tmp->right;
-         while (tmp->left)
-         {
-            generate_ir(tmp->left);
-            tmp = tmp->right;
-         }
-      }
-      else if (curr->left->token->type == ELSE)
-      {
-         curr->left->token->index = ++bloc_index;
-         curr->left->token->type = BLOC;
-         setName(curr->left->token, "else");
-         new_inst(curr->left->token);
-         {
-            setName(lastInst, "else");
-            lastInst->index = curr->left->token->index;
-            lastInst = copy_token(lastInst);
-         }
-         Node *tmp = curr->left;
-         tmp = tmp->right;
-         while (tmp->left)
-         {
-            generate_ir(tmp->left);
-            tmp = tmp->right;
-         }
-         break;
-      }
-      setName(lastInst, "endif");
-      lastInst->index = node->token->index;
-      if (curr->right) // to not add a jmp in the last statement
-      {
-         endInst = new_inst(new_token("endif", 0, 5, JMP, node->token->space));
-         endInst->token->index = node->token->index;
-      }
-      curr = curr->right;
-   }
-   Token *new = new_token("endif", 0, 5, BLOC, node->token->space);
-   new->index = node->token->index;
-   new_inst(new);
-#else
    Inst *inst = new_inst(node->token);
    setName(inst->token, "if");
    inst->token->type =  BLOC;
@@ -1192,7 +1057,6 @@ Token *if_ir(Node *node)
    Token *new = new_token("endif", 0, 5, BLOC, node->token->space);
    new->index = node->token->index;
    new_inst(new);
-#endif
    // free_token(lastInst);
    exit_scoop();
    return node->left->token;
@@ -1200,7 +1064,7 @@ Token *if_ir(Node *node)
 
 Token *while_ir(Node *node)
 {
-   enter_scoop(node->token);
+   enter_scoop(node);
    node->token->type = BLOC;
    setName(node->token, "while");
    node->token->index = ++bloc_index;
@@ -1249,7 +1113,7 @@ Token *while_ir(Node *node)
 Token *func_dec_ir(Node *node)
 {
    new_function(node);
-   enter_scoop(node->token);
+   enter_scoop(node);
    int tmp_ptr = ptr;
    ptr = 0;
    Inst* inst = new_inst(node->token);
@@ -1391,14 +1255,15 @@ Token* generate_ir(Node *node)
    case INT: case BOOL: case CHAR: case FLOAT:
    {
       inst = new_inst(node->token);
-      if (inst->token->name && inst->token->declare) new_variable(inst->token);
+      // if (inst->token->name && inst->token->declare) new_variable(inst->token);
       break;
    }
    case CHARS:
    {
       inst = new_inst(node->token);
-      if (inst->token->name && inst->token->declare) new_variable(inst->token);
-      else if (!node->token->creg) node->token->index = ++str_index;
+      //if (inst->token->name && inst->token->declare) new_variable(inst->token);
+      //else
+      if (!node->token->creg && !node->token->index) node->token->index = ++str_index;
       break;
    }
    case ASSIGN: case ADD_ASSIGN: case SUB_ASSIGN: case MUL_ASSIGN: case DIV_ASSIGN:
@@ -1420,7 +1285,7 @@ Token* generate_ir(Node *node)
    {
       for (int i = scoopPos; i >= 0; i--)
       {
-         Scoop *scoop = &Gscoop[i];
+         Node *scoop = Gscoop[i];
          if (strcmp(scoop->token->name, "while") == 0)
          {
             Token *token = copy_token(node->token);
@@ -1438,7 +1303,7 @@ Token* generate_ir(Node *node)
    {
       for (int i = scoopPos; i >= 0; i--)
       {
-         Scoop *scoop = &Gscoop[i];
+         Node *scoop = Gscoop[i];
          if (strcmp(scoop->token->name, "while") == 0)
          {
             Token *token = copy_token(node->token);
@@ -1452,12 +1317,6 @@ Token* generate_ir(Node *node)
       // TODO: invalid syntax, break should be inside whie loop
       break;
    }
-   case STRUCT_DEF:
-   {
-      set_struct_size(node->token);
-      new_struct(node->token);
-      return NULL;
-   }
    case STRUCT_CALL:
    {
       pnode(node, NULL, 0);
@@ -1466,32 +1325,44 @@ Token* generate_ir(Node *node)
          check(1, "expected struct id\n");
          exit(1);
       }
-      if (node->token->name && node->token->declare) new_variable(node->token);
-
-      int start = ptr;
       for (int i = 0; i < node->token->Struct.pos; i++)
       {
          Token *attr = node->token->Struct.attrs[i];
          attr->declare = false;
+         debug(CYAN"line %d: IR for %k\n"RESET, LINE, attr);
          Node *tmp = new_node(attr);
-         generate_ir(tmp);
+         if(attr->type == STRUCT_CALL)
+         {
+            Token *curr = attr;
+            for (int i = 0; i < curr->Struct.pos; i++)
+            {
+               Token *attr = curr->Struct.attrs[i];
+               attr->declare = false;
+               debug(CYAN"line %d: IR for %k\n"RESET, LINE, attr);
+               Node *tmp = new_node(attr);
+               // generate_ir(tmp);
+               free_node(tmp);
+
+               attr->declare = true;
+            }
+         }
+         else
+            generate_ir(tmp);
          free_node(tmp);
+
          attr->declare = true;
-         attr->ptr = start + attr->ptr;
-         //s += attr->ptr;
       }
-      ptr += node->token->offset;
 
       return NULL;
       break;
    }
    case DOT:
    {
-      pnode(node, NULL, 0);
+      //(node, NULL, 0);
       // TODO: left and right both must have name
       Token *left =  generate_ir(node->left);
       Token *right =  generate_ir(node->right);
-      debug("access %k from %k \n", right, left);
+      //debug("access %k from %k \n", right, left);
       for (int i = 0; i < left->Struct.pos; i++)
       {
          Token *attr = left->Struct.attrs[i];
@@ -1502,7 +1373,9 @@ Token* generate_ir(Node *node)
             char *name = strjoin(left->name, ".", attr->name);
             setName(attr, name);
             free(name);
-            debug(GREEN"found %k\n"RESET, attr);
+            debug(RED"\n=>found %k\n"RESET, attr);
+            ptoken(attr);
+            // exit(1);
             return attr;
          }
       }
@@ -1520,6 +1393,7 @@ Token* generate_ir(Node *node)
       inst = new_inst(node->token);
       break;
    }
+   case STRUCT_DEF: return node->token;
    default: check(1, "handle this case %s", to_string(node->token->type)); return NULL;
    }
    return inst->token;
@@ -1885,8 +1759,8 @@ void add_builtins()
 void generate(char *name)
 {
    if (found_error) return;
+#if IR
    debug(BLUE BOLD"GENERATE IR:\n" RESET);
-   enter_scoop(new_token(".global", 0, strlen(".global"), ID, 0));
    Node *curr = head;
    add_builtins();
    while (curr && !found_error)
@@ -1899,8 +1773,11 @@ void generate(char *name)
    print_ir();
    debug(BLUE BOLD"OPTIMIZE IR:\n" RESET);
    clone_insts();
-   while (!found_error && optimize_ir()) clone_insts();
-#if 1
+#endif
+#if OPTIMIZE
+   while (OPTIMIZE && !found_error && optimize_ir()) clone_insts();
+#endif
+#if ASM
    debug(BLUE BOLD"GENERATE ASM:\n" RESET);
    generate_asm(name);
 #endif

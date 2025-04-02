@@ -3,13 +3,12 @@
 .text
 .globl	main
 
-    mov  QWORD PTR -8[rbp], 0 ;// declare [name]
-    main:
+main:
     push rbp
     mov  rbp, rsp
-    sub  rsp, 64
-    mov  QWORD PTR -8[rbp], 0 ;// declare [name]
-    mov  DWORD PTR -32[rbp], 0 ;// declare [age]
+    sub  rsp, 0
+    mov  DWORD PTR -8[rbp], 0 ;// declare [age]
+    mov  DWORD PTR -16[rbp], 0 ;// declare [age]
     mov  eax, 0
     leave 
     ret  
