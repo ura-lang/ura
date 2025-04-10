@@ -1,12 +1,13 @@
-
-struct Id:
-    int nums
+struct Data:
+   chars name
+   int a
 
 struct User:
-    int age
-    Id id
+   Data data
+   char e
+   int b
+   char c
 
 main():
-    User user
-    User user
-    //Id id
+   User user1
+   user1.b = 10

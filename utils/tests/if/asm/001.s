@@ -7,27 +7,28 @@ main:
     push rbp
     mov  rbp, rsp
     sub  rsp, 16
-    mov  DWORD PTR -4[rbp], 0 ;// declare [a]
+    mov  DWORD PTR -4[rbp], 0 ;// assign [a]
     .if1:
     cmp  DWORD PTR -4[rbp], 1
-    jne   .elif3
+    jne   .elif2
         lea  rdi, .STR1[rip] ;// assign [rdi]
         call putstr
         jmp  .endif1
-    .elif3:
+    .elif2:
     cmp  DWORD PTR -4[rbp], 0
-    jne   .else5
+    jne   .else3
         lea  rdi, .STR2[rip] ;// assign [rdi]
         call putstr
         jmp  .endif1
-    .else5:
+    .else3:
         lea  rdi, .STR3[rip] ;// assign [rdi]
         call putstr
     .endif1:
     mov  eax, 0
     leave 
     ret  
-.endmain:.STR1: .string "cond 1\n"
+.endmain:
+.STR1: .string "cond 1\n"
 .STR2: .string "cond 2\n"
 .STR3: .string "cond 3\n"
 .section	.note.GNU-stack,"",@progbits

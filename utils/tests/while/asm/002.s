@@ -27,6 +27,7 @@ main:
     mov  eax, DWORD PTR -4[rbp]
     leave 
     ret  
-.endmain:.STR1: .string "x"
+.endmain:
+.STR1: .string "x"
 .section	.note.GNU-stack,"",@progbits
 

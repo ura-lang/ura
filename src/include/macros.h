@@ -1,7 +1,6 @@
 #pragma once
 #include "header.h"
 
-#define EXIT_STATUS 0
 #define SPLIT "=================================================\n"
 #define GREEN "\033[0;32m"
 #define RED "\033[0;31m"
@@ -14,7 +13,7 @@
 #define FILE __FILE__
 
 #define TOKENIZE 1
-#define TAB 4
+#define TAB 3
 
 #if TOKENIZE
 #define AST 1
@@ -31,7 +30,7 @@
 #if IR
 #define BUILTINS 1
 #ifndef OPTIMIZE
-#define OPTIMIZE 0
+#define OPTIMIZE 1
 #endif
 
 #define ASM 1
@@ -43,10 +42,40 @@
 #define DEBUG 1
 #endif
 
+#ifndef TESTING
+#define TESTING false
+#endif
+
+
 #define TREE 0
+
+#define DEBUG_INC_PTR 1
+#define DEBUG_NEW_TOKEN 0
 
 #define allocate(len, size) allocate_func(LINE, len, size)
 #define check(cond, fmt, ...) check_error(FILE, FUNC, LINE, cond, fmt, ##__VA_ARGS__)
 #define to_string(type) to_string_(FILE, LINE, type)
+#define todo(cond, fmt, ...) check_error(FILE, FUNC, LINE, cond, fmt, ##__VA_ARGS__); exit(1);
+#define stop(cond, fmt, ...) check_error(FILE, FUNC, LINE, cond, fmt, ##__VA_ARGS__); exit(1);
+
+#if DEBUG_NEW_TOKEN
 #define new_token(input, s, e, type, space) new_token_(FILE, LINE, input, s, e, type, space)
-#define ptoken(token) ptoken_(FILE, LINE, token)
+#endif
+
+#if DEBUG_INC_PTR
+#define inc_ptr(value) inc_ptr_(FILE, LINE, value)
+#endif
+
+
+#define AST_NODE(name, child_func, ...) \
+Node *name() { \
+    Node *left = child_func(); \
+    Token *token; \
+    while ((token = find(__VA_ARGS__, 0))) { \
+        Node *node = new_node(token); \
+        node->left = left; \
+        node->right = child_func(); \
+        left = node; \
+    } \
+    return left; \
+}

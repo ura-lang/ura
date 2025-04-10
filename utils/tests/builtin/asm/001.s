@@ -7,7 +7,7 @@ main:
     push rbp
     mov  rbp, rsp
     sub  rsp, 16
-    lea  rax, .STR2[rip]
+    lea  rax, .STR1[rip]
     mov  QWORD PTR -8[rbp], rax ;// assign [str]
     mov  rdi, QWORD PTR -8[rbp] ;// assign [rdi]
     call strlen
@@ -17,6 +17,8 @@ main:
     mov  eax, 0
     leave 
     ret  
-.endmain:.STR2: .string "fffff"
+.endmain:
+.STR1: .string "fffff"
+.STR0: .string ""
 .section	.note.GNU-stack,"",@progbits
 

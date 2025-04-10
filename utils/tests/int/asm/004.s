@@ -14,18 +14,19 @@ m:
     leave 
     ret  
 .endm:
+
 main:
     push rbp
     mov  rbp, rsp
     sub  rsp, 16
     mov  DWORD PTR -4[rbp], 2 ;// assign [x]
-    lea  rax, -4[rbp]
-    mov  rdi, rax ;// assign [edi] is_ref
+    lea  rdi, -4[rbp] ;// assign [a] is_ref
     call m
     mov  edi, DWORD PTR -4[rbp] ;// assign [edi]
     call putnbr
     mov  eax, 0
     leave 
     ret  
-.endmain:.section	.note.GNU-stack,"",@progbits
+.endmain:
+.section	.note.GNU-stack,"",@progbits
 
