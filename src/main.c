@@ -320,14 +320,14 @@ Node *struct_def(Node *node)
       {
          Token *st = get_struct(attr->name);
          if (check(!st, "Unkown data type [%s]\n", attr->name)) exit(1);
-         attr = copy_token(st);
+         attr = st;
          char *name = id->name;
          id = attr;
          setName(id, name);
          id->type = STRUCT_CALL;
-
       }
       else id->type = attr->type;
+      id->isattr = true;
       add_attribute(node->token, id);
    }
    set_struct_size(node->token);
@@ -626,17 +626,75 @@ Token *while_ir(Node *node)
    return inst->token;
 }
 
+
+
 Token* inialize_variable(Node *node, Token *src)
 {
-   Inst *inst = new_inst(node->token);
    node->token->is_data_type = false;
-   new_variable(node->token);
-   Node *tmp = new_node(new_token(NULL, 0, 0, ASSIGN, node->token->space));
-   tmp->left = copy_node(node);
-   tmp->right = new_node(src);
+   if (node->token->type == STRUCT_CALL)
+   {
+      pnode(node, NULL, 0);
+      new_variable(node->token);
+      for (int i = 0; i < node->token->Struct.pos; i++)
+      {
+         Token *attr = node->token->Struct.attrs[i];
+         if (attr->type == STRUCT_CALL)
+         {
+            char *name = attr->name;
+            int space = attr->space;
+            attr = get_struct_by_id(attr->Struct.id);
+            attr->isattr = true;
+            debug("before: [%k], offset [%d]\n", attr, attr->offset);
 
-   generate_ir(tmp);
-   free_node(tmp);
+            attr->type = STRUCT_CALL;
+            attr->space = space;
+            setName(attr, name);
+
+            name = strjoin(node->token->name, ".", attr->name);
+            setName(attr, name);
+            free(name);
+
+            Node *tmp = new_node(attr);
+            inialize_variable(tmp, NULL);
+            free_node(tmp);
+         }
+         else
+         {
+            attr->ptr = ptr + node->token->offset - attr->offset;
+            char *name = strjoin(node->token->name, ".", attr->name);
+            setName(attr, name);
+            free(name);
+
+            Node *tmp = new_node(new_token(NULL, 0, 0, ASSIGN, node->token->space));
+            tmp->token->reg = attr->reg;
+            tmp->left = new_node(attr);
+            tmp->right = new_node(new_token(NULL, 0, 0, DEFAULT, attr->space));
+            to_default(tmp->right->token, tmp->left->token->type);
+            generate_ir(tmp);
+            free_node(tmp);
+         }
+      }
+      if (!node->token->isattr) inc_ptr(node->token->offset);
+
+   }
+   else
+   {
+      new_variable(node->token);
+
+      Node *tmp = new_node(new_token(NULL, 0, 0, ASSIGN, node->token->space));
+      tmp->token->reg = node->token->reg;
+      tmp->left = copy_node(node);
+      tmp->right = new_node(src);
+      to_default(src, tmp->left->token->type);
+
+      debug(RED);
+      pnode(tmp, NULL, 0);
+      debug(RESET);
+
+      generate_ir(tmp);
+      free_node(tmp);
+   }
+   Inst *inst = new_inst(node->token);
    return inst->token;
 }
 
@@ -720,15 +778,15 @@ Token *func_call_ir(Node *node)
       setName(node->token, "printf");
       Node *fcall = node;
 
-      Node *tmp = new_node(new_token(NULL, 0, 0, ASSIGN, node->token->space));
+      Node *assign = new_node(new_token(NULL, 0, 0, ASSIGN, node->token->space));
       Token *reg = new_token(0, 0, 0, CHARS, fcall->token->space + TAB);
       reg->creg = strdup("rdi");
-      Token *varg = new_token("", 0, 1, CHARS, fcall->token->space + TAB);
+      Token *varg = new_token("\"", 0, 1, CHARS, fcall->token->space + TAB);
 
-      tmp->left = new_node(reg);
-      tmp->right = new_node(varg);
-      generate_ir(tmp);
-      free_node(tmp);
+      assign->left = new_node(reg);
+      assign->right = new_node(varg);
+      generate_ir(assign);
+      free_node(assign);
 
       for (int i = 0; !found_error && i < fcall->cpos; i++)
       {
@@ -748,7 +806,7 @@ Token *func_call_ir(Node *node)
             case CHARS:
             {
                setReg(src, rregs[j]);
-               char *tmp = strjoin(varg->Chars.value, "\"%s\"", NULL);
+               char *tmp = strjoin(varg->Chars.value, "%s", NULL);
                free(varg->Chars.value);
                varg->Chars.value = tmp;
                break;
@@ -756,7 +814,7 @@ Token *func_call_ir(Node *node)
             case INT:
             {
                setReg(src, eregs[j]);
-               char *tmp = strjoin(varg->Chars.value, "\"%d\"", NULL);
+               char *tmp = strjoin(varg->Chars.value, "%d", NULL);
                free(varg->Chars.value);
                varg->Chars.value = tmp;
                break;
@@ -771,13 +829,16 @@ Token *func_call_ir(Node *node)
          {
             todo(1, "implement assigning function argument using PTR");
          }
-         Node *tmp = new_node(new_token(NULL, 0, 0, ASSIGN, node->token->space));
-         tmp->left = new_node(src);
-         tmp->right = new_node(var);
-         generate_ir(tmp);
-         free_node(tmp);
+         assign = new_node(new_token(NULL, 0, 0, ASSIGN, node->token->space));
+         assign->token->reg = assign->left->token->reg;
+         assign->left = new_node(src);
+         assign->right = new_node(var);
+         generate_ir(assign);
+         free_node(assign);
       }
-
+      char *tmp = strjoin(varg->Chars.value, "\"", NULL);
+      free(varg->Chars.value);
+      varg->Chars.value = tmp;
    }
    else
    {
@@ -862,6 +923,13 @@ Token *op_ir(Node *node)
    case ASSIGN:
    {
       node->token->reg = left->reg;
+      if(!node->token->reg || !left->reg)
+      {
+         pnode(node, NULL, 0);
+         debug(">> %k\n", left);
+         debug(">> %d\n", left->reg);
+         todo(1, "tmp condition");
+      }
       node->token->retType = getRetType(node);
       if (left->is_ref) // reg, ptr
       {
@@ -940,8 +1008,11 @@ Token *generate_ir(Node *node)
    case FLOAT: case LONG: case CHARS:
    {
       if (node->token->is_data_type)
-         return inialize_variable(node,
-                                  new_token(NULL, 0, 0, DEFAULT, node->token->space));
+      {
+         if (node->token->type == STRUCT_CALL)
+            return inialize_variable(node, NULL);
+         return inialize_variable(node, new_token(NULL, 0, 0, DEFAULT, node->token->space));
+      }
       return node->token;
       break;
    }
@@ -1032,7 +1103,11 @@ Token *generate_ir(Node *node)
    {
       return node->token;
    }
-   case DEFAULT: return node->token;
+   case DEFAULT:
+   {
+      todo(1, "who is looking for default ?");
+      return node->token;
+   }
    default:
    {
       check(1, "handle this case %s", to_string(node->token->type));

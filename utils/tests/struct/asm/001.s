@@ -13,7 +13,8 @@ main:
     mov  eax, 0
     leave 
     ret  
-.endmain:.STR1: .string "Mohammed"
+.endmain:
+.STR1: .string "Mohammed"
 .STR0: .string ""
 .section	.note.GNU-stack,"",@progbits
 

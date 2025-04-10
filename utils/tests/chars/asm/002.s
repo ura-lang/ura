@@ -43,7 +43,8 @@ main:
     mov  eax, 0
     leave 
     ret  
-.endmain:.STR1: .string "Mars"
+.endmain:
+.STR1: .string "Mars"
 .STR2: .string "Earth"
 .STR3: .string "🌍 Welcome home, astronaut!\n"
 .STR4: .string "Mars"
