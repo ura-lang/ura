@@ -18,7 +18,7 @@ void generate_asm(char *name)
       Token *right = insts[i]->right;
       switch (curr->type)
       {
-      case INT: case BOOL: case CHARS: case CHAR: case FLOAT: case LONG:
+      case INT: case BOOL: case CHARS: case CHAR: case FLOAT: case LONG: case PTR:
       {
          // if (curr->declare)
          // {
@@ -247,6 +247,8 @@ void generate_asm(char *name)
          }
          case REF_REF:
          {
+//            todo(1, "handle this case");
+
             // left has_ref, right has_ref
             // left ptr (has_refrence), creg
             // right ptr, creg
@@ -275,7 +277,7 @@ void generate_asm(char *name)
                   todo(1, "handle this case");
                }
             }
-            else if ( left->creg)
+            else if (left->creg)
             {
                if (right->ptr)
                {

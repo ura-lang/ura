@@ -30,7 +30,7 @@
 #if IR
 #define BUILTINS 1
 #ifndef OPTIMIZE
-#define OPTIMIZE 1
+#define OPTIMIZE 0
 #endif
 
 #define ASM 1
@@ -49,7 +49,7 @@
 
 #define TREE 0
 
-#define DEBUG_INC_PTR 1
+#define DEBUG_INC_PTR 0
 #define DEBUG_NEW_TOKEN 0
 
 #define allocate(len, size) allocate_func(LINE, len, size)
@@ -66,6 +66,7 @@
 #define inc_ptr(value) inc_ptr_(FILE, LINE, value)
 #endif
 
+#define DATA_TYPES INT, BOOL, CHARS, CHAR, FLOAT, VOID, LONG, PTR, SHORT
 
 #define AST_NODE(name, child_func, ...) \
 Node *name() { \

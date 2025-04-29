@@ -3,18 +3,21 @@
 // ----------------------------------------------------------------------------
 // Parsing
 // ----------------------------------------------------------------------------
-#if DEBUG_NEW_TOKEN
-Token* new_token_(char *filename, int line, char *input, int s, int e, Type type, int space)
-#else
-Token* new_token(char *input, int s, int e, Type type, int space)
-#endif
+
+Token* new_token(Type type, int space)
 {
-#if DEBUG_NEW_TOKEN
-   debug("%s:%d: ", filename, line);
-#endif
    Token *new = allocate(1, sizeof(Token));
    new->type = type;
    new->space = ((space + TAB / 2) / TAB) * TAB;
+   add_token(new);
+   return new;
+}
+
+void parse_token(char *input, int s, int e, Type type, int space, char *filename, int line)
+{
+   Token *new = new_token(type, space);
+   new->line = line;
+   new->filename = filename;
    switch (type)
    {
    case INT: while (s < e) new->Int.value = new->Int.value * 10 + input[s++] - '0'; break;
@@ -38,8 +41,9 @@ Token* new_token(char *input, int s, int e, Type type, int space)
       }
       if (bools[i].name) break;
 
-      struct { char *name; Type type; } dataTypes [] = { {"int", INT}, {"bool", BOOL}, {"chars", CHARS},
-         {"char", CHAR}, {"float", FLOAT}, {"void", VOID}, {"long", LONG}, {"_ptr_", PTR}, {0, 0}
+      struct { char *name; Type type; } dataTypes [] = { {"int", INT}, {"bool", BOOL},
+         {"chars", CHARS}, {"char", CHAR}, {"float", FLOAT}, {"void", VOID}, {"long", LONG},
+         {"pointer", PTR}, {"short", SHORT}, {0, 0}
       };
       for (i = 0; dataTypes[i].name; i++)
       {
@@ -54,8 +58,9 @@ Token* new_token(char *input, int s, int e, Type type, int space)
       if (dataTypes[i].name) break;
 
       struct { char *name; Type type; } keywords[] = {{"if", IF}, {"elif", ELIF}, {"else", ELSE},
-         {"while", WHILE}, {"func", FDEC}, {"return", RETURN}, {"break", BREAK}, {"continue", CONTINUE},
-         {"ref", REF}, {"and", AND}, {"or", OR}, {"struct", STRUCT_DEF}, {"is", EQUAL}, {0, 0}
+         {"while", WHILE}, {"func", FDEC}, {"return", RETURN}, {"break", BREAK},
+         {"continue", CONTINUE}, {"ref", REF}, {"and", AND}, {"or", OR}, {"struct", STRUCT_DEF},
+         {"is", EQUAL}, {"proto", PROTO}, {0, 0}
       };
       for (i = 0; keywords[i].name; i++)
       {
@@ -85,11 +90,7 @@ Token* new_token(char *input, int s, int e, Type type, int space)
    case CHAR: if (e > s) new->Char.value = input[s]; break;
    default: check(e > s, "implement adding name for this one %s", to_string(type)); break;
    }
-#if DEBUG
-   // debug("token: %k\n", new);
-#endif
-   add_token(new);
-   return new;
+   debug("new %k\n", new);
 }
 
 Token *copy_token(Token *token)
@@ -105,6 +106,7 @@ Token *copy_token(Token *token)
       new->Struct.attrs = allocate(token->Struct.len, sizeof(Token*));
       for (int i = 0; i < new->Struct.pos; i++) new->Struct.attrs[i] = copy_token(token->Struct.attrs[i]);
    }
+   if (token->Struct.name) new->Struct.name = strdup(token->Struct.name);
    add_token(new);
    return new;
 }
@@ -219,52 +221,37 @@ void add_struct(Node *bloc, Token *token)
 
 Token *new_struct(Token *token)
 {
-   static int structs_ids;
-   token->Struct.id = (++structs_ids);
-#if DEBUG
-   debug(CYAN "new struct [%s] id [%d] in scoop %k\n" RESET, token->name, token->Struct.id, scoop->token);
-#endif
    for (int i = 0; i < scoop->spos; i++)
    {
       Token *curr = scoop->structs[i];
       if (strcmp(curr->name, token->name) == 0) check(1, "Redefinition of %s\n", token->name);
    }
    add_struct(scoop, token);
+#if DEBUG
+   debug(CYAN "in scoop %k, new struct [%k]\n" RESET, scoop->token, token);
+#endif
    return token;
 }
-
-Token *get_struct_by_id(int id)
-{
-#if DEBUG
-   debug("get struct with id [%d] from scoop %k\n", id, scoop->token);
-#endif
-   for (int j = scoopPos; j >= 0; j--)
-   {
-      Node *node = Gscoop[j];
-#if DEBUG
-      debug("[%d] scoop [%s] has %d structs\n", j, scoop->token->name, node->spos);
-#endif
-      for (int i = 0; i < node->spos; i++)
-      {
-         // debug(GREEN"struct has [%d]\n"RESET, node->structs[i]->Struct.id);
-         if (node->structs[i]->Struct.id == id) return copy_token(node->structs[i]);
-      }
-   }
-   // check(1, "%s not found\n", name);
-   return NULL;
-}
-
 
 Token *get_struct(char *name)
 {
 #if DEBUG
    debug(CYAN "get struct [%s] from scoop %k\n"RESET, name, scoop->token);
 #endif
-   for (int j = scoopPos; j >= 0; j--)
+   for (int j = scoopPos; j > 0; j--)
    {
       Node *node = Gscoop[j];
+      if (node == NULL)
+      {
+         debug(RED"Error accessing NULL, %d\n"RESET, j);
+         exit(1);
+      }
+#if DEBUG
+      debug("[%d] scoop [%s] has %d structs\n", j, node->token->name, node->spos);
+#endif
       for (int i = 0; i < node->spos; i++)
-         if (strcmp(node->structs[i]->name, name) == 0) return copy_token(node->structs[i]);
+         if (strcmp(node->structs[i]->Struct.name, name) == 0)
+            return copy_token(node->structs[i]);
    }
    // check(1, "%s not found\n", name);
    return NULL;
@@ -345,6 +332,8 @@ int sizeofToken(Token *token)
    case CHAR: return sizeof(char);
    case BOOL: return sizeof(bool);
    case LONG: return sizeof(long);
+   case SHORT: return sizeof(short);
+   case PTR: return sizeof(void*);
    case STRUCT_DEF: return token->offset;
    case STRUCT_CALL: return token->offset;
    default: todo(1, "add this type [%s]\n", to_string(token->type));
@@ -371,14 +360,35 @@ void add_variable(Node *bloc, Token *token)
 
 void setAttrName(Token *parent, Token *child)
 {
-   if(parent)
+   if (parent)
    {
-      char *name = strjoin(parent->name, "." ,child->name);
+      child->is_attr = true;
+      char *name = strjoin(parent->name, ".", child->name);
       setName(child, name);
       free(name);
    }
-   for(int i = 0; i < child->Struct.pos; i++)
-      setAttrName(child, child->Struct.attrs[i]);
+   for (int i = 0; i < child->Struct.pos; i++)
+   {
+      Token *attr = child->Struct.attrs[i];
+      if (attr->type == STRUCT_CALL)
+      {
+         char *name = attr->name;
+         int space = attr->space;
+         int offset = attr->offset;
+
+         attr = get_struct(attr->Struct.name);
+         setName(attr, name);
+         attr->offset = offset;
+         attr->space = space;
+         attr->type = STRUCT_CALL;
+         setAttrName(child, attr);
+         child->Struct.attrs[i] = attr;
+      }
+      else
+      {
+         setAttrName(child, attr);
+      }
+   }
 }
 
 Token *new_variable(Token *token)
@@ -394,9 +404,11 @@ Token *new_variable(Token *token)
    if (token->type == STRUCT_CALL)
    {
       setAttrName(NULL, token);
-      debug(CYAN SPLIT);
-      ptoken(token);
-      debug(CYAN SPLIT RESET);
+      if (token->is_ref && !token->ptr)
+      {
+         inc_ptr(sizeofToken(token));
+         token->ptr = ptr;
+      }
    }
    else
    {
@@ -524,32 +536,16 @@ void add_inst(Inst *inst)
 
 Inst *new_inst(Token *token)
 {
-   static int reg;
+   static int ir_reg;
 
    Inst *new = allocate(1, sizeof(Inst));
    new->token = token;
 
-   if (token->type == STRUCT_CALL)
-   {
-      debug("handle [%k], offset [%d]\n", token, token->offset);
-      for (int i = 0; i < token->Struct.pos; i++) {
-         Token *attr = token->Struct.attrs[i];
-         // todo(1, "hello");
-         if (attr->type == STRUCT_CALL) // struct ptr should be ptr for the first element
-         {
-            attr->reg = ++reg;
-         }
-         else
-         {
-            attr->reg = ++reg;
-         }
-      }
-   }
    switch (token->type)
    {
    case CHARS:
    {
-      if (token->ptr || token->creg) token->reg = ++reg;
+      if (token->ptr || token->creg) token->ir_reg = ++ir_reg;
 
       if (token->Chars.value)
       {
@@ -560,10 +556,27 @@ Inst *new_inst(Token *token)
    }
    case INT:
    {
-      if (token->ptr || token->creg) token->reg = ++reg;
+      if (token->ptr || token->creg) token->ir_reg = ++ir_reg;
       break;
    }
-   case RETURN: token->reg = ++reg; break;
+   case STRUCT_CALL:
+   {
+      // debug("handle [%k], offset [%d]\n", token, token->offset);
+      for (int i = 0; i < token->Struct.pos; i++) {
+         Token *attr = token->Struct.attrs[i];
+         // todo(1, "hello");
+         if (attr->type == STRUCT_CALL) // struct ptr should be ptr for the first element
+         {
+            attr->ir_reg = ++ir_reg;
+         }
+         else
+         {
+            attr->ir_reg = ++ir_reg;
+         }
+      }
+      break;
+   }
+   case RETURN: token->ir_reg = ++ir_reg; break;
    case ASSIGN:
    {
       break;
@@ -580,6 +593,7 @@ Inst *new_inst(Token *token)
 void to_default(Token *token, Type type)
 {
    token->type = type;
+   if (token->is_ref) return;
    switch (type)
    {
    case CHARS:
@@ -587,17 +601,8 @@ void to_default(Token *token, Type type)
       token->Chars.value = strdup("\"\"");
       break;
    }
-   case CHAR:
-   {
-      token->Char.value = 0;
-      break;
-   }
-   case LONG:
-   {
-      token->Long.value = 0;
-      break;
-   }
-   case INT: break;
+   case CHAR: case LONG:
+   case PTR: case INT: break;
    default: check(1, "handle this case [%s]", to_string(type)); break;
    }
 }
@@ -648,7 +653,7 @@ bool optimize_ir()
             insts[i]->right = NULL;
             left->remove = true;
             right->remove = true;
-            token->reg = 0;
+            token->ir_reg = 0;
             setReg(token, NULL);
 #if DEBUG
             debug(RED"%d: remove %k\n", LINE, insts[i]->token);
@@ -713,9 +718,9 @@ bool optimize_ir()
          // {
          //    for (int j = i + 1; insts[j] && insts[j]->token->space == token->space; j++)
          //    {
-         //       if (insts[j]->token->type == ASSIGN && insts[j]->left->reg == token->reg )
+         //       if (insts[j]->token->type == ASSIGN && insts[j]->left->ir_reg == token->ir_reg )
          //       {
-         //          // debug(RED"1. remove r%d %k\n"RESET, token->reg, token);
+         //          // debug(RED"1. remove r%d %k\n"RESET, token->ir_reg, token);
          //          token->declare = false;
          //          token->remove = true;
          //          did_optimize = true;
@@ -723,8 +728,8 @@ bool optimize_ir()
          //          insts[j]->left->is_ref = token->is_ref;
          //          break;
          //       }
-         //       else if ((insts[j]->left && insts[j]->left->reg == token->reg) ||
-         //                (insts[j]->right && insts[j]->right->reg == token->reg)) {
+         //       else if ((insts[j]->left && insts[j]->left->ir_reg == token->ir_reg) ||
+         //                (insts[j]->right && insts[j]->right->ir_reg == token->ir_reg)) {
          //          break;
          //       }
          //    }
@@ -734,12 +739,12 @@ bool optimize_ir()
          {
             for (int j = i + 1; insts[j] && insts[j]->token->space == token->space; j++)
             {
-               if (!insts[j]->left || !insts[j]->right || !token->reg) continue;
+               if (!insts[j]->left || !insts[j]->right || !token->ir_reg) continue;
                // TODO: to be checked
-               // I replaced insts[j]->left == insts[i]->left with insts[j]->left->reg == insts[i]->left->reg
-               if (insts[j]->token->type == ASSIGN && insts[j]->left->reg == token->reg)
+               // I replaced insts[j]->left == insts[i]->left with insts[j]->left->ir_reg == insts[i]->left->ir_reg
+               if (insts[j]->token->type == ASSIGN && insts[j]->left->ir_reg == token->ir_reg)
                {
-                  // debug(RED"2. remove r%d %k\n"RESET, token->reg, token);
+                  // debug(RED"2. remove r%d %k\n"RESET, token->ir_reg, token);
                   token->remove = true;
 #if DEBUG
                   debug(RED"%d: remove %k\n", LINE, insts[i]->token);
@@ -748,7 +753,7 @@ bool optimize_ir()
                   did_something = true;
                   break;
                }
-               else if (insts[j]->left->reg == token->reg || insts[j]->right->reg == token->reg)
+               else if (insts[j]->left->ir_reg == token->ir_reg || insts[j]->right->ir_reg == token->ir_reg)
                   break;
             }
          }
@@ -776,12 +781,12 @@ bool optimize_ir()
    }
    case 4:
    {
-      // TODO: be carefull this one remove anything that don't have reg
+      // TODO: be carefull this one remove anything that don't have ir_reg
       debug(CYAN "OP[%d] remove unused instructions\n"RESET, op);
       for (int i = 0; insts[i]; i++)
       {
          Token *curr = insts[i]->token;
-         if (!curr->ptr && !curr->reg && !curr->creg && includes(curr->type, INT, CHARS, CHAR, FLOAT, BOOL, 0))
+         if (!curr->ptr && !curr->ir_reg && !curr->creg && includes(curr->type, INT, CHARS, CHAR, FLOAT, BOOL, 0))
          {
             curr->remove = true;
             did_something = true;
@@ -970,6 +975,7 @@ void pasm(char *fmt, ...)
                case CHAR: fprintf(asm_fd, "BYTE PTR -%d[rbp]", token->ptr); break;
                case BOOL: fprintf(asm_fd, "BYTE PTR -%d[rbp]", token->ptr); break;
                case FLOAT: fprintf(asm_fd, "DWORD PTR -%d[rbp]", token->ptr); break;
+               case PTR: fprintf(asm_fd, "QWORD PTR -%d[rbp]", token->ptr); break;
                default: check(1, "Unknown type [%s]\n", to_string(token->type)); break;
                }
          }
@@ -1076,17 +1082,18 @@ void finalize()
 // Utilities
 // ----------------------------------------------------------------------------
 
-void open_file(char *filename)
+char* open_file(char *filename)
 {
-   if (found_error) return;
+   if (found_error) return NULL;
    struct _IO_FILE *file = fopen(filename, "r");
-   if (check(!file, "openning %s", filename)) return;
+   if (check(!file, "openning %s", filename)) return NULL;
    fseek(file, 0, SEEK_END);
    int size = ftell(file);
    fseek(file, 0, SEEK_SET);
-   input = allocate((size + 1), sizeof(char));
+   char *input = allocate((size + 1), sizeof(char));
    if (input) fread(input, size, sizeof(char), file);
    fclose(file);
+   return input;
 }
 
 void *allocate_func(int line, int len, int size)
@@ -1106,8 +1113,8 @@ const char *to_string_(const char *filename, const int line, Type type) {
       [AND] = "AND", [OR]  = "OR", [RPAR] = "R_PAR", [LPAR] = "L_PAR", [COMA] = "COMMA",
       [DOTS] = "DOTS", [DOT] = "DOT", [RETURN] = "RETURN", [IF] = "IF", [ELIF] = "ELIF",
       [ELSE] = "ELSE", [WHILE] = "HILE", [CONTINUE] = "continue", [BREAK] = "break", [REF] = "REF",
-      [FDEC] = "F_DEC", [FCALL] = "F_CALL", [INT] = "INT", [VOID] = "VOID", [CHARS] = "CHARS",
-      [CHAR] = "CHAR", [BOOL] = "BOOL", [FLOAT] = "FLOAT", [STRUCT_CALL] = "ST_CALL",
+      [FDEC] = "F_DEC", [FCALL] = "F_CALL", [PROTO] = "PROTO", [INT] = "INT", [VOID] = "VOID", [CHARS] = "CHARS",
+      [CHAR] = "CHAR", [BOOL] = "BOOL", [FLOAT] = "FLOAT", [SHORT] = "SHORT", [STRUCT_CALL] = "ST_CALL",
       [STRUCT_DEF] = "ST_DEF", [ID] = "ID", [END_BLOC] = "END_BLOC", [BLOC] = "BLOC",
       [JNE] = "JNE", [JE] = "JE", [JMP] = "JMP", [LBRA] = "L_BRA", [RBRA] = "R_BRA",
       [END] = "END", [CHILDREN] = "CHILDREN", [TMP] = "TMP", [LONG] = "LONG", [PTR] = "PTR",
@@ -1133,24 +1140,25 @@ bool check_error(const char *filename, const char *funcname, int line, bool cond
    return cond;
 }
 
+int tk_pos;
+int tk_len;
+
 void add_token(Token *token)
 {
-   static int pos;
-   static int len;
-   if (len == 0)
+   if (tk_len == 0)
    {
-      len = 10;
-      tokens = allocate(len, sizeof(Token *));
+      tk_len = 10;
+      tokens = allocate(tk_len, sizeof(Token *));
    }
-   else if (pos + 1 == len)
+   else if (tk_pos + 1 == tk_len)
    {
-      Token **tmp = allocate(len * 2, sizeof(Token *));
-      memcpy(tmp, tokens, len * sizeof(Token *));
+      Token **tmp = allocate(tk_len * 2, sizeof(Token *));
+      memcpy(tmp, tokens, tk_len * sizeof(Token *));
       free(tokens);
       tokens = tmp;
-      len *= 2;
+      tk_len *= 2;
    }
-   tokens[pos++] = token;
+   tokens[tk_pos++] = token;
 }
 
 void setName(Token *token, char *name)
@@ -1322,7 +1330,7 @@ int ptoken(Token *token)
    res += debug("[%-7s] ", to_string(token->type));
    switch (token->type)
    {
-   case VOID: case CHARS: case CHAR: case INT: case BOOL: case FLOAT:
+   case VOID: case CHARS: case CHAR: case INT: case BOOL: case FLOAT: case LONG:
    {
       if (token->name) res += debug("name [%s] ", token->name);
       // if (token->declare) res += debug("[declare] ");
@@ -1334,25 +1342,21 @@ int ptoken(Token *token)
       }
       break;
    }
-   case STRUCT_CALL:
-   case STRUCT_DEF:
+   case STRUCT_CALL: case STRUCT_DEF:
    {
-      res += debug("name [%s] ", token->name);
-      res += debug("struct_id [%d] ", token->Struct.id);
+      res += debug("name [%s] ", token->Struct.name);
       res += debug("space [%d] ", token->space);
       res += debug("attributes:\n");
       for (int i = 0; i < token->Struct.pos; i++)
       {
          Token *attr = token->Struct.attrs[i];
 #if 1
-
          for (int j = 0; !TESTING && j < attr->space; ) j += debug(" ");
          res += ptoken(attr) + debug(", offset [%d] PTR [%d]\n", attr->offset, attr->ptr);
 #else
          res += debug("%s %t [%d], ", attr->name, attr->type, attr->ptr);
 #endif
       }
-      return res;
       break;
    }
    case FCALL:
@@ -1360,12 +1364,12 @@ int ptoken(Token *token)
    default: break;
    }
    if (token->ptr) res += debug("PTR [%d] ", token->ptr);
-   if (token->reg) res += debug("reg [%d] ", token->reg);
+   if (token->ir_reg) res += debug("ir_reg [%d] ", token->ir_reg);
    if (token->is_ref) debug("ref ");
-   if (token->has_ref) debug("has-ref ");
+   if (token->has_ref) debug("has_ref ");
    if (token->remove) res += debug("[remove] ");
    if (token->retType) res += debug("ret [%t] ", token->retType);
-   res += debug("space [%d] ", token->space);
+   if(!includes(token->type, STRUCT_CALL, STRUCT_DEF, 0)) res += debug("space [%d] ", token->space);
    return res;
 }
 
@@ -1416,7 +1420,7 @@ void print_ir()
       Token *curr = insts[i]->token;
       Token *left = insts[i]->left;
       Token *right = insts[i]->right;
-      curr->reg ? debug("r%.2d:", curr->reg) : debug("rxx:");
+      curr->ir_reg ? debug("r%.2d:", curr->ir_reg) : debug("rxx:");
       int k = 0;
       while (!TESTING && k < curr->space) k += debug(" ");
       switch (curr->type)
@@ -1425,10 +1429,10 @@ void print_ir()
       case ASSIGN:
       {
          debug("[%-6s] [%s] ", to_string(curr->type), (curr->assign_type ? to_string(curr->assign_type) : ""));
-         if (left->creg) debug("r%.2d (%s) = ", left->reg, left->creg);
-         else debug("r%.2d (%s) = ", left->reg, left->name);
+         if (left->creg) debug("r%.2d (%s) = ", left->ir_reg, left->creg);
+         else debug("r%.2d (%s) = ", left->ir_reg, left->name);
 
-         if (right->reg) debug("r%.2d (%s) ", right->reg, right->name ? right->name : "");
+         if (right->ir_reg) debug("r%.2d (%s) ", right->ir_reg, right->name ? right->name : "");
          else if (right->creg) debug("[%s] ", right->creg);
          else print_value(right);
          break;
@@ -1437,18 +1441,18 @@ void print_ir()
       case EQUAL: case NOT_EQUAL: case LESS: case MORE: case LESS_EQUAL: case MORE_EQUAL:
       {
          debug("[%-6s] ", to_string(curr->type));
-         if (left->reg) debug("r%.2d", left->reg);
+         if (left->ir_reg) debug("r%.2d", left->ir_reg);
          else if (left->creg) debug("creg %s ", left->creg);
          else print_value(left);
          if (left->name) debug("(%s)", left->name);
 
          debug(" to ");
-         if (right->reg) debug("r%.2d", right->reg);
+         if (right->ir_reg) debug("r%.2d", right->ir_reg);
          else print_value(right);
          if (right->name) debug("(%s)", right->name);
          break;
       }
-      case INT: case BOOL: case CHARS: case CHAR:
+      case INT: case BOOL: case CHARS: case CHAR: case LONG:
       {
          debug("[%-6s] ", to_string(curr->type));
          if (curr->is_data_type)
@@ -1495,7 +1499,7 @@ void print_ir()
    debug(GREEN BOLD SPLIT RESET);
 }
 
-void print_ast()
+void print_ast(Node *head)
 {
    debug(GREEN BOLD SPLIT RESET);
    debug(GREEN BOLD"PRINT AST:\n" RESET);
@@ -1510,6 +1514,7 @@ void free_token(Token *token)
    free(token->creg);
    free(token->Chars.value);
    free(token->Struct.attrs);
+   free(token->Struct.name);
    free(token);
 }
 
@@ -1528,7 +1533,11 @@ void free_node(Node *node)
 
 void free_memory()
 {
-   free(input);
-   for (int i = 0; tokens && tokens[i]; i++) free_token(tokens[i]);
-   free_node(head);
+   for (int i = 0; tokens && tokens[i]; i++)
+   {
+      free_token(tokens[i]);
+      tokens[i] = NULL;
+   }
+   tk_pos = 0;
+   exe_pos = 0;
 }
