@@ -413,6 +413,10 @@ Token *new_variable(Token *token)
          inc_ptr(sizeofToken(token));
          token->ptr = ptr;
       }
+      else
+      {
+         // token->ptr = token->Struct.attrs[0]->ptr;
+      }
    }
    else
    {
@@ -749,8 +753,9 @@ bool optimize_ir()
          //    }
          // }
          // else
-         if (token->type == ASSIGN && !insts[i]->left->is_ref)
+         if (token->type == ASSIGN)
          {
+            if(token->assign_type == REF_HOLD_ID) continue;
             for (int j = i + 1; insts[j] && insts[j]->token->space == token->space; j++)
             {
                if (!insts[j]->left || !insts[j]->right || !token->ir_reg) continue;
@@ -1376,8 +1381,8 @@ int ptoken(Token *token)
       {
          Token *attr = token->Struct.attrs[i];
 #if 1
-         for (int j = 0; !TESTING && j < attr->space; ) j += debug(" ");
-         res += ptoken(attr) + debug(", offset [%d] PTR [%d]\n", attr->offset, attr->ptr);
+         for (int j = 0; !TESTING && j < token->space + TAB; ) j += debug(" ");
+         res += ptoken(attr)  + debug(", offset [%d] PTR [%d]\n", attr->offset, attr->ptr);
 #else
          res += debug("%s %t [%d], ", attr->name, attr->type, attr->ptr);
 #endif

@@ -1,10 +1,11 @@
+use :src:config
 
-struct User:
-   int id
-
-func void init(ref User u):
-   u.id = 10
-   
+func int m(ref int a):
+   a = 1
+   return 1
 
 main():
-
+   int x = 2
+   m(x)
+   putnbr(x)
+   
