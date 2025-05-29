@@ -7,25 +7,13 @@ m:
     push rbp
     mov  rbp, rsp
     sub  rsp, 16
-    mov  rax, QWORD PTR -8[rbp]
-    mov  DWORD PTR [rax], 1 ;// assign [a] is_ref
-    mov  eax, 1
-    leave 
-    ret  
-.endm:
-
-main:
-    push rbp
-    mov  rbp, rsp
-    sub  rsp, 16
-    mov  DWORD PTR -4[rbp], 2 ;// assign [x]
-    lea  rdi, -4[rbp] ;// assign [a] is_ref
-    call m
-    mov  edi, DWORD PTR -4[rbp] ;// assign [n]
-    call putnbr
+    mov  DWORD PTR -4[rbp], edi ;// assign [user.a]
+    mov  DWORD PTR -8[rbp], esi ;// assign [user.b]
+    mov  DWORD PTR -4[rbp], 1 ;// assign [user.a]
+    mov  DWORD PTR -8[rbp], 13 ;// assign [user.b]
     mov  eax, 0
     leave 
     ret  
-.endmain:
+.endm:
 .section	.note.GNU-stack,"",@progbits
 
