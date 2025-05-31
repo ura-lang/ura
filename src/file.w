@@ -11,3 +11,4 @@ struct User:
    Info info
 
 func void m(User user):
+   User user1
