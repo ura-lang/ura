@@ -1,5 +1,14 @@
-use config
-use structs
+struct Infos:
+   chars name
 
-main():
-//   putstr("abc")
+struct Info:
+   chars name
+   Infos i
+
+struct User:
+   int a
+   int b
+   Info info
+
+func void m(User user):
+   User user1
