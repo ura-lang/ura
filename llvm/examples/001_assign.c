@@ -8,7 +8,8 @@
 /*
 int main() {
     int a = 1;
-    int b = a + 2;
+    int *b = &a;
+    *b = 2
     return 0;
 }
 */

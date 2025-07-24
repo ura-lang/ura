@@ -3,6 +3,14 @@
 #include <llvm-c/Target.h>
 #include <llvm-c/TargetMachine.h>
 #include <stdio.h>
+// This program generates LLVM IR for the following C code:
+/*
+int main() {
+    int a = 1;
+    int *b = &a;
+    return 0;
+}
+*/
 
 /*
 int func1(int a)
