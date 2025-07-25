@@ -1,6 +1,4 @@
-
-
 main():
-    int a = 1 
-    int b = 3
-    int c = a + b
+    int a = 10
+    if a == 10:
+        a = 2
