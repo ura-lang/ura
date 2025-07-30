@@ -37,7 +37,7 @@ wcc_build() {
 wcc_ir() {
     echo -e "${YELLOW}Compiling file.w...${NC}"
     "$src/wcc" "$src/code/file.w" || {
-        echo -e "${RED}Error:${NC} Compilation failed."
+        echo -e "${RED}Error:${NC} Compiling .w file failed."
         return 1
     }
 }
@@ -61,10 +61,14 @@ build() {
     wcc_build && wcc_ir && wcc_asm
 }
 
+comp() {
+    wcc_ir
+    wcc_asm
+}
+
 run() {
     wcc_run
 }
-
 # === Test Suite ===
 
 test() {
@@ -148,17 +152,8 @@ indent() {
 # === Reload Config & Shell ===
 
 update() {
-    # Colors
-    GREEN="%F{green}"
-    BLUE="%F{blue}"
-    RESET="%f"
-
-    # Set prompt
-    export PS1="${GREEN}%n@%m ${BLUE}%~ %{$RESET%}%# "
-
-    echo -e "${YELLOW}Reloading config...${NC}"
     source "$src/config.sh"
-    source ~/.zshrc
+    # source ~/.zshrc
 }
 
 
