@@ -1,4 +1,4 @@
-#include "./include/header.h"
+#include "./header.h"
 
 bool found_error;
 
@@ -166,7 +166,7 @@ Node *dot()
         Node *node = new_node(token);
         node->left = left;
         token = find(ID, 0);
-        if (check(!token, "error, expected id after dot")) exit(1);
+        todo(!token, "error, expected id after dot");
         node->right = new_node(token);
         left = node;
     }
@@ -334,13 +334,12 @@ Node *symbol(Token *token)
 // if Layout:
 //    + left    : condition
 //    + children: code bloc
-//    + right   : elif/else
+//    + right   : elif/else Layout
 Node *if_node(Node *node)
 {
     enter_scoop(node);
 
     node->left = expr();  // condition, TODO: check if it's boolean
-    node->left->token->is_cond = true;
     node->left->token->space = node->token->space;
     node->right = new_node(new_token(CHILDREN, node->token->space));
 
@@ -348,6 +347,7 @@ Node *if_node(Node *node)
 
     // code bloc
     while (within_space(node->token->space)) add_child(node, expr());
+
     while (includes(tokens[exe_pos]->type, ELSE, ELIF, 0) && within_space(node->token->space - TAB))
     {
         Token *token = find(ELSE, ELIF, 0);
@@ -356,7 +356,9 @@ Node *if_node(Node *node)
         if (token->type == ELIF)
         {
             curr->left = expr();
-            curr->left->token->is_cond = true;
+            Node *bloc = add_child(node->right, new_node(copy_token(token)));
+            setName(bloc->token, "bloc");
+            bloc->token->space -= TAB;
             check(!find(DOTS, 0), "expected : after elif condition");
             while (within_space(token->space)) add_child(curr, expr());
         }
@@ -367,6 +369,11 @@ Node *if_node(Node *node)
             break;
         }
     }
+
+    Node *end = add_child(node->right, new_node(new_token(END_IF, 0)));
+    end->token->space = node->right->token->space;
+    setName(end->token, "end_if");
+
     exit_scoop();
     return node;
 }
@@ -452,6 +459,7 @@ Token *func_dec_ir(Node *node)
 
 Token *func_call_ir(Node *node)
 {
+    Inst* inst = NULL;
     if (strcmp(node->token->name, "output") == 0)
     {
         todo(1, "implement this");
@@ -542,6 +550,7 @@ Token *func_call_ir(Node *node)
 
         func = copy_node(func);
         node->token->retType = func->token->retType;
+        inst = new_inst(node->token);
 
         // setReg(node->token, func->token->creg);
         Node *fdec = func->left;
@@ -560,88 +569,121 @@ Token *func_call_ir(Node *node)
         }
         free_node(func);
     }
-    Inst* inst = new_inst(node->token);
     return inst->token;
 }
 
+/*
+CONDITION
+APPEND BLOC
+BUILD CONDITION
+cond ? go to bloc0 : go to end
+SET POSITION bloc0
+   a = 3
+BUILD BR to end
+SET POSITION end
+*/
 Token *if_ir(Node *node)
 {
     enter_scoop(node);
+    Node **children = node->right->children;
+    int cpos = node->right->cpos;
 
-    Inst *inst = new_inst(node->token);
-    setName(inst->token, "if");
-    inst->token->type =  BLOC;
-    // inst->token->index = ++bloc_index;
-
+    // CONDITION
     Token *cond = generate_ir(node->left); // TODO: check if it's boolean
     if (!cond) return NULL;
-    setName(cond, "endif");
-    cond->index = inst->token->index;
-    // --bloc_index;
 
-    Token *next = cond;
-    // code bloc
-    for (int i = 0; i < node->cpos && !found_error; i++) generate_ir(node->children[i]);
+    // APPEND BLOC
+    Token *start = copy_token(node->token);
+    Inst *bloc = new_inst(copy_token(start));
+    bloc->token->type = APPEND_BLOC;
+    bloc->left = start;
 
-    Inst *end = NULL;
-    if (node->right->cpos)
+    for (int i = 0; i < cpos && !found_error; i++)
     {
-        end = new_inst(new_token(JMP, node->token->space + TAB));
-        setName(end->token, "endif");
-        end->token->index = node->token->index;
+        Inst *bloc = new_inst(copy_token(children[i]->token));
+        bloc->token->type = APPEND_BLOC;
+        bloc->left = children[i]->token;
     }
-    Node *subs = node->right;
-    for (int i = 0; i < subs->cpos; i++)
+
+    // BUILD CONDITION
+    // cond ? go to left : go to right
+    Inst *inst = new_inst(node->token);
+    inst->token->type = BUILD_COND;
+    inst->token->cond.ptr = cond;
+    inst->left = start;
+    inst->right = children[0]->token;
+
+    // SET POSITION start
+    inst = new_inst(copy_token(node->token));
+    inst->token->type = SET_POS;
+    inst->left = start;
+
+    // children code
+    for (int i = 0; i < node->cpos && !found_error; i++)
+        generate_ir(node->children[i]);
+
+    // BUILD BR to end (jmp to end if condition is true)
+    inst = new_inst(copy_token(node->token));
+    inst->token->type = BUILD_BR;
+    inst->left = children[cpos - 1]->token;
+
+    // SET POSITION next
+
+    for (int i = 0; i < cpos && !found_error; i++)
     {
-        Node *curr = subs->children[i];
-        if (curr->token->type == ELIF)
+        Node *curr = children[i];
+        inst = new_inst(copy_token(node->token));
+        inst->token->type = SET_POS;
+        inst->left = children[i]->token;
+        switch (curr->token->type)
         {
-            // curr->token->index = ++bloc_index;
-            curr->token->type = BLOC;
-            setName(curr->token, "elif");
-            char *name = strdup(next->name);
-            int index = next->index;
-            {
-                setName(next, "elif");
-                next->index = curr->token->index;
-                next = copy_token(next);
-            }
-            new_inst(curr->token); // elif bloc
-            setName(curr->left->token, name);
-            free(name);
-            generate_ir(curr->left); // elif condition, TODO: check is boolean
-            // --bloc_index;
-            curr->left->token->index = index;
-            next = curr->left->token;
-            for (int j = 0; j < curr->cpos; j++) generate_ir(curr->children[j]);
-            end = new_inst(new_token(JMP, node->token->space + TAB));
-            setName(end->token, "endif");
-            end->token->index = node->token->index;
-        }
-        else if (curr->token->type == ELSE)
+        case ELSE:
         {
-            // curr->token->index = ++bloc_index;
-            curr->token->type = BLOC;
-            setName(curr->token, "else");
-            new_inst(curr->token);
-            {
-                setName(next, "else");
-                next->index = curr->token->index;
-                next = copy_token(next);
-            }
-            for (int j = 0; j < curr->cpos; j++) generate_ir(curr->children[j]);
+            for (int j = 0; j < curr->cpos; j++)
+                generate_ir(curr->children[j]);
+
+            // BUILD BR to end (jmp to end if condition is true)
+            inst = new_inst(copy_token(curr->token));
+            inst->token->type = BUILD_BR;
+            inst->left = children[cpos - 1]->token;
             break;
         }
+        case ELIF:
+        {
+            Token *cond = generate_ir(curr->left); // TODO: check if it's boolean
+            if (!cond) return NULL;
+            i++;
 
+            // BUILD CONDITION
+            // cond ? go to left : go to right
+            Inst *inst = new_inst(curr->token);
+            inst->token->type = BUILD_COND;
+            inst->token->cond.ptr = cond;
+            inst->left = children[i]->token;
+            inst->right = children[i + 1]->token;
+
+
+            // SET POSITION next
+            inst = new_inst(copy_token(node->token));
+            inst->token->type = SET_POS;
+            inst->left = children[i]->token;
+
+            for (int i = 0; i < curr->cpos && !found_error; i++)
+                generate_ir(curr->children[i]);
+
+            // BUILD BR to end (jmp to end if condition is true)
+            inst = new_inst(copy_token(node->token));
+            inst->token->type = BUILD_BR;
+            inst->left = children[cpos - 1]->token;
+            break;
+        }
+        case END_IF: break;
+        default: break;
+        }
     }
-    Token *new = new_token(BLOC, node->token->space);
-    setName(new, "endif");
-    new->index = node->token->index;
-    new_inst(new);
     exit_scoop();
-    return node->left->token;
+    return NULL;
 }
-
 
 Token *op_ir(Node *node)
 {
@@ -744,6 +786,7 @@ Token *op_ir(Node *node)
 
 Token *generate_ir(Node *node)
 {
+    Inst *inst = NULL;
     if (found_error) return NULL;
     switch (node->token->type)
     {
@@ -756,15 +799,9 @@ Token *generate_ir(Node *node)
     case INT: case BOOL: case CHAR: case STRUCT_CALL:
     case FLOAT: case LONG: case CHARS: case PTR:
     {
-        new_inst(node->token);
-        if (!node->token->declare) return node->token;
-        // variable declaration
-        new_variable(node->token);
-#if 0
-        return inialize_variable(node);
-#else
+        inst = new_inst(node->token);
+        if (node->token->declare) new_variable(node->token);
         return node->token;
-#endif
     }
     case ASSIGN: case ADD_ASSIGN: case SUB_ASSIGN: case MUL_ASSIGN: case DIV_ASSIGN:
     case ADD: case SUB: case MUL: case DIV: case EQUAL: case NOT_EQUAL:
@@ -776,13 +813,15 @@ Token *generate_ir(Node *node)
     case IF:    return if_ir(node);
     // case WHILE: return while_ir(node);
     case FDEC:  return func_dec_ir(node);
-    case FCALL: return func_call_ir(node);
     case RETURN:
     {
         Token *left = generate_ir(node->left);
-        new_inst(node->token)->left = left;
+        inst = new_inst(node->token);
+        inst->left = left;
         return node->token;
     }
+#if 0
+    case FCALL: return func_call_ir(node);
     case BREAK:
     {
         for (int i = scoopPos; i >= 0; i--)
@@ -794,7 +833,10 @@ Token *generate_ir(Node *node)
                 token->type = JMP;
                 token->index = scoop->token->index;
                 setName(token, "endwhile");
-                return new_inst(token)->token;
+
+                Inst *inst = new_inst(node->token);
+                if (parent) add_inst(parent, inst);
+                return add_inst(parent, new_inst(token))->token;
                 break;
             }
         }
@@ -812,7 +854,7 @@ Token *generate_ir(Node *node)
                 token->type = JMP;
                 token->index = scoop->token->index;
                 setName(token, "while");
-                return new_inst(token)->token;
+                return add_inst(parent, new_inst(token))->token;
                 break;
             }
         }
@@ -821,6 +863,7 @@ Token *generate_ir(Node *node)
     }
     case DOT:
     {
+        todo(1, "add add_inst");
         Token *left = generate_ir(node->left);
         Token *right = node->right->token;
         if (check(left->type == ID, "undeclared variable %s", left->name)) break;
@@ -846,6 +889,7 @@ Token *generate_ir(Node *node)
     }
     case ACCESS:
     {
+        todo(1, "add add_inst");
         debug("line %d: %n\n", LINE, node);
         Token *left = generate_ir(node->left);
         Token *right = generate_ir(node->right);
@@ -882,15 +926,15 @@ Token *generate_ir(Node *node)
         todo(1, "who is looking for default ?");
         return node->token;
     }
+#endif
     default:
     {
-        check(1, "handle this case %s", to_string(node->token->type));
-        return node->token;
+        todo(1, "handle this case %s", to_string(node->token->type));
+        break;
     }
     }
     return NULL;
 }
-
 
 void compile(char *filename)
 {
@@ -905,8 +949,8 @@ void compile(char *filename)
 #if DEBUG
     debug(GREEN BOLD"AST:\n" RESET);
 #endif
-    while (tokens[exe_pos]->type != END && !found_error)
-        add_child(global, expr());
+
+    while (tokens[exe_pos]->type != END && !found_error) add_child(global, expr());
     print_ast(global);
     if (found_error) return;
 
@@ -932,11 +976,14 @@ void compile(char *filename)
     debug(GREEN BOLD"GENERATE ASSEMBLY CODE:\n" RESET);
     generate_asm(filename);
 #endif
+
     free_node(global);
+    debug(BLUE BOLD"FINISH COMPILATION:\n" RESET);
 }
 
 int main(int argc, char **argv)
 {
     compile(argv[1]);
     free_memory();
+    debug(BLUE BOLD"EXIT CODE:\n" RESET);
 }

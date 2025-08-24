@@ -1,4 +1,4 @@
-#include "./include/header.h"
+#include "./header.h"
 
 /*
 SECTIONS:
@@ -90,7 +90,7 @@ int debug(char *conv, ...)
                     res += debug("node: ") + (node ? pnode(node, NULL, node->token->space) : fprintf(stdout, "(null)"));
                     break;
                 }
-                default: check(1, "invalid format specifier [%c]\n", conv[i]); exit(1); break;
+                default: todo(1, "invalid format specifier [%c]\n", conv[i]); break;
                 }
             }
         }
@@ -104,7 +104,7 @@ int ptoken(Token *token)
 {
     int res = 0;
     if (!token) return debug("null token");
-    res += debug("[%-7s] ", to_string(token->type));
+    res += debug("[%-8s] ", to_string(token->type));
     switch (token->type)
     {
     case VOID: case CHARS: case CHAR: case INT: case BOOL: case FLOAT: case LONG:
@@ -201,105 +201,114 @@ void print_ast(Node *head)
     debug(GREEN BOLD SPLIT RESET);
 }
 
+void print_inst(Inst *inst)
+{
+    Token *curr = inst->token;
+    Token *left = inst->left;
+    Token *right = inst->right;
+    curr->ir_reg ? debug("r%.2d:", curr->ir_reg) : debug("rxx:");
+    int k = 0;
+    while (!TESTING && k < curr->space) k += debug(" ");
+    switch (curr->type)
+    {
+    case ADD_ASSIGN: case ASSIGN:
+    {
+        debug("[%-6s] [%s] ", to_string(curr->type), (curr->assign_type ? to_string(curr->assign_type) : ""));
+        if (left->name)  debug("r%.2d (%s) = ", left->ir_reg, left->name);
+        else debug("r%.2d = ", left->ir_reg);
+
+        if (right->ir_reg) debug("r%.2d (%s) ", right->ir_reg, right->name ? right->name : "");
+        else print_value(right);
+        break;
+    }
+    // case ACCESS:
+    // {
+    //     debug("[%-6s] ", to_string(curr->type));
+
+    //     if (right->ir_reg) debug("r%.2d ", right->ir_reg);
+    //     else print_value(right);
+    //     if (right->name) debug("(%s) ", right->name);
+
+    //     debug("in ");
+
+    //     if (left->ir_reg) debug("r%.2d ", left->ir_reg);
+    //     else if (left->creg) debug("creg %s ", left->creg);
+
+    //     if (left->name) debug("(%s) ", left->name);
+
+    //     break;
+    // }
+    case ADD: case SUB: case MUL: case DIV:
+    case EQUAL: case NOT_EQUAL: case LESS: case MORE: case LESS_EQUAL: case MORE_EQUAL:
+    {
+        debug("[%-6s] ", to_string(curr->type));
+        if (left->ir_reg) debug("r%.2d", left->ir_reg);
+        // else if (left->creg) debug("creg %s ", left->creg);
+        else print_value(left);
+        if (left->name) debug("(%s)", left->name);
+
+        debug(" to ");
+        if (right->ir_reg) debug("r%.2d", right->ir_reg);
+        else print_value(right);
+        if (right->name) debug("(%s)", right->name);
+        break;
+    }
+    case INT: case BOOL: case CHARS: case CHAR: case LONG:
+    {
+        debug("[%-6s] ", to_string(curr->type));
+        if (curr->declare)
+        {
+            // stop(1, "I removed declare in intialize variable, this coniditon should never be true");
+            // debug("declare [%s] PTR=[%d] ", curr->name, curr->ptr);
+        }
+        if (curr->name) debug("name %s ", curr->name);
+        // if (curr->creg) debug("creg %s ", curr->creg);
+        // else if(curr->type == FLOAT)
+        // {
+        //     curr->index = ++float_index;
+        //     debug("value %f ", curr->Float.value);
+        // }
+        if (curr->type == CHARS && !curr->name)
+            debug("value %s in STR%d ", curr->Chars.value, curr->index);
+        else if (!curr->name) print_value(curr);
+        //else check(1, "handle this case in generate ir\n", "");
+        break;
+    }
+    case DOT:
+    {
+        debug("[%-6s] ", to_string(curr->type));
+        debug("access [%s] in %k", right->name, left);
+        break;
+    }
+    case IF: case ELIF: case END_IF: case ELSE: case END_COND:
+        debug("[%-6s] ", to_string(curr->type)); break;
+    case JMP: debug("jmp to [%s] ", curr->name); break;
+    case JNE: debug("jne to [%s] ", curr->name); break;
+    case FCALL: debug("call [%s] ", curr->name); break;
+    case BLOC: case FDEC: debug("[%s] bloc ", curr->name); break;
+    case END_BLOC:  debug("[%s] endbloc ", curr->name); break;
+    case STRUCT_CALL: debug("[%-6s] %s ", to_string(curr->type), curr->name); break;
+    case BUILD_COND:
+        debug("[%s] %s ", to_string(curr->type), curr->name); break;
+    case SET_POS: case APPEND_BLOC: case BUILD_BR:
+        debug("[%s] %s ", to_string(curr->type), left->name); break;
+    case RETURN: case CONTINUE: case BREAK: debug("[%s] ", to_string(curr->type)); break;
+    default: debug(RED "print_ir:handle [%s]"RESET, to_string(curr->type)); break;
+    }
+
+    debug("space (%d)", curr->space);
+    debug("\n");
+    // for (int i = 0; inst->children[i]; i++) print_inst(inst->children[i]);
+}
+
 void print_ir()
 {
     //if (!DEBUG) return;
     copy_insts();
     debug(GREEN BOLD SPLIT RESET);
     debug(GREEN BOLD"PRINT IR:\n" RESET);
-    int i = 0;
-    for (i = 0; insts[i]; i++)
-    {
-        Token *curr = insts[i]->token;
-        Token *left = insts[i]->left;
-        Token *right = insts[i]->right;
-        curr->ir_reg ? debug("r%.2d:", curr->ir_reg) : debug("rxx:");
-        int k = 0;
-        while (!TESTING && k < curr->space) k += debug(" ");
-        switch (curr->type)
-        {
-        case ADD_ASSIGN: case ASSIGN:
-        {
-            debug("[%-6s] [%s] ", to_string(curr->type), (curr->assign_type ? to_string(curr->assign_type) : ""));
-            if (left->name)  debug("r%.2d (%s) = ", left->ir_reg, left->name);
-            else debug("r%.2d = ", left->ir_reg);
-
-            if (right->ir_reg) debug("r%.2d (%s) ", right->ir_reg, right->name ? right->name : "");
-            else print_value(right);
-            break;
-        }
-        // case ACCESS:
-        // {
-        //     debug("[%-6s] ", to_string(curr->type));
-
-        //     if (right->ir_reg) debug("r%.2d ", right->ir_reg);
-        //     else print_value(right);
-        //     if (right->name) debug("(%s) ", right->name);
-
-        //     debug("in ");
-
-        //     if (left->ir_reg) debug("r%.2d ", left->ir_reg);
-        //     else if (left->creg) debug("creg %s ", left->creg);
-
-        //     if (left->name) debug("(%s) ", left->name);
-
-        //     break;
-        // }
-        case ADD: case SUB: case MUL: case DIV:
-        case EQUAL: case NOT_EQUAL: case LESS: case MORE: case LESS_EQUAL: case MORE_EQUAL:
-        {
-            debug("[%-6s] ", to_string(curr->type));
-            if (left->ir_reg) debug("r%.2d", left->ir_reg);
-            // else if (left->creg) debug("creg %s ", left->creg);
-            else print_value(left);
-            if (left->name) debug("(%s)", left->name);
-
-            debug(" to ");
-            if (right->ir_reg) debug("r%.2d", right->ir_reg);
-            else print_value(right);
-            if (right->name) debug("(%s)", right->name);
-            break;
-        }
-        case INT: case BOOL: case CHARS: case CHAR: case LONG:
-        {
-            debug("[%-6s] ", to_string(curr->type));
-            if (curr->declare)
-            {
-                // stop(1, "I removed declare in intialize variable, this coniditon should never be true");
-                // debug("declare [%s] PTR=[%d] ", curr->name, curr->ptr);
-            }
-            if (curr->name) debug("name %s ", curr->name);
-            // if (curr->creg) debug("creg %s ", curr->creg);
-            // else if(curr->type == FLOAT)
-            // {
-            //     curr->index = ++float_index;
-            //     debug("value %f ", curr->Float.value);
-            // }
-            if (curr->type == CHARS && !curr->name)
-                debug("value %s in STR%d ", curr->Chars.value, curr->index);
-            else if (!curr->name) print_value(curr);
-            //else check(1, "handle this case in generate ir\n", "");
-            break;
-        }
-        case DOT:
-        {
-            debug("[%-6s] ", to_string(curr->type));
-            debug("access [%s] in %k", right->name, left);
-            break;
-        }
-        case JMP: debug("jmp to [%s] ", curr->name); break;
-        case JNE: debug("jne to [%s] ", curr->name); break;
-        case FCALL: debug("call [%s] ", curr->name); break;
-        case BLOC: case FDEC: debug("[%s] bloc ", curr->name); break;
-        case END_BLOC:  debug("[%s] endbloc ", curr->name); break;
-        case STRUCT_CALL: debug("[%-6s] %s ", to_string(curr->type), curr->name); break;
-        case RETURN: case CONTINUE: case BREAK: debug("[%s] ", to_string(curr->type)); break;
-        default: debug(RED "print_ir:handle [%s]"RESET, to_string(curr->type)); break;
-        }
-
-        debug("space (%d)", curr->space);
-        debug("\n");
-    }
+    int i;
+    for (i = 0; insts && insts[i]; i++) print_inst(insts[i]);
     debug("total instructions [%d]\n", i);
     debug(GREEN BOLD SPLIT RESET);
 }
@@ -457,6 +466,7 @@ Token *copy_token(Token *token)
 // IR
 void copy_insts()
 {
+#if IR
     int pos = 0;
     int len = 100;
     free(insts);
@@ -474,6 +484,7 @@ void copy_insts()
             insts = tmp;
         }
     }
+#endif
 }
 
 void add_inst(Inst *inst)
@@ -601,24 +612,32 @@ char* open_file(char *filename)
 
 const char *to_string_(const char *filename, const int line, Type type) {
     const char *arr[] = {
-        [ASSIGN] = "ASSIGN", [ADD_ASSIGN] = "ADD ASSIGN", [SUB_ASSIGN] = "SUB ASSIGN",
-        [MUL_ASSIGN] = "MUL ASSIGN", [DIV_ASSIGN] = "DIV ASSIGN", [MOD_ASSIGN] = "MOD_ASSIGN",
-        [EQUAL] = "EQUAL", [NOT_EQUAL] = "NOT EQUAL", [LESS_EQUAL] = "LESS THAN OR EQUAL",
-        [MORE_EQUAL] = "MORE THAN OR EQUAL", [LESS] = "LESS THAN", [MORE] = "MORE THAN",
-        [ADD] = "ADD", [SUB] = "SUB", [MUL] = "MUL", [DIV] = "DIV", [MOD] = "MOD",
-        [AND] = "AND", [OR]  = "OR", [RPAR] = "R_PAR", [LPAR] = "L_PAR", [COMA] = "COMMA",
-        [DOTS] = "DOTS", [DOT] = "DOT", [RETURN] = "RETURN", [IF] = "IF", [ELIF] = "ELIF",
-        [ELSE] = "ELSE", [WHILE] = "HILE", [CONTINUE] = "continue", [BREAK] = "break", [REF] = "REF",
-        [FDEC] = "F_DEC", [FCALL] = "F_CALL", [PROTO] = "PROTO", [INT] = "INT", [VOID] = "VOID", [CHARS] = "CHARS",
-        [CHAR] = "CHAR", [BOOL] = "BOOL", [FLOAT] = "FLOAT", [SHORT] = "SHORT", [STRUCT_CALL] = "ST_CALL",
-        [STRUCT_DEF] = "ST_DEF", [ID] = "ID", [END_BLOC] = "END_BLOC", [BLOC] = "BLOC",
-        [JNE] = "JNE", [JE] = "JE", [JMP] = "JMP", [LBRA] = "L_BRA", [RBRA] = "R_BRA",
-        [END] = "END", [CHILDREN] = "CHILDREN", [TMP] = "TMP", [LONG] = "LONG", [PTR] = "PTR",
-        [REF_ID] = "REF_ID", [REF_HOLD_ID] = "REF_HOLD_ID", [REF_VAL] = "REF_VAL",
-        [REF_HOLD_REF] = "REF_HOLD_REF", [REF_REF] = "REF_REF", [ID_ID] = "ID_ID", [ARRAY] = "ARRAY",
-        [ID_REF] = "ID_REF", [ID_VAL] = "ID_VAL", [DEFAULT] = "DEFAULT", [ACCESS] = "ACCESS"
+        [TMP] = "TMP", [CHILDREN] = "CHILD", [DEFAULT] = "DEF", [REF_ID] = "REF_ID",
+        [REF_HOLD_ID] = "REF_HID", [REF_VAL] = "REF_VAL", [REF_HOLD_REF] = "REF_HRF",
+        [REF_REF] = "REF_REF", [ID_ID] = "ID_ID", [ID_REF] = "ID_REF", [ID_VAL] = "ID_VAL",
+        [ASSIGN] = "ASSIGN", [ADD_ASSIGN] = "ADD_ASGN", [SUB_ASSIGN] = "SUB_ASGN",
+        [MUL_ASSIGN] = "MUL_ASGN", [DIV_ASSIGN] = "DIV_ASGN", [MOD_ASSIGN] = "MOD_ASGN",
+        [EQUAL] = "EQUAL", [NOT_EQUAL] = "NOT_EQ", [LESS_EQUAL] = "LE_EQ",
+        [MORE_EQUAL] = "MO_EQ", [LESS] = "LESS", [MORE] = "MORE", [ADD] = "ADD",
+        [SUB] = "SUB", [MUL] = "MUL", [DIV] = "DIV", [MOD] = "MOD", [OR] = "OR",
+        [NOT] = "NOT", [LPAR] = "LPAR", [RPAR] = "RPAR", [LBRA] = "LBRA", [RBRA] = "RBRA",
+        [COMA] = "COMA", [DOT] = "DOT", [DOTS] = "DOTS", [ACCESS] = "ACCESS",
+        [RETURN] = "RETURN", [IF] = "IF", [ELIF] = "ELIF", [ELSE] = "ELSE",
+        [END_IF] = "END_IF", [WHILE] = "WHILE", [CONTINUE] = "CONT", [BREAK] = "BREAK",
+        [FDEC] = "FDEC", [FCALL] = "FCALL", [PROTO] = "PROTO", [VOID] = "VOID", [INT] = "INT",
+        [CHARS] = "CHARS", [CHAR] = "CHAR", [BOOL] = "BOOL", [FLOAT] = "FLOAT", [PTR] = "PTR",
+        [LONG] = "LONG", [SHORT] = "SHORT", [STRUCT_DEF] = "ST_DEF",
+        [STRUCT_CALL] = "ST_CALL", [ID] = "ID", [REF] = "REF", [ARRAY] = "ARRAY",
+        [JNE] = "JNE", [JE] = "JE", [JMP] = "JMP", [BLOC] = "BLOC", [END_BLOC] = "ENDBLOC",
+        [PUSH] = "PUSH", [POP] = "POP", [END_COND] = "ENDCOND", [END] = "END",
+        [APPEND_BLOC] = "APP_BLC", [BUILD_COND] = "BLD_COND", [SET_POS] = "SET_POS",
+        [BUILD_BR] = "BLD_BR", [COMMENT] = "COMMENT",
     };
-    if (type > 0 && type < sizeof(arr) / sizeof(arr[0]) && arr[type] != NULL) return arr[type];
+
+    if (type > 0 && type < (int)(sizeof(arr) / sizeof(arr[0])) && arr[type]) {
+        return arr[type];
+    }
+
     check(1, "Unknown type [%d] in %s:%d\n", type, filename, line);
     return NULL;
 }
@@ -629,9 +648,10 @@ bool check_error(const char *filename, const char *funcname, int line, bool cond
     found_error = true;
     va_list ap;
     va_start(ap, fmt);
-    fprintf(stderr, BOLD RED"Error:%s:%s:%d "RESET, filename, funcname, line);
+    fprintf(stderr, BOLD RED"wcc_error:%s:%s:%d "RESET, filename, funcname, line);
     vfprintf(stderr, fmt, ap);
     fprintf(stderr, "\n");
+    debug("\n");
     va_end(ap);
     return cond;
 }
@@ -643,7 +663,7 @@ void add_token(Token *token)
         tk_len = 10;
         tokens = allocate(tk_len, sizeof(Token *));
     }
-    else if (tk_pos + 1 == tk_len)
+    else if (tk_pos + 5 >= tk_len)
     {
         Token **tmp = allocate(tk_len * 2, sizeof(Token *));
         memcpy(tmp, tokens, tk_len * sizeof(Token *));
@@ -773,11 +793,7 @@ Token *get_struct(char *name)
     for (int j = scoopPos; j > 0; j--)
     {
         Node *node = Gscoop[j];
-        if (node == NULL)
-        {
-            debug(RED"Error accessing NULL, %d\n"RESET, j);
-            exit(1);
-        }
+        todo(node == NULL, RED"Error accessing NULL, %d\n"RESET, j);
 #if DEBUG
         debug("[%d] scoop [%s] has %d structs\n", j, node->token->name, node->spos);
 #endif
@@ -989,18 +1005,19 @@ Type getRetType(Node *node)
     return 0;
 }
 
-
-char* resolve_path(char* path) 
+char* resolve_path(char* path)
 {
     if (path == NULL) return NULL;
 
-    char* cleaned = calloc(strlen(path) + 1, 1);
+    char* cleaned = allocate(strlen(path) + 5, 1);
     if (!cleaned) return NULL;
 
     size_t i = 0, j = 0;
-    while (path[i]) {
+    while (path[i])
+    {
         cleaned[j++] = path[i++];
-        while (path[i] == '/') {
+        while (path[i] == '/')
+        {
             if (cleaned[j - 1] != '/') cleaned[j++] = '/';
             i++;
         }
