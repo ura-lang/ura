@@ -7,8 +7,8 @@ RED='\033[0;31m'
 NC='\033[0m'
 
 # === Paths & Global Variables ===
-src="./"
-files=(main.c utils.c asm.c)
+src="$HOME/Desktop/Personal/ura-lang/src"
+files=($src/main.c $src/utils.c $src/asm.c)
 
 # === Compiler Flags ===
 san_flags=(-fsanitize=address -fsanitize=null)
@@ -28,16 +28,16 @@ build() {
     echo -e "${YELLOW}Building...${NC}"
     echo "Files: $files"
     echo "Flags: $flags"
-    clang "${files[@]}" "${flags[@]}" -o "$src/wcc" || {
+    clang "${files[@]}" "${flags[@]}" -o "$src/ura" || {
         echo -e "${RED}Error:${NC} Build failed."
         return 1
     }
 }
 
 ir() {
-    echo -e "${YELLOW}Compiling file.w...${NC}"
-    "$src/wcc" "$src/file.w" || {
-        echo -e "${RED}Error:${NC} Compiling .w file failed."
+    echo -e "${YELLOW}Compiling file.ura...${NC}"
+    "$src/ura" "$src/file.ura" || {
+        echo -e "${RED}Error:${NC} Compiling .ura file failed."
         return 1
     }
 }
@@ -50,14 +50,14 @@ asm() {
     }
 }
 
-exec() {
+exe() {
     echo -e "${YELLOW}compile file.s${NC}"
-    clang "$src/file.s" -o exe.out
-    ./exe.out
+    clang "$src/file.s" -o $src/exe.out
+    $src/exe.out
 }
 
 run() {
-    build && ir && asm && exec
+    build && ir && asm && exe
 }
 
 # === Format Source Code ===
@@ -66,17 +66,17 @@ indent() {
     astyle --mode=c --indent=spaces=3 --pad-oper --pad-header \
        --keep-one-line-statements --keep-one-line-blocks --convert-tabs \
        --max-code-length=75 --break-after-logical \
-       --suffix=none $src*.c $src*.h
+       --suffix=none $src/*.c $src/*.h
 }
 
 
 # === Reload Config & Shell ===
 
 update() {
-    source "$src/config.sh"
+    source "$src/../config.sh"
 }
 
-[[ $PS1 != "(wolfc)"* ]] && PS1="(wolfc) $PS1"
+[[ $PS1 != "(ura)"* ]] && PS1="(ura) $PS1"
 
 
 # Make sure we're in a git repo

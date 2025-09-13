@@ -15,7 +15,7 @@ void handle_ir(Inst *inst)
    Token *curr = inst->token;
    Token *left = inst->left;
    Token *right = inst->right;
-   LLVMValueRef leftRef, rightRef, ret;
+   LLVMValueRef leftRef, rightRef, ret = NULL;
 
    switch (curr->type)
    {
@@ -23,15 +23,13 @@ void handle_ir(Inst *inst)
    {
       if (curr->name) curr->llvm.element =
             LLVMBuildAlloca(builder, int32Type, curr->name);
-      else curr->llvm.element = LLVMConstInt(int32Type,
-                                                curr->Int.value, 0);
+      else curr->llvm.element = LLVMConstInt(int32Type, curr->Int.value, 0);
       curr->llvm.is_set = true;
       break;
    }
    case ASSIGN:
    {
-      LLVMBuildStore(builder, right->llvm.element,
-                     left->llvm.element);
+      LLVMBuildStore(builder, right->llvm.element, left->llvm.element);
       break;
    }
    case ADD: case SUB: case MUL: case DIV:
@@ -111,8 +109,8 @@ void handle_ir(Inst *inst)
       // debug("FDEC: ", curr->name);
       curr->llvm.funcType = LLVMFunctionType(int32Type, NULL, 0, 0);
       curr->llvm.element = LLVMAddFunction(mod, curr->name, curr->llvm.funcType);
-      LLVMBasicBlockRef funcEntry = LLVMAppendBasicBlock(curr->llvm.element,
-                                    "entry");
+      LLVMBasicBlockRef funcEntry =
+         LLVMAppendBasicBlock(curr->llvm.element, "entry");
       LLVMPositionBuilderAtEnd(builder, funcEntry);
 
       if (strcmp(curr->name, "main") == 0)
@@ -125,7 +123,6 @@ void handle_ir(Inst *inst)
    }
    case RETURN:
    {
-      LLVMValueRef ret;
       switch (left->type)
       {
       case FCALL:
@@ -151,13 +148,12 @@ void handle_ir(Inst *inst)
             ret = LLVMBuildLoad2(builder, int32Type, left->llvm.element, left->name);
             ret = LLVMBuildRet(builder, ret);
          }
-         else ret = LLVMBuildRet(builder, LLVMConstInt(int32Type, left->Int.value,
-                                    0));
+         else
+            ret = LLVMBuildRet(builder, LLVMConstInt(int32Type, left->Int.value, 0));
          break;
       }
       default:
-         todo(1, "handle this case %s\n",
-              to_string(left->type));
+         todo(1, "handle this case %s\n", to_string(left->type));
          break;
       }
       curr->llvm.element = ret;
@@ -167,14 +163,14 @@ void handle_ir(Inst *inst)
    case APPEND_BLOC:
    {
       check(!left->name, "APPEND BLOC require a name");
-      left->llvm.bloc = LLVMAppendBasicBlockInContext(context, main_func,
-                        left->name);
+      left->llvm.bloc =
+         LLVMAppendBasicBlockInContext(context, main_func, left->name);
       curr->llvm.is_set = true;
       break;
    }
    case BUILD_COND:
    {
-      LLVMValueRef cond = curr->statement.ptr->llvm.element;
+      LLVMValueRef cond = curr->Statement.ptr->llvm.element;
       LLVMBasicBlockRef start = left->llvm.bloc;
       LLVMBasicBlockRef end = right->llvm.bloc;
       curr->llvm.element = LLVMBuildCondBr(builder, cond, start, end);
@@ -215,7 +211,7 @@ void generate_asm(char *name)
    }
 
    // debug("module name: [%s]\n", moduleName);
-   strcpy(moduleName + strlen(moduleName) - 1, "ll");
+   strcpy(moduleName + strlen(moduleName) - 2, "ll");
    LLVMPrintModuleToFile(mod, moduleName, NULL);
 
    // Cleanup

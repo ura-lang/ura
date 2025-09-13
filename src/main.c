@@ -125,14 +125,13 @@ void tokenize(char *filename)
             while (input[i] && !isspace(input[i])) i++;
             char *use = allocate(i - s + 1, sizeof(char));
             strncpy(use, input + s, i - s);
-            char *tmp = strjoin(use, ".w", NULL);
+            char *tmp = strjoin(use, ".ura", NULL);
             free(use);
             use = tmp;
             tokenize(use);
             free(use);
          }
-         else
-            parse_token(input, s, i, ID, space, filename, line);
+         else parse_token(input, s, i, ID, space, filename, line);
          continue;
       }
       if (isdigit(input[i]))
@@ -153,8 +152,8 @@ Node *expr() {
 AST_NODE(assign, logic, ASSIGN, ADD_ASSIGN, SUB_ASSIGN, MUL_ASSIGN,
          DIV_ASSIGN, 0);
 AST_NODE(logic, equality, AND, OR, 0);
-AST_NODE(equality, comparison, EQUAL, NOT_EQUAL,
-         0); // TODO: handle ! operator
+// TODO: handle ! operator
+AST_NODE(equality, comparison, EQUAL, NOT_EQUAL, 0);
 AST_NODE(comparison, add_sub, LESS, MORE, LESS_EQUAL, MORE_EQUAL, 0);
 AST_NODE(add_sub, mul_div, ADD, SUB, 0);
 AST_NODE(mul_div, dot, MUL, DIV, 0); // TODO: handle modulo %
@@ -209,8 +208,8 @@ Node *func_dec(Node *node)
       todo(1, "handle function return struct properly");
    }
    Token *fname = find(ID, 0);
-   if (check(!typeName ||
-             !fname, "expected data type and identifier after func declaration"))
+   if (check(!typeName || !fname,
+             "expected data type and identifier after func declaration"))
       return node;
    node->token->retType = typeName->type;
    node->token->is_proto = is_proto;
@@ -248,10 +247,10 @@ Node *func_dec(Node *node)
       add_child(node->left, curr);
       find(COMA, 0); // TODO: check this later
    }
-   check((!found_error &&
-          last->type != RPAR), "expected ) after function declaration");
-   check((!found_error &&
-          !find(DOTS, 0)), "Expected : after function declaration");
+   check((!found_error && last->type != RPAR),
+         "expected ) after function declaration");
+   check((!found_error && !find(DOTS, 0)),
+         "Expected : after function declaration");
 
    Node *child = NULL;
    while (within_space(node->token->space)) child = add_child(node, expr());
@@ -342,10 +341,11 @@ Node *symbol(Token *token)
 Node *struct_def(Node *node)
 {
    Token *st_name;
-   if (check(!(st_name = find(ID, 0)), "expected identifier "
-                                       "after struct definition")) return NULL;
-   if (check(!find(DOTS, 0), "expected dots after struct "
-                             "definition")) return NULL;
+   if (check(!(st_name = find(ID, 0)),
+             "expected identifier after struct definition"))
+      return NULL;
+   if (check(!find(DOTS, 0), "expected dots after struct definition"))
+      return NULL;
 
    setName(node->token, NULL);
    node->token->Struct.name = strdup(st_name->name);
@@ -673,7 +673,7 @@ Token *if_ir(Node *node)
    // cond ? go to left : go to right
    Inst *inst = new_inst(node->token);
    inst->token->type = BUILD_COND;
-   inst->token->statement.ptr = cond;
+   inst->token->Statement.ptr = cond;
    inst->left = start;
    inst->right = children[0]->token;
 
@@ -725,7 +725,7 @@ Token *if_ir(Node *node)
          // cond ? go to left : go to right
          Inst *inst = new_inst(curr->token);
          inst->token->type = BUILD_COND;
-         inst->token->statement.ptr = cond;
+         inst->token->Statement.ptr = cond;
          inst->left = children[i]->token;
          inst->right = children[i + 1]->token;
 
@@ -775,8 +775,8 @@ Token *while_ir(Node *node)
    bloc->token->type = APPEND_BLOC;
    bloc->left = loop_end;
 
-   node->token->statement.start = loop_cond;
-   node->token->statement.end = loop_end;
+   node->token->Statement.start = loop_cond;
+   node->token->Statement.end = loop_end;
 
    // BUILD BR
    Inst *inst = new_inst(copy_token(node->token));
@@ -796,7 +796,7 @@ Token *while_ir(Node *node)
    // cond ? go to left : go to right
    inst = new_inst(node->token);
    inst->token->type = BUILD_COND;
-   inst->token->statement.ptr = cond;
+   inst->token->Statement.ptr = cond;
    inst->left = loop_body;
    inst->right = loop_end;
 
@@ -929,7 +929,7 @@ Token *op_ir(Node *node)
 Token *struct_ir(Node *node)
 {
    // create struct
-   Inst inst = new_inst(node->token);
+   Inst *inst = new_inst(node->token);
    Token **attrs = node->token->Struct.attrs;
    int attrs_size = node->token->Struct.pos;
    // node->token->Struct.attrs = NULL;
@@ -937,13 +937,13 @@ Token *struct_ir(Node *node)
 
    // set struct body
    Token *body = copy_token(node->token);
-   body->type = SET_STRUCT_BODY;
+   body->type = STRUCT_BODY;
    inst = new_inst(body);
    inst->left = node->token;
 
    // allocate struct
    Token *alloca_st = copy_token(node->token);
-   alloca_st->type = ALLOCATE_STRUCT;
+   alloca_st->type = STRUCT_ALLOC;
    inst = new_inst(alloca_st);
    inst->left = node->token;
 
@@ -974,7 +974,7 @@ Token *generate_ir(Node *node)
    {
       inst = new_inst(node->token);
       if (node->token->declare) new_variable(node->token);
-      if(node->token->type == STRUCT_CALL) struct_ir(node);
+      if (node->token->type == STRUCT_CALL) struct_ir(node);
       return node->token;
    }
    case STRUCT_DEF: return node->token;
@@ -1001,22 +1001,27 @@ Token *generate_ir(Node *node)
 #endif
    case BREAK: case CONTINUE:
    {
+      debug(RED"handle BREAK/CONTINUE\n");
       bool found = false;
-      for (int i = scoopPos; i >= 0; i--)
+      for (int i = scoopPos; i >= 0 && !found; i--)
       {
          Node *scoop = Gscoop[i];
+         // debug(">>> %s\n", scoop->token->name);
          if (strcmp(scoop->token->name, "while") == 0)
          {
             // BUILD BR
             found = true;
             Inst *inst = new_inst(node->token);
+            if (node->token->type == BREAK)
+            {
+               inst->left = scoop->token->Statement.end;
+               // debug(RED "break to %k\n" RESET, scoop->token->Statement.end);
+            }
+            else inst->left = scoop->token->Statement.start;
             inst->token->type = BUILD_BR;
-            if (node->token->type == BREAK) inst->left = scoop->token->statement.end;
-            else inst->left = scoop->token->statement.start;
-            break;
          }
       }
-      todo(!found, "Invalid syntax");
+      todo(!found, "Invalid syntax\n");
       break;
    }
 #if 0
@@ -1104,12 +1109,9 @@ void compile(char *filename)
    setName(global->token, ".global");
    enter_scoop(global);
 
-#if DEBUG
    debug(GREEN BOLD"AST:\n" RESET);
-#endif
-
-   while (tokens[exe_pos]->type != END &&
-          !found_error) add_child(global, expr());
+   while (tokens[exe_pos]->type != END && !found_error)
+      add_child(global, expr());
    print_ast(global);
    if (found_error) return;
 
@@ -1131,8 +1133,8 @@ void compile(char *filename)
 #endif
 
 #if ASM
-   copy_insts();
    debug(GREEN BOLD"GENERATE ASSEMBLY CODE:\n" RESET);
+   copy_insts();
    generate_asm(filename);
 #endif
 
@@ -1145,4 +1147,11 @@ int main(int argc, char **argv)
    compile(argv[1]);
    free_memory();
    debug(BLUE BOLD"EXIT CODE:\n" RESET);
+#if !IR
+   debug(RED"NO IR GENERATION\n"RESET);
+#endif
+#if !ASM
+   debug(RED"NO ASSEMBLY GENERATION\n"RESET);
+#endif
+   if (found_error || !ASM || !IR) exit(1);
 }
