@@ -143,7 +143,7 @@ int ptoken(Token *token)
    {
       if (token->name) res += debug("name [%s] ", token->name);
       res += debug("st_name [%s] ", token->Struct.name);
-      res += debug("space [%d] ", token->space);
+      // res += debug("space [%d] ", token->space);
       res += debug("attributes:\n");
       for (int i = 0; i < token->Struct.pos; i++)
       {
@@ -152,6 +152,7 @@ int ptoken(Token *token)
          for (int j = 0; !TESTING && j < token->space + TAB; )
             j += debug(" ");
          res += ptoken(attr);
+         debug("\n");
          // + debug(", offset [%d] PTR [%d]\n", attr->offset, attr->ptr);
 #else
          res += debug("%s %t [%d], ", attr->name,
@@ -170,8 +171,8 @@ int ptoken(Token *token)
    if (token->has_ref) debug("has_ref ");
    if (token->remove) res += debug("[remove] ");
    if (token->retType) res += debug("ret [%t] ", token->retType);
-   if (!includes(token->type, STRUCT_CALL, STRUCT_DEF, 0))
-      res += debug("space [%d] ", token->space);
+   // if (!includes(token->type, STRUCT_CALL, STRUCT_DEF, 0))
+   //    res += debug("space [%d] ", token->space);
    return res;
 }
 
@@ -251,18 +252,13 @@ void print_inst(Inst *inst)
    // case ACCESS:
    // {
    //     debug("[%-6s] ", to_string(curr->type));
-
    //     if (right->ir_reg) debug("r%.2d ", right->ir_reg);
    //     else print_value(right);
    //     if (right->name) debug("(%s) ", right->name);
-
    //     debug("in ");
-
    //     if (left->ir_reg) debug("r%.2d ", left->ir_reg);
    //     else if (left->creg) debug("creg %s ", left->creg);
-
    //     if (left->name) debug("(%s) ", left->name);
-
    //     break;
    // }
    case ADD: case SUB: case MUL: case DIV:
@@ -306,7 +302,7 @@ void print_inst(Inst *inst)
    case DOT:
    {
       debug("[%-6s] ", to_string(curr->type));
-      debug("access [%s] in %k", right->name, left);
+      debug("get attribute [%s] in %k", right->name, left);
       break;
    }
    case IF: case ELIF: case END_IF: case ELSE:
@@ -319,16 +315,25 @@ void print_inst(Inst *inst)
    case END_BLOC: debug("[%s] endbloc ", curr->name); break;
    case STRUCT_CALL:
       debug("[%-6s] %s ", to_string(curr->type), curr->name); break;
+   case STRUCT_DEF:
+      debug("[%-6s] %s ", to_string(curr->type), curr->Struct.name); break;
    case BUILD_COND:
       debug("[%s] %s ", to_string(curr->type), curr->name); break;
    case SET_POS: case APPEND_BLOC: case BUILD_BR:
       debug("[%s] %s ", to_string(curr->type), left->name); break;
+   case ACCESS:
+   {
+      debug("[%s] [%s] in [%s] ", to_string(curr->type), right->name,
+            left->name);
+      break;
+   }
+   case STRUCT_ALLOC: case STRUCT_BODY:
    case RETURN: case CONTINUE: case BREAK:
       debug("[%s] ", to_string(curr->type)); break;
    default:
       debug(RED "print_ir:handle [%s]"RESET, to_string(curr->type)); break;
    }
-   debug("space (%d)", curr->space);
+   // debug("space (%d)", curr->space);
    debug("\n");
    // for (int i = 0; inst->children[i]; i++) print_inst(inst->children[i]);
 }
@@ -452,7 +457,7 @@ void parse_token(char *input, int s, int e,
       struct { char *name; Type type; } keywords[] = {{"if", IF}, {"elif", ELIF},
          {"else", ELSE}, {"while", WHILE}, {"func", FDEC}, {"return", RETURN},
          {"break", BREAK}, {"continue", CONTINUE}, {"ref", REF}, {"and", AND},
-         {"or", OR}, {"struct", STRUCT_DEF}, {"is", EQUAL}, {"proto", PROTO}, 
+         {"or", OR}, {"struct", STRUCT_DEF}, {"is", EQUAL}, {"proto", PROTO},
          {0, 0},
       };
       for (i = 0; keywords[i].name; i++)
@@ -495,9 +500,7 @@ Token *copy_token(Token *token)
    Token *new = allocate(1, sizeof(Token));
    memcpy(new, token, sizeof(Token));
    if (token->name) new->name = strdup(token->name);
-   if (token->Chars.value)
-      new->Chars.value = strdup( token->Chars.value);
-   // if (token->creg) new->creg = strdup(token->creg);
+   if (token->Chars.value) new->Chars.value = strdup(token->Chars.value);
    if (token->Struct.attrs)
    {
       new->Struct.attrs = allocate(token->Struct.size, sizeof(Token*));

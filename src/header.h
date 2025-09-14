@@ -106,7 +106,7 @@ enum Type
    // 🔹 Types
    VOID, INT, FLOAT, LONG, SHORT, BOOL, CHAR, CHARS, PTR,
    ARRAY,
-   
+
    // 🔹 Struct Usage
    STRUCT_DEF, STRUCT_BODY, STRUCT_ATTR,
    STRUCT_ALLOC, STRUCT_CALL,
@@ -148,6 +148,7 @@ struct LLvm
    LLVMTypeRef funcType;
    LLVMValueRef element;
    LLVMBasicBlockRef bloc;
+   LLVMTypeRef structType;
 };
 
 struct Token
@@ -216,10 +217,12 @@ struct Token
       // structure
       struct
       {
+         Token *ptr;
          char *name;
          Token **attrs;
          int size;
          int pos;
+         int attr_index;
       } Struct;
       // function call
       struct
