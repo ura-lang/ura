@@ -14,21 +14,32 @@
    - open files ...
 
 - conditions, loops:
-   - while
+   + while
    - for loop
-   - break, continue 
-   - if, elif, else
+   + break, continue 
+   + if, elif, else
    - switch/case
    - try/catch:
 
 - package manager:
    - import from github ...
 
+- assignment:
+   + id = id
+   + id = value
+   - id = ref
+   + id = func return
+   - ref = id
+   - ref = value
+   - ref = ref
+   - ref = func return
+
 - functions:
    - built in functions
-   - declare function
-   - function return
-   - function takes arguments
+   + declare function
+   + function call
+   + function return
+   + function takes arguments
    - variadic functions
    - polymorphism
 
@@ -36,6 +47,7 @@
    - garbage collection mode
 
 - link with C/C++ libraries
+- install for linux/macos/windows
 
 - macros:
    - prepreccesing macros
@@ -44,5 +56,3 @@
    + Alfred V aho
    + Yacc
    + Ll1
-
-- install for linux/macos/windows

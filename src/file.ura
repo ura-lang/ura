@@ -1,0 +1,10 @@
+
+
+struct User:
+    int a
+    int b
+
+main():
+    User user
+    user.a = 10
+    return user.a

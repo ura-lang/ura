@@ -67,23 +67,23 @@
 #define allocate(len, size) allocate_func(LINE, len, size)
 #define check(cond, fmt, ...) check_error(FILE, FUNC, LINE, cond, fmt, ##__VA_ARGS__)
 #define to_string(type) to_string_(FILE, LINE, type)
-#define todo(cond, fmt, ...) check_error(FILE, FUNC, LINE, cond, fmt, ##__VA_ARGS__); exit(1);
-#define stop(cond, fmt, ...) check_error(FILE, FUNC, LINE, cond, fmt, ##__VA_ARGS__); exit(1);
+#define todo(cond, fmt, ...) if (check_error(FILE, FUNC, LINE, cond, fmt, ##__VA_ARGS__)) exit(1);
+#define stop(cond, fmt, ...) if (check_error(FILE, FUNC, LINE, cond, fmt, ##__VA_ARGS__)) exit(1);
 #define seg() raise(SIGSEGV);
 
 #define DATA_TYPES INT, BOOL, CHARS, CHAR, FLOAT, VOID, LONG, PTR, SHORT
 
 #define AST_NODE(name, child_func, ...) \
 Node *name() { \
-    Node *left = child_func(); \
-    Token *token; \
-    while ((token = find(__VA_ARGS__, 0))) { \
-        Node *node = new_node(token); \
-        node->left = left; \
-        node->right = child_func(); \
-        left = node; \
-    } \
-    return left; \
+   Node *left = child_func(); \
+   Token *token; \
+   while ((token = find(__VA_ARGS__, 0))) { \
+      Node *node = new_node(token); \
+      node->left = left; \
+      node->right = child_func(); \
+      left = node; \
+   } \
+   return left; \
 }
 
 // TYPEDEFS
@@ -96,155 +96,190 @@ typedef enum Type Type;
 // STRUCTS
 enum Type
 {
-    TMP = 1, CHILDREN, DEFAULT,
-    // TODO: don't assign from reference if it does not have reference
-    REF_ID, REF_HOLD_ID, REF_VAL, REF_HOLD_REF, REF_REF, ID_ID, ID_REF, ID_VAL,
-    ASSIGN, ADD_ASSIGN, SUB_ASSIGN, MUL_ASSIGN, DIV_ASSIGN, MOD_ASSIGN,
-    EQUAL, NOT_EQUAL, LESS_EQUAL, MORE_EQUAL, LESS, MORE,
-    ADD, SUB, MUL, DIV, MOD,
-    AND, OR, NOT,
-    LPAR, RPAR, LBRA, RBRA, COMA, DOT, DOTS, ACCESS,
-    RETURN,
-    IF, ELIF, ELSE, END_IF, BUILD_COND,
+   // 🔹 General / Special
+   TMP = 1, CHILDREN, DEFAULT, COMMENT, END,
+   // 🔹 Identifiers & References
+   ID, REF,
+   REF_ID, REF_HOLD_ID, REF_VAL, REF_HOLD_REF, REF_REF,
+   ID_ID, ID_REF, ID_VAL,
 
-    WHILE, CONTINUE, BREAK, END_WHILE,
-    FDEC, FCALL, PROTO,
-    VOID, INT, CHARS, CHAR, BOOL, FLOAT, PTR, LONG, SHORT,
-    STRUCT_DEF, STRUCT_CALL, ID, REF,
-    ARRAY,
-    JNE, JE, JMP, BLOC, END_BLOC, END_COND, APPEND_BLOC, SET_POS,
-    BUILD_BR,
-    PUSH, POP, COMMENT,
+   // 🔹 Types
+   VOID, INT, FLOAT, LONG, SHORT, BOOL, CHAR, CHARS, PTR,
+   ARRAY,
 
-    END
+   // 🔹 Struct Usage
+   STRUCT_DEF, STRUCT_BODY, STRUCT_ATTR,
+   STRUCT_ALLOC, STRUCT_CALL,
+
+   // 🔹 Operators
+   // Assignment
+   ASSIGN, ADD_ASSIGN, SUB_ASSIGN, MUL_ASSIGN, DIV_ASSIGN, MOD_ASSIGN,
+   // Comparison
+   EQUAL, NOT_EQUAL, LESS_EQUAL, MORE_EQUAL, LESS, MORE,
+   // Arithmetic
+   ADD, SUB, MUL, DIV, MOD,
+   // Logical
+   AND, OR, NOT,
+
+   // 🔹 Punctuation & Syntax
+   LPAR, RPAR, LBRA, RBRA, COMA, DOT, DOTS, ACCESS,
+
+   // 🔹 Control Flow
+   RETURN,
+   IF, ELIF, ELSE, END_IF, BUILD_COND,
+   WHILE, CONTINUE, BREAK, END_WHILE,
+   BLOC, END_BLOC, END_COND, APPEND_BLOC, SET_POS,
+   BUILD_BR,
+
+   // 🔹 Functions
+   FDEC, FCALL, PROTO,
+
+   // 🔹 Low-level / Jumps
+   JMP, JE, JNE,
+
+   // 🔹 Stack
+   PUSH, POP
 };
+
 
 struct LLvm
 {
-    bool is_set;  // is LLVM block created
-    LLVMTypeRef funcType;
-    LLVMValueRef element;
-    LLVMBasicBlockRef bloc;
+   bool is_set;  // is LLVM block created
+   LLVMTypeRef funcType;
+   LLVMValueRef element;
+   LLVMBasicBlockRef bloc;
+   LLVMTypeRef structType;
 };
 
 struct Token
 {
-    Type type;
-    Type retType; // return type
-    Type assign_type;
+   Type type;
+   Type retType; // return type
+   Type assign_type;
 
-    char *name;
-    // bool declare; // is variable declaration
-    int space; // indentation
-    bool remove;
-    int ir_reg;
-    // char *creg;
-    int index;
-    int size;
+   char *name;
+   int space; // indentation
+   bool remove;
+   int ir_reg;
+   // char *creg;
+   int index;
+   int size;
 
-    bool is_cond;
-    bool is_ref;
-    bool has_ref;
-    bool declare;
-    bool is_attr;
-    bool is_proto;
-    bool is_arg;
-    int offset; // used for structs and []
-    char *filename;
-    int line;
+   bool is_cond;
+   bool is_ref;
+   bool has_ref;
+   bool is_declare;
+   bool is_attr;
+   bool is_proto;
+   bool is_arg;
+   int offset; // used for structs and []
+   char *filename;
+   int line;
 
-    LLvm llvm;
-    struct
-    {
-        // integer
-        struct
-        {
-            long value;
-            int power;
-            struct Int *next;
-        } Int;
-        // long
-        struct
-        {
-            long long value;
-            int power;
-            struct Int *next;
-        } Long;
-        // float
-        struct
-        {
-            float value;
-        } Float;
-        // boolean
-        struct
-        {
-            bool value;
-            char c;
-        } Bool;
-        // chars
-        struct
-        {
-            char *value;
-        } Chars;
-        // char
-        struct
-        {
-            char value;
-        } Char;
-        // structure
-        struct
-        {
-            char *name;
-            Token **attrs;
-            int pos;
-            int len;
-        } Struct;
-        // function call
-        struct
-        {
-            Token *ptr;
-        } Fcall;
-        // statement
-        struct
-        {
-            Token *ptr;
-            Token *start;
-            Token *end;
-        } statement;
-    };
+   LLvm llvm;
+   struct
+   {
+      // integer
+      struct
+      {
+         long value;
+         int power;
+         struct Int *next;
+      } Int;
+      // long
+      struct
+      {
+         long long value;
+         int power;
+         struct Int *next;
+      } Long;
+      // float
+      struct
+      {
+         float value;
+      } Float;
+      // boolean
+      struct
+      {
+         bool value;
+         char c;
+      } Bool;
+      // chars
+      struct
+      {
+         char *value;
+      } Chars;
+      // char
+      struct
+      {
+         char value;
+      } Char;
+      // structure
+      struct
+      {
+         Token *ptr;
+         char *name;
+         Token **attrs;
+         int size;
+         int pos;
+         int attr_index;
+      } Struct;
+      // function call
+      struct
+      {
+         Token *ptr;
+         Token **args;
+         int size;
+         int pos;
+      } Fcall;
+      // function declaration
+      struct
+      {
+         Token **args;
+         int size;
+         int pos;
+      } Fdec;
+      // statement
+      struct
+      {
+         Token *ptr;
+         Token *start;
+         Token *end;
+      } Statement;
+   };
 };
 
 struct Node
 {
-    Node *left;
-    Node *right;
-    Token *token;
+   Node *left;
+   Node *right;
+   Token *token;
 
-    struct Node **children;
-    int cpos; // children pos
-    int csize; // children size
+   struct Node **children;
+   int cpos; // children pos
+   int csize; // children size
 
-    // bloc Infos
-    struct {
-        struct Node **functions;
-        int fpos;
-        int fsize;
+   // bloc Infos
+   struct {
+      struct Node **functions;
+      int fpos;
+      int fsize;
 
-        Token **structs;
-        int spos;
-        int ssize;
+      Token **structs;
+      int spos;
+      int ssize;
 
-        Token **vars;
-        int vpos;
-        int vsize;
-    };
+      Token **vars;
+      int vpos;
+      int vsize;
+   };
 };
 
 struct Inst
 {
-    Token *token;
-    Token *left;
-    Token *right;
+   Token *token;
+   Token *left;
+   Token *right;
 };
 
 // GLOBAL
@@ -277,7 +312,8 @@ extern struct _IO_FILE *asm_fd;
 // ----------------------------------------------------------------------------
 
 Token* new_token(Type type, int space);
-void parse_token(char *input, int s, int e, Type type, int space, char *filename, int line);
+void parse_token(char *input, int s, int e, Type type, int space,
+                 char *filename, int line);
 
 void add_token(Token *token);
 Node *expr();
@@ -336,14 +372,15 @@ void handle_ir(Inst *inst);
 // Utilities
 // ----------------------------------------------------------------------------
 char* open_file(char *filename);
-const char *to_string_(const char *filename, const int line, Type type);
+char *to_string_(char *filename, int line, Type type);
 void setName(Token *token, char *name);
 void setReg(Token *token, char *creg);
 bool within_space(int space);
-bool check_error(const char *filename, const char *funcname, int line, bool cond, char *fmt, ...);
+bool check_error(const char *filename, const char *funcname, int line,
+                 bool cond, char *fmt, ...);
 void free_memory();
 void *allocate_func(int line, int len, int size);
-void create_builtin(char *name, Type *params, Type retType);
+void create_builtin(char *name, Type *params,  Type retType);
 char *strjoin(char *str0, char *str1, char *str2);
 int sizeofToken(Token *token);
 int alignofToken(Token *token);
