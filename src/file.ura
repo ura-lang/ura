@@ -1,10 +1,6 @@
 
-
-struct User:
-    int a
-    int b
+func proto int puts(chars str):
 
 main():
-    User user
-    user.a = 10
-    return user.a
+    chars str = "abc"
+    puts(str)

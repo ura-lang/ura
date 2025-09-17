@@ -7,7 +7,8 @@ RED='\033[0;31m'
 NC='\033[0m'
 
 # === Paths & Global Variables ===
-src="$HOME/Desktop/Personal/ura-lang/src"
+ura_dir="$HOME/Desktop/Personal/ura-lang"
+src="$ura_dir/src"
 files=($src/main.c $src/utils.c $src/asm.c)
 
 # === Compiler Flags ===
@@ -23,17 +24,14 @@ export flags files llvm_flags src
 
 # === Build Functions ===
 build() {
-    echo -e "${YELLOW}Building...${NC}"
-    echo "Files: $files"
-    echo "Flags: $flags"
-    clang "${files[@]}" "${flags[@]}" -o "$src/ura" || {
+    local debug_mode="${1:-true}"   # default true unless specified
+    clang "${files[@]}" "${flags[@]}" -D DEBUG=$debug_mode -o "$src/ura" || {
         echo -e "${RED}Error:${NC} Build failed."
         return 1
     }
 }
 
 ir() {
-    echo -e "${YELLOW}Compiling file.ura...${NC}"
     "$src/ura" "$src/file.ura" || {
         echo -e "${RED}Error:${NC} Compiling .ura file failed."
         return 1
@@ -41,7 +39,6 @@ ir() {
 }
 
 asm() {
-    echo -e "${YELLOW}Generating file.s from file.ll...${NC}"
     llc "$src/file.ll" -o "$src/file.s" || {
         echo -e "${RED}Error:${NC} Assembly generation failed."
         return 1
@@ -49,24 +46,93 @@ asm() {
 }
 
 exe() {
-    echo -e "${YELLOW}Compiling file.s...${NC}"
     clang "$src/file.s" -o "$src/exe.out" && "$src/exe.out"
 }
 
 run() {
-    build && ir && asm && exe
+    build true && ir && asm && exe
 }
 
-# === Format Source Code ===
+lines() {
+    find $src -type f \( -name "*.c" -o -name "*.h" \) -exec wc -l {} +
+}
+
 indent() {
     echo -e "${YELLOW}Formatting code...${NC}"
     astyle --mode=c --indent=spaces=3 --pad-oper --pad-header \
        --keep-one-line-statements --keep-one-line-blocks --convert-tabs \
-       --max-code-length=75 --break-after-logical \
+       --max-code-length=100 --break-after-logical \
        --suffix=none $src/*.c $src/*.h
 }
 
-# === Reload Config ===
+copy() {
+    if [ -z "$1" ]; then
+        echo -e "${RED}Error:${NC} No directory name provided."
+        echo "Usage: copy <dir_name> [file_name]"
+        return 1
+    fi
+
+    local dir_name="$1"
+    local test_dir="$ura_dir/tests/$dir_name"
+    mkdir -p "$test_dir"
+
+    local filename
+    if [ -z "$2" ]; then
+        # Auto-generate if no filename given
+        local count=$(ls "$test_dir"/*.ura 2>/dev/null | wc -l)
+        local next=$(printf "%03d" $((count + 1)))
+        filename="$next"
+    else
+        # Use provided filename
+        filename="$2"
+    fi
+
+    local ura_dest="$test_dir/${filename}.ura"
+    local ll_dest="$test_dir/${filename}.ll"
+
+    # Build with DEBUG=false before copying reference outputs
+    build false || return 1
+    ir || return 1
+
+    cp "$src/file.ura" "$ura_dest" || {
+        echo -e "${RED}Error:${NC} Failed to copy file.ura"
+        return 1
+    }
+    cp "$src/file.ll" "$ll_dest" || {
+        echo -e "${RED}Error:${NC} Failed to copy file.ll"
+        return 1
+    }
+
+    echo -e "${GREEN}Saved:${NC} $ura_dest and $ll_dest"
+}
+
+tests() {
+    # Build with DEBUG=false for test comparison
+    build false || return 1
+
+    for ura_file in "$ura_dir/tests"/*/*.ura; do
+        [ -e "$ura_file" ] || continue
+
+        local base_name=$(basename "$ura_file" .ura)
+        local dir_name=$(basename "$(dirname "$ura_file")")
+        local ll_file="$(dirname "$ura_file")/${base_name}.ll"
+
+        cp "$ura_file" "$src/tmp.ura"
+
+        if ! "$src/ura" "$src/tmp.ura" > /dev/null 2>&1; then
+            echo -e "${RED}FAILED:${NC} $dir_name/$base_name.ura (compilation error)"
+            continue
+        fi
+
+        if diff -q <(tail -n +3 "$src/tmp.ll") <(tail -n +3 "$ll_file") > /dev/null 2>&1; then
+            echo -e "${GREEN}PASSED:${NC} $dir_name/$base_name"
+        else
+            echo -e "${RED}FAILED:${NC} $dir_name/$base_name"
+        fi
+    done
+    rm -rf  "$src/tmp.ura" "$src/tmp.ll"
+}
+
 update() {
     source "$src/../config.sh"
 }

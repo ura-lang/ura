@@ -125,7 +125,7 @@ enum Type
    LPAR, RPAR, LBRA, RBRA, COMA, DOT, DOTS, ACCESS,
 
    // 🔹 Control Flow
-   RETURN,
+   RETURN, ARROW,
    IF, ELIF, ELSE, END_IF, BUILD_COND,
    WHILE, CONTINUE, BREAK, END_WHILE,
    BLOC, END_BLOC, END_COND, APPEND_BLOC, SET_POS,
@@ -172,6 +172,7 @@ struct Token
    bool is_attr;
    bool is_proto;
    bool is_arg;
+   bool is_param;
    int offset; // used for structs and []
    char *filename;
    int line;
@@ -183,9 +184,16 @@ struct Token
       struct
       {
          long value;
-         int power;
-         struct Int *next;
+         // int power;
+         // struct Int *next;
       } Int;
+      // short
+      struct
+      {
+         int value;
+         // int power;
+         // struct Int *next;
+      } Short;
       // long
       struct
       {
@@ -224,6 +232,11 @@ struct Token
          int pos;
          int attr_index;
       } Struct;
+      struct
+      {
+         Token *func_ptr;
+         int index;
+      } Param;
       // function call
       struct
       {

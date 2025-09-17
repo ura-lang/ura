@@ -1,17 +1,128 @@
 #include "./header.h"
 
+// Global variables
 LLVMModuleRef mod;
 LLVMBuilderRef builder;
-LLVMTypeRef int32Type;
 LLVMContextRef context;
 
-LLVMValueRef main_func; // TODO: to be removed
+// Type declarations
+LLVMTypeRef voidType;
+LLVMTypeRef int32Type;
+LLVMTypeRef floatType;
+LLVMTypeRef int64Type;    // long
+LLVMTypeRef int16Type;    // short
+LLVMTypeRef boolType;     // bool (i1)
+LLVMTypeRef charType;     // char (i8)
+LLVMTypeRef charsType;    // char* (pointer to i8)
+
+LLVMValueRef func_arr[100];
+LLVMValueRef curr_func; // TODO: to be removed
+
+static int func_pos = 0;
+void enter_func(LLVMValueRef func)
+{
+   func_arr[func_pos] = func;
+   curr_func = func_arr[func_pos];
+   func_pos++;
+}
+
+void exit_func()
+{
+   func_pos--;
+   curr_func = func_arr[func_pos];
+}
 
 int i = 0;
 
+// Initialize types in generate_asm function
+void init_llvm_types() {
+   voidType = LLVMVoidTypeInContext(context);
+   int32Type = LLVMInt32TypeInContext(context);
+   floatType = LLVMFloatTypeInContext(context);
+   int64Type = LLVMInt64TypeInContext(context);
+   int16Type = LLVMInt16TypeInContext(context);
+   boolType = LLVMInt1TypeInContext(context);     // 1-bit integer for bool
+   charType = LLVMInt8TypeInContext(context);     // 8-bit integer for char
+   charsType = LLVMPointerType(charType, 0);      // char* for strings
+}
+
+LLVMTypeRef get_llvm_type(Token *token)
+{
+   Type type = includes(token->type, FDEC, FCALL, 0) ? token->retType : token->type;
+   switch (type)
+   {
+   case VOID: return voidType;
+   case INT: return int32Type;
+   case FLOAT: return floatType;
+   case LONG: return int64Type;
+   case SHORT: return int16Type;
+   case BOOL: return boolType;
+   case CHAR: return charType;
+   case CHARS: return charsType;
+   case PTR:
+      // For PTR, you'll need additional context about what it points to
+      // This is a placeholder - you might need to pass the pointed-to type
+      return LLVMPointerType(int32Type, 0); // Default to int* for now
+   default:
+      todo(1, "handle this case %s", to_string(type)); break;
+      seg();
+   }
+   return NULL;
+}
+
+LLVMValueRef get_value(Token *token)
+{
+   LLVMTypeRef llvmType = get_llvm_type(token);
+   switch (token->type)
+   {
+   case INT: return LLVMConstInt(llvmType, token->Int.value, 0);
+   case FLOAT: return LLVMConstReal(llvmType, token->Float.value);
+   case BOOL: return LLVMConstInt(llvmType, token->Bool.value ? 1 : 0, 0);
+   case LONG: return LLVMConstInt(llvmType, token->Long.value, 0);
+   case SHORT: return LLVMConstInt(llvmType, token->Short.value, 0);
+   case CHAR: return LLVMConstInt(llvmType, token->Char.value, 0);
+   case CHARS:
+      return LLVMConstStringInContext(context, token->Chars.value, strlen(token->Chars.value), 0);
+   default: todo(1, "handle this literal case %s", to_string(token->type));
+   }
+   return (LLVMValueRef) {};
+}
+
+LLVMValueRef get_llvm_op(Token *token, Token* left, Token* right)
+{
+   LLVMValueRef leftRef = NULL, rightRef = NULL;
+   if (left->name && !left->is_param && left->type != FCALL)
+      leftRef = LLVMBuildLoad2(builder, get_llvm_type(left), left->llvm.element, left->name);
+   else leftRef = left->llvm.element;
+
+   if (right->name && !right->is_param && right->type != FCALL)
+      rightRef = LLVMBuildLoad2(builder, get_llvm_type(left), right->llvm.element, right->name);
+   else rightRef = right->llvm.element;
+
+   char* op = to_string(token->type);
+   Type type = token->type == FCALL ? token->retType : token->type;
+   switch (type)
+   {
+   case LESS: return LLVMBuildICmp(builder, LLVMIntSLT, leftRef, rightRef, op); break;
+   case LESS_EQUAL: return LLVMBuildICmp(builder, LLVMIntSLE, leftRef, rightRef, op); break;
+   case MORE: return LLVMBuildICmp(builder, LLVMIntSGT, leftRef, rightRef, op); break;
+   case MORE_EQUAL: return LLVMBuildICmp(builder, LLVMIntSGE, leftRef, rightRef, op); break;
+   case EQUAL: return LLVMBuildICmp(builder, LLVMIntEQ,  leftRef, rightRef, op); break;
+   case NOT_EQUAL: return LLVMBuildICmp(builder, LLVMIntNE,  leftRef, rightRef, op); break;
+   case ADD: return LLVMBuildAdd(builder, leftRef, rightRef, op); break;
+   case SUB: return LLVMBuildSub(builder, leftRef, rightRef, op); break;
+   case MUL: return LLVMBuildMul(builder, leftRef, rightRef, op); break;
+   case DIV: return LLVMBuildSDiv(builder, leftRef, rightRef, op); break;
+   case AND: return LLVMBuildAnd(builder, leftRef, rightRef, op); break;
+   case OR: return LLVMBuildOr(builder, leftRef, rightRef, op); break;
+   default: todo(1, "handle this %s", op);
+   }
+   return (LLVMValueRef) {};
+}
+
 void handle_asm(Inst *inst)
 {
-   debug("%k\n", inst->token);
+   if (DEBUG) debug("%k\n", inst->token);
    Token *curr = inst->token;
    Token *left = inst->left;
    Token *right = inst->right;
@@ -19,12 +130,23 @@ void handle_asm(Inst *inst)
 
    switch (curr->type)
    {
-   case INT:
+   case INT: case BOOL: case LONG: case SHORT: case CHAR: case CHARS:
    {
-      if (curr->name)
-         curr->llvm.element = LLVMBuildAlloca(builder, int32Type, curr->name);
-      else
-         curr->llvm.element = LLVMConstInt(int32Type, curr->Int.value, 0);
+      if (curr->is_param)
+      {
+         ret = LLVMGetParam(curr->Param.func_ptr->llvm.element, curr->Param.index);
+         LLVMSetValueName(ret, curr->name);
+      }
+      else if (curr->name)
+      {
+         if (curr->is_declare) ret = LLVMBuildAlloca(builder, get_llvm_type(curr), curr->name);
+         else todo(1, "handle this case");
+         curr->is_declare = false;
+         curr->is_param = false;
+      }
+      else ret = get_value(curr);
+
+      curr->llvm.element = ret;
       curr->llvm.is_set = true;
       break;
    }
@@ -40,15 +162,8 @@ void handle_asm(Inst *inst)
       {
          Token *attr = curr->Struct.attrs[i];
          stop(!attr, "attribite is NULL\n");
-         switch (attr->type)
-         {
-         case INT:
-            attrs[i] = int32Type;
-            break;
-         default:
-            todo(1, "handle this case");
-            break;
-         }
+         attrs[i] = get_llvm_type(attr);
+
       }
       // SET STRUCT BODY
       LLVMStructSetBody(curr->llvm.structType, attrs, pos, 0);
@@ -74,79 +189,19 @@ void handle_asm(Inst *inst)
    }
    case ASSIGN:
    {
-      debug("==================================\n");
-      debug(">>> %k\n", left);
-      debug(">>> %k\n", right);
-      debug("==================================\n");
       check(!left->llvm.is_set, "assign, left is not set");
       check(!right->llvm.is_set, "assign, right is not set");
       LLVMBuildStore(builder, right->llvm.element, left->llvm.element);
       break;
    }
    case ADD: case SUB: case MUL: case DIV:
-   {
-      if (left->name)
-         leftRef = LLVMBuildLoad2(builder, int32Type, left->llvm.element, left->name);
-      else leftRef = left->llvm.element;
-      if (right->name)
-         rightRef = LLVMBuildLoad2( builder, int32Type, right->llvm.element, right->name);
-      else rightRef = right->llvm.element;
-
-      Type op = curr->type;
-      switch (curr->type)
-      {
-      case ADD:
-         ret = LLVMBuildAdd(builder, leftRef, rightRef, to_string(op));
-         break;
-      case SUB:
-         ret = LLVMBuildSub(builder, leftRef, rightRef, to_string(op));
-         break;
-      case MUL:
-         ret = LLVMBuildMul(builder, leftRef, rightRef, to_string(op));
-         break;
-      case DIV:
-         ret = LLVMBuildSDiv(builder, leftRef, rightRef, to_string(op));
-         break;
-      default: todo(1, "handle this")
-      }
-      curr->llvm.element = ret;
-      curr->llvm.is_set = true;
-      break;
-   }
    case LESS: case LESS_EQUAL: case MORE:
    case MORE_EQUAL: case EQUAL: case NOT_EQUAL:
+   case AND: case OR:
    {
-      if (left->name) leftRef = LLVMBuildLoad2(builder, int32Type,
-                                   left->llvm.element, left->name);
-      else leftRef = left->llvm.element;
-      if (right->name) rightRef = LLVMBuildLoad2(builder, int32Type,
-                                     right->llvm.element, right->name);
-      else rightRef = right->llvm.element;
-
-      Type op = curr->type;
-      switch (curr->type)
-      {
-      case LESS:
-         ret = LLVMBuildICmp(builder, LLVMIntSLT, leftRef, rightRef, to_string(op));
-         break;
-      case LESS_EQUAL:
-         ret = LLVMBuildICmp(builder, LLVMIntSLE, leftRef, rightRef, to_string(op));
-         break;
-      case MORE:
-         ret = LLVMBuildICmp(builder, LLVMIntSGT, leftRef, rightRef, to_string(op));
-         break;
-      case MORE_EQUAL:
-         ret = LLVMBuildICmp(builder, LLVMIntSGE, leftRef, rightRef, to_string(op));
-         break;
-      case EQUAL:
-         ret = LLVMBuildICmp(builder, LLVMIntEQ,  leftRef, rightRef, to_string(op));
-         break;
-      case NOT_EQUAL:
-         ret = LLVMBuildICmp(builder, LLVMIntNE,  leftRef, rightRef, to_string(op));
-         break;
-      default: todo(1, "handle this")
-      }
-      // printf(BLUE"set is_set %p, %s\n"RESET, curr, to_string(curr->type));
+      if (check(!left->llvm.is_set, "left is not set\n")) break;
+      if (check(!right->llvm.is_set, "right is not set\n")) break;
+      ret = get_llvm_op(curr, left, right);
       curr->llvm.element = ret;
       curr->llvm.is_set = true;
       break;
@@ -161,12 +216,11 @@ void handle_asm(Inst *inst)
          for (int i = 0; i < curr->Fcall.pos; i++)
          {
             Token *arg = curr->Fcall.args[i];
-            debug(">> [%k]\n", arg);
             check(!arg->llvm.is_set, "llvm is not set");
             args[i] = curr->Fcall.args[i]->llvm.element;
          }
-         curr->llvm.element = LLVMBuildCall2(builder, srcFunc.funcType, srcFunc.element,
-                                             args, curr->Fcall.pos, curr->name);
+         curr->llvm.element = LLVMBuildCall2(builder, srcFunc.funcType, srcFunc.element, args,
+                                             curr->Fcall.pos, curr->name);
          free(args);
       }
       else
@@ -185,37 +239,36 @@ void handle_asm(Inst *inst)
       {
          args = allocate(curr->Fdec.pos + 1, sizeof(LLVMTypeRef));
          for (int i = 0; i < curr->Fdec.pos; i++)
-         {
-            switch (curr->Fdec.args[i]->type)
-            {
-            case INT:
-               args[i] = int32Type;
-               break;
-            default:
-               check(1, "handle this case");
-               break;
-            }
-         }
-         curr->llvm.funcType = LLVMFunctionType(int32Type, args, curr->Fdec.pos, 0);
+            args[i] = get_llvm_type(curr->Fdec.args[i]);
+         curr->llvm.funcType = LLVMFunctionType(get_llvm_type(curr), args, curr->Fdec.pos, 0);
          free(args);
       }
-      else curr->llvm.funcType = LLVMFunctionType(int32Type, NULL, 0, 0);
+      else curr->llvm.funcType = LLVMFunctionType(get_llvm_type(curr), NULL, 0, 0);
 
       curr->llvm.element = LLVMAddFunction(mod, curr->name, curr->llvm.funcType);
-      LLVMBasicBlockRef funcEntry = LLVMAppendBasicBlock(curr->llvm.element,
-                                    "entry");
-      LLVMPositionBuilderAtEnd(builder, funcEntry);
 
-      if (strcmp(curr->name, "main") == 0)
+      if (!curr->is_proto)
       {
+         LLVMBasicBlockRef funcEntry = LLVMAppendBasicBlock(curr->llvm.element, "entry");
          LLVMPositionBuilderAtEnd(builder, funcEntry);
-         main_func = curr->llvm.element; // TODO: to be removed
+         // if (strcmp(curr->name, "main") == 0)
+         {
+            LLVMPositionBuilderAtEnd(builder, funcEntry);
+         }
       }
+      
+      enter_func(curr->llvm.element);
       curr->llvm.is_set = true;
+      break;
+   }
+   case END_BLOC:
+   {
+      exit_func();
       break;
    }
    case RETURN:
    {
+      if (check(!left->llvm.is_set, "return result is not set\n")) break;
       switch (left->type)
       {
       case FCALL:
@@ -223,35 +276,24 @@ void handle_asm(Inst *inst)
          ret = LLVMBuildRet(builder, left->llvm.element);
          break;
       }
-      case INT:
+      case LESS: case LESS_EQUAL: case MORE:
+      case MORE_EQUAL: case EQUAL: case NOT_EQUAL:
+      case AND: case OR:
       {
-         // debug(">>>> %k\n\n", left);
-         // if(!left->llvm.is_set)
-         // {
-         //     debug(RED"variable is not set\n"RESET);
-         //     // exit(1);
-         // }
-         // stop(!left->llvm.is_set, "helloooooooooo\n", "");
-         // if(!left->llvm.is_set)
-         //     check_error(FILE, FUNC, LINE, true, "found error"); exit(1);
-
-
-         if(check(!left->llvm.is_set, "return result is not set\n")) break;
-         if (left->name || left->is_attr)
-         {
-            ret = LLVMBuildLoad2(
-               builder, 
-               int32Type, 
-               left->llvm.element, 
-               left->name);
-            ret = LLVMBuildRet(builder, ret);
-         }
-         else
-            ret = LLVMBuildRet(builder, LLVMConstInt(int32Type, left->Int.value, 0));
+         ret = LLVMBuildRet(builder, left->llvm.element);
          break;
       }
-      case DOT:
+      case INT: case BOOL: case LONG: case SHORT: case CHAR: case FLOAT:
       {
+         if (left->name || left->is_attr)
+            ret = LLVMBuildRet(builder, left->llvm.element);
+         else
+            ret = LLVMBuildRet(builder, get_value(left));
+         break;
+      }
+      case VOID:
+      {
+         ret = LLVMBuildRetVoid(builder);
          break;
       }
       default:
@@ -265,8 +307,7 @@ void handle_asm(Inst *inst)
    case APPEND_BLOC:
    {
       check(!left->name, "APPEND BLOC require a name");
-      left->llvm.bloc =
-         LLVMAppendBasicBlockInContext(context, main_func, left->name);
+      left->llvm.bloc = LLVMAppendBasicBlockInContext(context, curr_func, left->name);
       curr->llvm.is_set = true;
       break;
    }
@@ -290,7 +331,6 @@ void handle_asm(Inst *inst)
       LLVMBuildBr(builder, left->llvm.bloc);
       break;
    }
-   case END_BLOC: break;
    default: todo(1, "handle this case (%s)\n", to_string(curr->type)); break;
    }
 }
@@ -302,16 +342,14 @@ void generate_asm(char *name)
 
    // Create LLVM context, module, and IR builder
    char *moduleName = resolve_path(name);
-   // context = LLVMGetGlobalContext();
    context = LLVMContextCreate();
    mod = LLVMModuleCreateWithName(moduleName);
    builder = LLVMCreateBuilder();
-   int32Type = LLVMInt32Type();
 
-   for (i = 0; insts[i]; ) {
-      handle_asm(insts[i]);
-      i++;
-   }
+   // Initialize all types
+   init_llvm_types();
+
+   for (i = 0; insts[i]; i++) handle_asm(insts[i]);
 
    // debug("module name: [%s]\n", moduleName);
    strcpy(moduleName + strlen(moduleName) - 2, "ll");
@@ -320,6 +358,7 @@ void generate_asm(char *name)
    // Cleanup
    LLVMDisposeBuilder(builder);
    LLVMDisposeModule(mod);
+   LLVMContextDispose(context); // Don't forget to dispose the context
    free(moduleName);
 #endif
 }
