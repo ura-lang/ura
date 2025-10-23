@@ -1,6 +1,7 @@
 
-func proto int puts(chars str):
+protoFunc int putchar(int str)
 
 main():
-    chars str = "abc"
-    puts(str)
+    chars str = "abcd"
+    char c = str[1]
+    putchar(c)
