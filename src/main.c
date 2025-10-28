@@ -110,10 +110,12 @@ void tokenize(char *filename)
       if (input[i] && input[i] == '\'')
       {
          i++;
-         if (input[i] && input[i] != '\'') i++;
+         if (input[i] == '\\') i++;
+         if (input[i] && input[i] != '\'')
+            i++;
          check(input[i] != '\'', "Expected '\''");
-         i++;
          parse_token(input, s + 1, i, CHAR, space, filename, line);
+         i++;
          continue;
       }
       if (isalpha(input[i]) || strchr("@$-_", input[i]))
@@ -122,15 +124,19 @@ void tokenize(char *filename)
          if (strncmp(input + s, "use ", 4) == 0)
          {
             while (isspace(input[i])) i++;
+            check(input[i] != '\"', "expected \" after use"); i++;
             s = i;
-            while (input[i] && !isspace(input[i])) i++;
-            char *use = allocate(i - s + 1, sizeof(char));
-            strncpy(use, input + s, i - s);
-            char *tmp = strjoin(use, ".ura", NULL);
+            while (input[i] && !isspace(input[i]) && input[i] != '\"') i++;
+            check(input[i] != '\"', "expected \""); i++;
+
+            char *use = allocate(i - s, sizeof(char));
+            strncpy(use, input + s, i - s - 1);
+
+            char *use_filename = strjoin(dirname(filename), "/", use);
             free(use);
-            use = tmp;
+            use = strjoin(use_filename, ".ura", NULL);
             tokenize(use);
-            free(use);
+            free(use_filename);
          }
          else parse_token(input, s, i, ID, space, filename, line);
          continue;
@@ -150,8 +156,41 @@ Node *expr() {
    return assign();
 }
 
-AST_NODE(assign, logic, ASSIGN, ADD_ASSIGN, SUB_ASSIGN, MUL_ASSIGN,
-         DIV_ASSIGN, 0);
+Node *assign()
+{
+   Node *left = logic();
+   Token *token;
+   while ((token = find(ASSIGN, ADD_ASSIGN, SUB_ASSIGN, MUL_ASSIGN, DIV_ASSIGN, 0)))
+   {
+      Node *node = new_node(token);
+
+      if (token->type == ASSIGN)
+      {
+         node->left = left;
+         node->right = logic();
+      }
+      else
+      {
+         node->left = left;
+         node->right = new_node(copy_token(token));
+         node->right->left = new_node(left->token);
+         node->right->right = logic();
+         switch (token->type)
+         {
+         case ADD_ASSIGN: node->right->token->type = ADD; break;
+         case SUB_ASSIGN: node->right->token->type = SUB; break;
+         case MUL_ASSIGN: node->right->token->type = MUL; break;
+         case DIV_ASSIGN: node->right->token->type = DIV; break;
+         case MOD_ASSIGN: node->right->token->type = MOD; break;
+         default: break;
+         }
+         node->token->type = ASSIGN;
+      }
+      left = node;
+   }
+   return left;
+}
+// AST_NODE(assign, logic, ASSIGN, ADD_ASSIGN, SUB_ASSIGN, MUL_ASSIGN, DIV_ASSIGN, 0);
 AST_NODE(logic, equality, AND, OR, 0);
 // TODO: handle ! operator
 AST_NODE(equality, comparison, EQUAL, NOT_EQUAL, 0);
@@ -192,6 +231,18 @@ Node *brackets()
 
 Node *sign() // TODO: implement it
 {
+   Token *token;
+   if ((token = find(SUB, 0)))
+   {
+      // TODO: left should be a number
+      Node *node = new_node(token);
+      token->type = MUL;
+      node->left = prime();
+
+      node->right = new_node(new_token(INT, node->left->token->space));
+      node->right->token->Int.value = -1;
+      return node;
+   }
    return prime();
 }
 
@@ -200,8 +251,8 @@ Node *func_dec(Node *node)
    // Function Declaration:
    //    + left children: arguments
    //    + children     : code block
-   bool is_proto = find(PROTO, 0) != NULL;
    Token *typeName = find(DATA_TYPES, 0);
+   check(!typeName, "Expected data type after func declaration");
    if (typeName->type == ID)
    {
       typeName = get_struct(typeName->name);
@@ -212,7 +263,8 @@ Node *func_dec(Node *node)
              "expected data type and identifier after func declaration"))
       return node;
    node->token->retType = typeName->type;
-   node->token->is_proto = is_proto;
+   node->token->is_proto = (node->token->type == PROTO_FUNC);
+   node->token->type = FDEC;
    setName(node->token, fname->name);
    enter_scoop(node);
 
@@ -249,30 +301,36 @@ Node *func_dec(Node *node)
       find(COMA, 0); // TODO: check this later
    }
    check(!found_error && last->type != RPAR, "expected ) after function declaration");
-   Token*next = find(DOTS, ARROW, 0);
-   check(!found_error && !next, "Expected : after function declaration");
 
-   Node *child = NULL;
-   if (next->type == DOTS) while (within_space(node->token->space)) child = add_child(node, expr());
-   else
+   if (!node->token->is_proto)
    {
-      Token *retToken = copy_token(next);
-      retToken->type = RETURN;
-      Node *retNode = new_node(retToken);
-      retNode->left = expr();
-      child = add_child(node, retNode);
-   }
-   if (!is_proto && next->type == DOTS)
-   {
-      if (node->token->retType != VOID)
-         check(!child || child->token->type != RETURN, "expected return statment");
+      Token *next = find(DOTS, ARROW, 0);
+      check(!found_error && !next, "Expected : after function declaration");
+      Node *child = NULL;
+
+      if (next->type == DOTS) while (within_space(node->token->space)) child = add_child(node, expr());
       else
       {
-         Node *ret = new_node(new_token(RETURN, node->token->space + TAB));
-         ret->left = new_node(new_token(INT, node->token->space + TAB));
-         add_child(node, ret);
+         todo(1, "stop");
+         Token *retToken = copy_token(next);
+         retToken->type = RETURN;
+         Node *retNode = new_node(retToken);
+         retNode->left = expr();
+         child = add_child(node, retNode);
+      }
+      if (next->type == DOTS)
+      {
+         if (node->token->retType != VOID)
+            check(!child || child->token->type != RETURN, "expected return statment");
+         else
+         {
+            Node *ret = new_node(new_token(RETURN, node->token->space + TAB));
+            ret->left = new_node(new_token(VOID, node->token->space + TAB));
+            add_child(node, ret);
+         }
       }
    }
+
    exit_scoop();
    return node;
 }
@@ -354,6 +412,17 @@ Node *symbol(Token *token)
             to_string(token->type));
       setName(token, tmp->name);
       return new_node(token);
+   }
+   else if (token->type == ID && find(LBRA, 0))
+   {
+      node = new_node(copy_token(token));
+      node->token->type = ACCESS;
+      Node *index = prime();
+      check(!index || !index->token, "expected index after left bracket\n");
+      check(!find(RBRA, 0), "expected right bracket\n");
+      node->left = new_node(token);
+      node->right = index;
+      return node;
    }
    return new_node(token);
 }
@@ -488,7 +557,7 @@ Node *prime()
    //     node->token->is_ref = true;
    //     return node;
    // }
-   else if ((token = find(FDEC, 0))) return func_dec(new_node(token));
+   else if ((token = find(FDEC, PROTO_FUNC, 0))) return func_dec(new_node(token));
    else if ((token = find(RETURN, 0)))
    {
       // TODO: check if return type is compatible with function
@@ -637,7 +706,7 @@ Token *func_call_ir(Node *node)
 
          if (check(src->type == ID, "Indeclared variable %s",
                    carg->token->name)) break;
-         if (check(src->type != dist->type, "Incompatible type arg %s",
+         if (check(!compatible(src, dist), "Incompatible type arg %s",
                    func->token->name)) break;
          node->token->Fcall.args[i] = src;
          // Token *dist = copy_token(darg->token);
@@ -904,7 +973,7 @@ Token *op_ir(Node *node)
    case ADD: case SUB: case MUL: case DIV:
    {
       // TODO: to be checked
-      // node->token->retType = getRetType(node);
+      // node->token->retType = INT;
       // if (node->token->retType  == INT) setReg(node->token, "eax");
       // else if (node->token->retType == FLOAT) setReg(node->token, "xmm0");
       // else
@@ -983,8 +1052,9 @@ Token *generate_ir(Node *node)
       if (find) return find;
       return node->token;
    }
+   // case VOID: return node->token;
    case INT: case BOOL: case CHAR: case STRUCT_CALL:
-   case FLOAT: case LONG: case CHARS: case PTR:
+   case FLOAT: case LONG: case CHARS: case PTR: case VOID:
    {
       inst = new_inst(node->token);
       if (node->token->type == STRUCT_CALL) struct_call_ir(node);
@@ -1073,41 +1143,25 @@ Token *generate_ir(Node *node)
       check(1, "%s has no attribute %s", left->name, right->name);
       break;
    }
-#if 0
    case ACCESS:
    {
-      todo(1, "add add_inst");
-      debug("line %d: %n\n", LINE, node);
       Token *left = generate_ir(node->left);
       Token *right = generate_ir(node->right);
-      // TODO: check if right is a number
-      // TODO: check if left is aan iterable data type
+      if (check(left->type == ID, "undeclared variable %s", left->name)) break;
+      if (check(right->type != INT, "should be int")) break;
 
-      Inst *inst = new_inst(node->token);
-      // inst->token->creg = strdup("rax");
-      inst->token->is_ref = true;
-      inst->token->has_ref = true;
-      switch (left->type)
-      {
-      case CHARS:
-      {
-         inst->token->offset = sizeof(char);
-         inst->token->retType = CHAR;
-         break;
-      }
-      case INT:
-      {
-         inst->token->offset = sizeof(int);
-         inst->token->retType = INT;
-         break;
-      }
-      default: todo(1, "handle this case");
-      }
+      inst = new_inst(node->token);
       inst->left = left;
       inst->right = right;
+      switch (inst->left->type)
+      {
+      case CHARS: inst->token->retType = CHAR; break;
+      default: check(1, "handle this case %s\n", to_string(inst->left->type)); break;
+         break;
+      }
       return node->token;
+      break;
    }
-#endif
    default:
    {
       todo(1, "handle this case %s", to_string(node->token->type));
