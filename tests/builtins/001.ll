@@ -1,5 +1,5 @@
-; ModuleID = '/Users/hrimamohammed/Desktop/Personal/ura-lang/src/file.ura'
-source_filename = "/Users/hrimamohammed/Desktop/Personal/ura-lang/src/file.ura"
+; ModuleID = 'moduleName'
+source_filename = "moduleName"
 
 @STR = private constant [9 x i8] c"is digit\00"
 @STR.1 = private constant [13 x i8] c"is not digit\00"
@@ -8,8 +8,12 @@ declare i32 @puts(ptr)
 
 define i1 @isdigit(i8 %c) {
 entry:
-  %MO_EQ = icmp sge i8 %c, 48
-  %LE_EQ = icmp sle i8 %c, 57
+  %c1 = alloca i8, align 1
+  store i8 %c, ptr %c1, align 1
+  %c2 = load i8, ptr %c1, align 1
+  %MO_EQ = icmp sge i8 %c2, 48
+  %c3 = load i8, ptr %c1, align 1
+  %LE_EQ = icmp sle i8 %c3, 57
   %AND = and i1 %MO_EQ, %LE_EQ
   ret i1 %AND
 }
