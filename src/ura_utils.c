@@ -264,6 +264,15 @@ void print_inst(Inst *inst)
       if (right->ir_reg) print("r%.2d ", right->ir_reg);
       else print_value(right);
       if (right->name) print("(%s) ", right->name);
+      break;
+   }
+   case AS:
+   {
+      print("from ");
+      if (left->ir_reg) print("r%.2d ", left->ir_reg);
+      if (left->name) print("(%s) ", left->name);
+      print("to %s", to_string(right->type));
+      break;
    }
    case IF: case ELIF: case END_IF: case ELSE:
    case STRUCT_ALLOC: case STRUCT_BODY:
@@ -275,7 +284,7 @@ void print_inst(Inst *inst)
 
 void print_ir()
 {
-   if (!DEBUG) return;
+   if (!DEBUG || found_error) return;
    copy_insts();
    print(GREEN BOLD SPLIT RESET);
    print(GREEN BOLD"PRINT IR:\n" RESET);
@@ -690,74 +699,10 @@ Type getRetType(Node *node)
 }
 
 // LLVM UTILS
-static LLVMTypeRef vd, f32, i1, i8, i16, i32, i64, p8, p32;
-
-void init_llvm_types()
-{
-   vd = LLVMVoidTypeInContext(context);
-   f32 = LLVMFloatTypeInContext(context);
-   i1 = LLVMInt1TypeInContext(context);
-   i8 = LLVMInt8TypeInContext(context);
-   i16 = LLVMInt16TypeInContext(context);
-   i32 = LLVMInt32TypeInContext(context);
-   i64 = LLVMInt64TypeInContext(context);
-   p8 = LLVMPointerType(i8, 0);
-   p32 = LLVMPointerType(i32, 0);
-}
-
-LLVMTypeRef get_llvm_type(Token *token)
-{
-   switch (token->retType)
-   {
-   case VOID: return vd;
-   case INT: return i32;
-   case FLOAT: return f32;
-   case LONG: return i64;
-   case SHORT: return i16;
-   case BOOL: return i1;
-   case CHAR: return i8;
-   case CHARS: return p8;
-   case PTR: return p32;
-   default:
-   {
-      todo(1, "handle this case %s", to_string(token->retType));
-      seg();
-      break;
-   }
-   }
-   return NULL;
-}
-
-LLVMValueRef get_value(Token *token)
-{
-   LLVMTypeRef llvmType = get_llvm_type(token);
-   switch (token->type)
-   {
-   case INT: return LLVMConstInt(llvmType, token->Int.value, 0);
-   case FLOAT: return LLVMConstReal(llvmType, token->Float.value);
-   case BOOL: return LLVMConstInt(llvmType, token->Bool.value ? 1 : 0, 0);
-   case LONG: return LLVMConstInt(llvmType, token->Long.value, 0);
-   case SHORT: return LLVMConstInt(llvmType, token->Short.value, 0);
-   case CHAR: return LLVMConstInt(llvmType, token->Char.value, 0);
-   case CHARS:
-   {
-      LLVMValueRef str_constant = LLVMConstStringInContext(context, token->Chars.value,
-                                  strlen(token->Chars.value), 0);
-      LLVMValueRef global_str = LLVMAddGlobal(mod, LLVMTypeOf(str_constant), "STR");
-      LLVMSetInitializer(global_str, str_constant);
-      LLVMSetLinkage(global_str, LLVMPrivateLinkage);
-      LLVMSetGlobalConstant(global_str, 1);
-      return global_str;
-   }
-   default: todo(1, "handle this literal case %s", to_string(token->type));
-   }
-   return (LLVMValueRef) {};
-}
-
 // TODO: this approach need to be customized
-LLVMValueRef farr[100];
+ValueRef farr[100];
 int fpos = 0;
-LLVMValueRef get_current_func()
+ValueRef get_current_func()
 {
    return farr[fpos - 1];
 }
@@ -792,7 +737,7 @@ char *to_string_(char *filename, int line, Type type)
       [PTR] = "PTR",
       [STRUCT_DEF] = "ST_DEF", [STRUCT_BODY] = "ST_BODY",
       [STRUCT_ALLOC] = "ST_ALLOC", [STRUCT_CALL] = "ST_CALL",
-      [ARRAY] = "ARRAY", [CAST] = "CAST",
+      [ARRAY] = "ARRAY", [AS] = "AS",
 
 
       [ASSIGN] = "ASSIGN", [ADD_ASSIGN] = "ADD_ASGN",

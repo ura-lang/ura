@@ -94,7 +94,7 @@ enum Type
 
    // Data types
    VOID, INT, FLOAT, LONG, SHORT, BOOL, CHAR, CHARS, PTR,
-   ARRAY, CAST,
+   ARRAY, AS,
 
    // Struct Usage
    STRUCT_DEF, STRUCT_BODY, STRUCT_ALLOC, STRUCT_CALL,
@@ -151,8 +151,8 @@ struct Token
    // bool is_attr;
    bool is_proto;
    bool is_arg;
-   bool is_dec_param;
-   bool is_call_param;
+   bool is_param;
+   // bool is_call_param;
    bool is_cast;
 
    char *filename;
@@ -202,6 +202,7 @@ struct Token
       // function declaration
       struct
       {
+         bool isVaradic;
          Token **args;
          int size;
          int pos;
@@ -267,9 +268,16 @@ extern Node *scoop;
 extern int scoopSize;
 extern int scoopPos;
 
-extern LLVMModuleRef mod;
-extern LLVMBuilderRef builder;
-extern LLVMContextRef context;
+typedef LLVMTypeRef TypeRef;
+typedef LLVMContextRef ContextRef;
+typedef LLVMModuleRef ModuleRef;
+typedef LLVMBuilderRef BuilderRef;
+typedef LLVMBasicBlockRef BasicBlockRef;
+typedef LLVMValueRef ValueRef;
+
+extern ContextRef context;
+extern ModuleRef module;
+extern BuilderRef builder;
 
 #if defined(__APPLE__)
 extern struct __sFILE *asm_fd;
@@ -294,6 +302,7 @@ Node *mul_div();
 Node *dot();
 Node *sign();
 Node *brackets();
+Node *cast_node();
 Node *prime();
 Node *new_node(Token *token);
 bool includes(Type to_find, ...);
@@ -324,13 +333,34 @@ void copy_insts();
 bool compatible(Token *left, Token *right);
 Token *generate_ir(Node *node);
 void handle_asm(Inst *inst);
-void init_llvm_types();
 // LLVMTypeRef get_llvm_type(Type type);
 TypeRef get_llvm_type(Token* token);
 ValueRef get_value(Token *token);
 void enter_func(LLVMValueRef func);
 void exit_func();
 ValueRef get_current_func();
+void init(char *name);
+void finalize(char *moduleName);
+ValueRef load_variable(Token *token);
+ValueRef create_string(char *value);
+TypeRef get_llvm_type(Token *token);
+LLVMValueRef get_value(Token *token);
+ValueRef llvm_get_ref(Token *token);
+void create_function(Token *token);
+void call_function(Token *token, LLVM *source, ValueRef *args, int argsCount);
+BasicBlockRef create_bloc(char *name);
+void branch(BasicBlockRef bloc);
+void open_block(BasicBlockRef bloc);
+ValueRef load_variable(Token *token);
+ValueRef assign2(Token *variable, Token* value);
+ValueRef operation(Token *token, Token* left, Token* right);
+ValueRef NotOperation(Token *token);
+ValueRef return_(ValueRef value);
+ValueRef allocate_variable(LLVMTypeRef type, char *name);
+ValueRef get_param(Token *token);
+void build_condition(Token* curr, Token *left, Token* right);
+ValueRef access_(Token *curr, Token *left, Token *right);
+ValueRef cast(Token *from, Token *to);
 
 // ----------------------------------------------------------------------------
 // Utilities
