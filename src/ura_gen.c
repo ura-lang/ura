@@ -320,7 +320,16 @@ Token *op_ir(Node *node)
 {
    Token *left = generate_ir(node->left);
    Token *right = generate_ir(node->right);
-   if (!right || !right) return NULL;
+   if (check(!left, "error in assignment, left is NULL"))
+   {
+      print("%n\n", node);
+      return NULL;
+   }
+   if (check(!right, "error in assignment, right is NULL"))
+   {
+      print("%n\n", node);
+      return NULL;
+   }
 
    // TODO: fix the check later
    // check(!compatible(left, right), "invalid [%s] op between %s and %s\n",
@@ -329,6 +338,10 @@ Token *op_ir(Node *node)
    {
    case ASSIGN:
    {
+      if(check(!compatible(left, right), "type mismatch in assignment"))
+      {
+         // print("between %k and %k\n", left, right);
+      }
       node->token->ir_reg = left->ir_reg;
       node->token->retType = left->retType;
       break;
@@ -410,9 +423,17 @@ Token *generate_ir(Node *node)
       if (find) return find;
       return node->token;
    }
-   case CAST:
+   case AS:
    {
-      break;
+      Token *left = generate_ir(node->left);
+      Token *right = generate_ir(node->right);
+
+      inst = new_inst(node->token);
+      inst->token->name = NULL; // causes error in llvm generation
+      inst->left = left;
+      inst->right = right;
+      inst->token->retType = node->right->token->retType;
+      return node->token;
    }
    case INT: case BOOL: case CHAR: case STRUCT_CALL:
    case FLOAT: case LONG: case CHARS: case PTR: case VOID:
@@ -542,7 +563,7 @@ Token *generate_ir(Node *node)
 }
 
 // ASSEMBLY GENERATION
-#include "ura_llvm.c"
+// #include "ura_llvm.c"
 
 void handle_asm(Inst *inst)
 {
@@ -598,6 +619,14 @@ void handle_asm(Inst *inst)
       debug("\n");
 
       curr->llvm.elem = ret;
+      curr->llvm.is_set = true;
+      break;
+   }
+   case AS:
+   {
+      if (check(!left->llvm.is_set, "casting, left is not set")) break;
+
+      curr->llvm.elem = cast(left, right);
       curr->llvm.is_set = true;
       break;
    }
