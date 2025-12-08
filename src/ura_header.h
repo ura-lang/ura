@@ -36,11 +36,16 @@
 #define TAB 3
 #define AST 1
 #define IR 1
-#define OPTIMIZE 0
 #define ASM 1
 
 #ifndef DEBUG
-#define DEBUG 1
+#define DEBUG 0
+#endif
+
+#if ASM
+#define OPTIMIZE 1
+#else
+#define OPTIMIZE 1
 #endif
 
 #define allocate(len, size) allocate_func(LINE, len, size)
@@ -77,13 +82,23 @@ typedef struct Token Token;
 typedef struct Node Node;
 typedef struct Inst Inst;
 typedef enum Type Type;
+typedef enum LogType LogType;
 typedef struct LLVM LLVM;
 
-typedef LLVMValueRef ValueRef;
-typedef LLVMBasicBlockRef BasicBlocRef;
 typedef LLVMTypeRef TypeRef;
+typedef LLVMContextRef ContextRef;
+typedef LLVMModuleRef ModuleRef;
+typedef LLVMBuilderRef BuilderRef;
+typedef LLVMBasicBlockRef BasicBlockRef;
+typedef LLVMValueRef ValueRef;
 
 // STRUCTS
+enum LogType
+{
+   SYMBOL = 1,
+   VALUE,
+};
+
 enum Type
 {
    END = 1,
@@ -127,7 +142,7 @@ struct LLVM
 {
    bool is_set;
    ValueRef elem;
-   BasicBlocRef bloc;
+   BasicBlockRef bloc;
    TypeRef type;
    TypeRef funcType;
 };
@@ -137,6 +152,8 @@ struct Token
    Type type;
    Type retType;
    Type assign_type;
+   LogType logType;
+   char *logName;
 
    char *name;
    int space;
@@ -144,6 +161,7 @@ struct Token
 
    int ir_reg;
    int used;
+   int pos;
 
    bool is_cond;
    bool is_ref;
@@ -247,6 +265,7 @@ struct Node
 
 struct Inst
 {
+   // bool remove;
    Token *token;
    Token *left;
    Token *right;
@@ -273,13 +292,6 @@ extern char **used_files;
 extern int used_size;
 extern int used_pos;
 
-typedef LLVMTypeRef TypeRef;
-typedef LLVMContextRef ContextRef;
-typedef LLVMModuleRef ModuleRef;
-typedef LLVMBuilderRef BuilderRef;
-typedef LLVMBasicBlockRef BasicBlockRef;
-typedef LLVMValueRef ValueRef;
-
 extern ContextRef context;
 extern ModuleRef module;
 extern BuilderRef builder;
@@ -296,7 +308,7 @@ extern struct _IO_FILE *asm_fd;
 // ----------------------------------------------------------------------------
 void tokenize(char *filename);
 Token* new_token(Type type, int space);
-void parse_token(char *filename, int line, char *input, int s, int e, Type type, int space);
+Token* parse_token(char *filename, int line, char *input, int s, int e, Type type, int space);
 void add_token(Token *token);
 Node *expr();
 Node *assign();
@@ -339,10 +351,9 @@ void copy_insts();
 bool compatible(Token *left, Token *right);
 Token *generate_ir(Node *node);
 void handle_asm(Inst *inst);
-// LLVMTypeRef get_llvm_type(Type type);
 TypeRef get_llvm_type(Token* token);
 ValueRef get_value(Token *token);
-void enter_func(LLVMValueRef func);
+void enter_func(ValueRef func);
 void exit_func();
 ValueRef get_current_func();
 void init(char *name);
@@ -350,7 +361,7 @@ void finalize(char *moduleName);
 ValueRef load_variable(Token *token);
 ValueRef create_string(char *value);
 TypeRef get_llvm_type(Token *token);
-LLVMValueRef get_value(Token *token);
+ValueRef get_value(Token *token);
 ValueRef llvm_get_ref(Token *token);
 void create_function(Token *token);
 void call_function(Token *token, LLVM *source, ValueRef *args, int argsCount);
@@ -362,12 +373,13 @@ ValueRef assign2(Token *variable, Token* value);
 ValueRef operation(Token *token, Token* left, Token* right);
 ValueRef NotOperation(Token *token);
 ValueRef return_(ValueRef value);
-ValueRef allocate_variable(LLVMTypeRef type, char *name);
+ValueRef allocate_variable(TypeRef type, char *name);
 ValueRef get_param(Token *token);
 void build_condition(Token* curr, Token *left, Token* right);
 ValueRef access_(Token *curr, Token *left, Token *right);
 ValueRef cast(Token *from, Token *to);
 ValueRef allocate_stack(ValueRef size, TypeRef elementType, char *name);
+bool did_opimize();
 
 // ----------------------------------------------------------------------------
 // Utilities
@@ -392,5 +404,6 @@ int pnode(Node *node, char *side, int space);
 int ptoken(Token *token);
 void print_ast(Node *head);
 void print_ir();
+int print_escaped(char *str) ;
 int print_value(Token *token);
 
