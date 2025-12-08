@@ -1,0 +1,6 @@
+use "ura-lib/header"
+
+main():
+    chars str = typeof "hello world\n"
+    puts(str)
+    return 0

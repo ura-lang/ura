@@ -1,12 +1,6 @@
-protoFunc int write(int fd, pointer ptr, int len)
-
-func int putchar(char c):
-    chars str = stack(2) as chars
-    str[0] = c
-    write(1, str, 1)
-    return 0
+use "ura-lib/header"
 
 main():
-    putchar('a')
-    putchar('\n')
+    chars str = typeof "hello world\n"
+    puts(str)
     return 0
