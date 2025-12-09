@@ -13,21 +13,21 @@ entry:
 
 while:                                            ; preds = %while_bloc, %entry
   %str2 = load ptr, ptr %str1, align 8
-  %i3 = load i32, ptr %i, align 4
-  %ACCESS = getelementptr i8, ptr %str2, i32 %i3
-  %str4 = load i8, ptr %ACCESS, align 1
-  %NOT_EQ = icmp ne i8 %str4, 0
+  %idx = load i32, ptr %i, align 4
+  %ACCESS = getelementptr i8, ptr %str2, i32 %idx
+  %str3 = load i8, ptr %ACCESS, align 1
+  %NOT_EQ = icmp ne i8 %str3, 0
   br i1 %NOT_EQ, label %while_bloc, label %end_while
 
 while_bloc:                                       ; preds = %while
-  %i5 = load i32, ptr %i, align 4
-  %ADD = add i32 %i5, 1
+  %i4 = load i32, ptr %i, align 4
+  %ADD = add i32 %i4, 1
   store i32 %ADD, ptr %i, align 4
   br label %while
 
 end_while:                                        ; preds = %while
-  %i6 = load i32, ptr %i, align 4
-  ret i32 %i6
+  %i5 = load i32, ptr %i, align 4
+  ret i32 %i5
 }
 
 define i32 @main() {

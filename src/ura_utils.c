@@ -144,7 +144,7 @@ int ptoken(Token *token)
    if (token->ir_reg) res += print("ir_reg [%d] ", token->ir_reg);
    if (token->is_ref) print("ref ");
    if (token->has_ref) print("has_ref ");
-   if (token->remove) res += print("[remove] ");
+   // if (token->remove) res += print("[remove] ");
    if (token->retType) res += print("ret [%t] ", token->retType);
    return res;
 }
@@ -168,6 +168,30 @@ int pnode(Node *node, char *side, int space)
    return res;
 }
 
+int print_escaped(char *str)
+{
+   if (!str) return 0;
+   int r = 0;
+#if DEBUG
+   r += debug("\"");
+   for (int i = 0; str[i]; i++) {
+      switch (str[i]) {
+      case '\n': r += debug("\\n"); break;
+      case '\t': r += debug("\\t"); break;
+      case '\r': r += debug("\\r"); break;
+      case '\\': r += debug("\\\\"); break;
+      case '\"': r += debug("\\\""); break;
+      default:
+         // print normal character
+         r += putchar(str[i]);
+         break;
+      }
+   }
+   r += debug("\"");
+#endif
+   return r;
+}
+
 int print_value(Token *token)
 {
    switch (token->type)
@@ -177,7 +201,14 @@ int print_value(Token *token)
    case BOOL: return print("[%s] ", token->Bool.value ? "True" : "False");
    case FLOAT: return print("[%f] ", token->Float.value);
    case CHAR: return print("[%c] ", token->Char.value);
-   case CHARS: return print("[%s]", token->Chars.value);
+   case CHARS:
+   {
+      int r = 0;
+      r += print("[");
+      r += print_escaped(token->Chars.value);
+      r += print("]");
+      return r;
+   }
    case STRUCT_CALL: return print("has [%d] attrs ", token->Struct.pos);
    case ADD: case SUB: case NOT_EQUAL: return print("%t ", token->type); break;
    case VOID: break;
@@ -202,7 +233,7 @@ void print_inst(Inst *inst)
    Token *curr = inst->token;
    Token *left = inst->left;
    Token *right = inst->right;
-   curr->ir_reg ? print("r%.2d:", curr->ir_reg) : print("rxx:");
+   curr->ir_reg ? print("r%.4d:", curr->ir_reg) : print("rxxxx:");
    int k = 0;
    while (k < curr->space) k += print(" ");
    print("[%-6s] ", to_string(curr->type));
@@ -240,20 +271,21 @@ void print_inst(Inst *inst)
       print("r%.2d ", left->ir_reg);
       break;
    }
-   case INT: case BOOL: case CHARS: case CHAR: case LONG: case VOID:
+   case INT: case BOOL: case CHARS: case CHAR:
+   case FLOAT: case LONG: case VOID: case PTR:
    {
       if (curr->name) print("name %s ", curr->name);
       else print_value(curr);
       break;
    }
-   case DOT: print("get attribute [%s] in %k", right->name, left); break;
-   case FCALL: print("call [%s] ", curr->name); break;
-   case FDEC: print("[%s] bloc ", curr->name); break;
-   case END_BLOC: print("[%s] endbloc ", curr->name); break;
+   case DOT: print("get attribute [%s] in %k ", right->name, left); break;
+   case FCALL: print("%s ", curr->name); break;
+   case FDEC: print("%s ", curr->name); break;
+   case END_BLOC: print("%s ", curr->name); break;
    case STRUCT_CALL: print("%s ", curr->name); break;
    case STRUCT_DEF: print("%s ", curr->Struct.name); break;
    case BUILD_COND: print("%s ", curr->name); break;
-   case RETURN:  print("r%.2d ", left->ir_reg); break;
+   case RETURN: print("r%.2d ", left->ir_reg); break;
    case SET_POS: case APPEND_BLOC: case BUILD_BR:
       print("%s ", left->name); break;
    case ACCESS:
@@ -274,6 +306,11 @@ void print_inst(Inst *inst)
       print("to %s", to_string(right->type));
       break;
    }
+   case STACK:
+   {
+      print("allocate");
+      break;
+   }
    case IF: case ELIF: case END_IF: case ELSE:
    case STRUCT_ALLOC: case STRUCT_BODY:
    case CONTINUE: case BREAK: break;
@@ -285,7 +322,6 @@ void print_inst(Inst *inst)
 void print_ir()
 {
    if (!DEBUG || found_error) return;
-   copy_insts();
    print(GREEN BOLD SPLIT RESET);
    print(GREEN BOLD"PRINT IR:\n" RESET);
    int i;
@@ -320,6 +356,7 @@ void *allocate_func(int line, int len, int size)
 void free_token(Token *token)
 {
    free(token->name);
+   // free(token->logName);
    free(token->Chars.value);
    free(token->Struct.attrs);
    free(token->Struct.name);
@@ -351,6 +388,29 @@ void free_memory()
 }
 
 // PARSING
+bool add_file(char *filename)
+{
+   if (used_files == NULL)
+   {
+      used_size = 10;
+      used_files = allocate(used_size, sizeof(char*));
+   }
+   else if (used_pos + 1 == used_size)
+   {
+      char**tmp = allocate((used_size *= 2), sizeof(char*));
+      memcpy(tmp, used_files, used_pos * sizeof(char*));
+      free(used_files);
+      used_files = tmp;
+   }
+   for (int i = 0; i < used_pos; i++)
+   {
+      if (strcmp(filename, used_files[i]) == 0)
+         return false;
+   }
+   used_files[used_pos++] = filename;
+   return true;
+}
+
 Token* new_token(Type type, int space)
 {
    Token *new = allocate(1, sizeof(Token));
@@ -425,7 +485,7 @@ void add_token(Token *token)
 
 Node *new_node(Token *token)
 {
-   print("new node: %k\n", token);
+   // print("new node: %k\n", token);
    Node *new = allocate(1, sizeof(Node));
    new->token = token;
    return new;
@@ -485,10 +545,10 @@ void add_struct(Node *bloc, Token *token)
 
 Token *new_struct(Token *token)
 {
-   debug(CYAN "in scoop %k, new struct [%k]\n" RESET, scoop->token, token);
+   // debug(CYAN "in scoop %k, new struct [%k]\n" RESET, scoop->token, token);
    for (int i = 0; i < scoop->spos; i++)
    {
-      print(GREEN"loop [%d]\n"RESET, i);
+      // print(GREEN"loop [%d]\n"RESET, i);
       Token *curr = scoop->structs[i];
       check(strcmp(curr->Struct.name, token->Struct.name) == 0,
             "Redefinition of %s\n", token->Struct.name);
@@ -499,12 +559,12 @@ Token *new_struct(Token *token)
 
 Token *get_struct(char *name)
 {
-   debug(CYAN "get struct [%s] from scoop %k\n"RESET, name, scoop->token);
+   // debug(CYAN "get struct [%s] from scoop %k\n"RESET, name, scoop->token);
    for (int j = scoopPos; j > 0; j--)
    {
       Node *node = Gscoop[j];
       todo(node == NULL, RED"Error accessing NULL, %d\n"RESET, j);
-      debug("[%d] scoop [%s] has %d structs\n", j, node->token->name, node->spos);
+      // debug("[%d] scoop [%s] has %d structs\n", j, node->token->name, node->spos);
       for (int i = 0; i < node->spos; i++)
          if (strcmp(node->structs[i]->Struct.name, name) == 0)
             return node->structs[i];
@@ -531,8 +591,7 @@ void add_variable(Node *bloc, Token *token)
 
 Token *new_variable(Token *token)
 {
-   debug(CYAN "new variable [%s] [%s] in scoop %k\n" RESET, token->name, to_string(token->type),
-         scoop->token);
+   // debug(CYAN "new variable [%s] [%s] in scoop %k\n" RESET, token->name, to_string(token->type), scoop->token);
    for (int i = 0; i < scoop->vpos; i++)
    {
       Token *curr = scoop->vars[i];
@@ -544,7 +603,7 @@ Token *new_variable(Token *token)
 
 Token *get_variable(char *name)
 {
-   debug(CYAN "get variable [%s] from scoop %k\n" RESET, name, scoop->token);
+   // debug(CYAN "get variable [%s] from scoop %k\n" RESET, name, scoop->token);
    for (int j = scoopPos; j > 0; j--)
    {
       Node *scoop = Gscoop[j];
@@ -663,7 +722,7 @@ Inst *new_inst(Token *token)
       token->ir_reg = ++ir_reg;
       break;
    }
-   debug("new inst: %k%c", new->token, token->type != STRUCT_CALL ? '\n' : '\0');
+   // debug("new inst: %k%c", new->token, token->type != STRUCT_CALL ? '\n' : '\0');
    add_inst(new);
    return new;
 }
@@ -699,16 +758,29 @@ Type getRetType(Node *node)
 }
 
 // LLVM UTILS
-// TODO: this approach need to be customized
-ValueRef farr[100];
-int fpos = 0;
+ValueRef *farr;
+int fpos;
+int flen;
 ValueRef get_current_func()
 {
    return farr[fpos - 1];
 }
 
-void enter_func(LLVMValueRef func)
+void enter_func(ValueRef func)
 {
+   if (fpos == 0)
+   {
+      flen = 100;
+      farr = allocate(flen, sizeof(ValueRef));
+   }
+   else if (fpos + 1 == flen)
+   {
+      ValueRef *tmp = allocate(flen *= 2, sizeof(ValueRef));
+      memcpy(tmp, farr, fpos * sizeof(ValueRef));
+      free(farr);
+      farr = tmp;
+   }
+   // debug("access %d\n", fpos);
    farr[fpos] = func;
    fpos++;
 }
@@ -737,7 +809,8 @@ char *to_string_(char *filename, int line, Type type)
       [PTR] = "PTR",
       [STRUCT_DEF] = "ST_DEF", [STRUCT_BODY] = "ST_BODY",
       [STRUCT_ALLOC] = "ST_ALLOC", [STRUCT_CALL] = "ST_CALL",
-      [ARRAY] = "ARRAY", [AS] = "AS",
+      [ARRAY] = "ARRAY", [AS] = "AS", [VARIADIC] = "VARIADIC",
+      [STACK] = "STACK", [TYPEOF] = "TYPEOF",
 
 
       [ASSIGN] = "ASSIGN", [ADD_ASSIGN] = "ADD_ASGN",
@@ -858,7 +931,7 @@ void setName(Token *token, char *name)
 
 void enter_scoop(Node *node)
 {
-   debug(CYAN "Enter Scoop: %k index %d\n" RESET, node->token, scoopPos + 1);
+   // debug(CYAN "Enter Scoop: %k index %d\n" RESET, node->token, scoopPos + 1);
    if (Gscoop == NULL)
    {
       scoopSize = 10;
@@ -880,7 +953,7 @@ void enter_scoop(Node *node)
 void exit_scoop()
 {
    if (check(scoopPos < 0, "No active scoop to exit\n")) return;
-   debug(CYAN "Exit Scoop: %k index %d\n" RESET, Gscoop[scoopPos]->token, scoopPos);
+   // debug(CYAN "Exit Scoop: %k index %d\n" RESET, Gscoop[scoopPos]->token, scoopPos);
    Gscoop[scoopPos] = NULL;
    scoopPos--;
    if (scoopPos >= 0) scoop = Gscoop[scoopPos];

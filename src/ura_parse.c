@@ -8,23 +8,29 @@ SECTIONS:
 */
 
 // TOKENIZE
-void parse_token(char *filename, int line, char *input, int s, int e,  Type type, int space)
+Token *parse_token(char *filename, int line, char *input, int s, int e,  Type type, int space)
 {
    Token *new = new_token(type, space);
    new->line = line;
    new->filename = filename;
+   new->pos = tk_pos;
+
    switch (type)
    {
    case INT:
    {
+      new->logType = VALUE;
       while (s < e) new->Int.value = new->Int.value * 10 + input[s++] - '0';
       break;
    }
    case ID:
    {
+      new->logType = SYMBOL;
       if (e <= s) break;
       new->name = allocate(e - s + 1, sizeof(char));
+      new->logName = allocate(e - s + 1, sizeof(char));
       strncpy(new->name, input + s, e - s);
+      strncpy(new->logName, input + s, e - s);
       int i = 0;
 
       struct { char *name; bool value; } bools[] = {{"True", true}, {"False", false}, {0, 0}};
@@ -75,7 +81,7 @@ void parse_token(char *filename, int line, char *input, int s, int e,  Type type
       if (keywords[i].name) break;
 
       struct { char *name; Type type; } keywords2[] = {{"and", AND},
-         {"or", OR}, {"is", EQUAL}, {"not", NOT}, {0, 0},
+         {"or", OR}, {"is", EQUAL}, {"not", NOT}, {"typeof", TYPEOF}, {0, 0},
       };
       for (i = 0; keywords2[i].name; i++)
       {
@@ -90,6 +96,7 @@ void parse_token(char *filename, int line, char *input, int s, int e,  Type type
    }
    case FDEC:
    {
+      new->logType = SYMBOL;
       if (e <= s) break;
       new->name = allocate(e - s + 1, sizeof(char));
       strncpy(new->name, input + s, e - s);
@@ -97,6 +104,7 @@ void parse_token(char *filename, int line, char *input, int s, int e,  Type type
    }
    case CHARS:
    {
+      new->logType = VALUE;
       if (e <= s) break;
       int len = e - s;
       new->Chars.value = allocate(len + 1, sizeof(char));
@@ -195,6 +203,7 @@ void parse_token(char *filename, int line, char *input, int s, int e,  Type type
    }
    case CHAR:
    {
+      new->logType = VALUE;
       if (e == s + 1) new->Char.value = input[s];
       else // is special character
       {
@@ -218,10 +227,11 @@ void parse_token(char *filename, int line, char *input, int s, int e,  Type type
       break;
    }
    default:
-      check(e > s, "implement adding name for this one %s", to_string(type));
+      // todo(1 , "implement adding name for this one %s\n", to_string(type));
       break;
    }
-   debug("new %k\n", new);
+   return new;
+   // debug("new %k\n", new);
 }
 
 void tokenize(char *filename)
@@ -233,7 +243,7 @@ void tokenize(char *filename)
    debug(GREEN BOLD"TOKENIZE: [%s]\n" RESET, filename);
 
    struct { char *value; Type type; } specials[] = {
-      {"->", ARROW},
+      {"->", ARROW}, {"...", VARIADIC},
       {".", DOT}, {":", DOTS}, {"+=", ADD_ASSIGN}, {"-=", SUB_ASSIGN},
       {"*=", MUL_ASSIGN}, {"/=", DIV_ASSIGN}, {"!=", NOT_EQUAL}, {"!", NOT},
       {"==", EQUAL}, {"<=", LESS_EQUAL}, {">=", MORE_EQUAL},
@@ -246,6 +256,8 @@ void tokenize(char *filename)
    int space = 0;
    int line = 0;
    bool new_line = true;
+
+   if (!add_file(filename)) return;
    for (int i = 0; input[i] && !found_error; )
    {
       int s = i;
@@ -342,7 +354,9 @@ void tokenize(char *filename)
          size_t len = strlen(specials[j].value);
          if (strncmp(specials[j].value, input + i, len) == 0)
          {
-            parse_token(filename, line, NULL, 0, 0, specials[j].type, space);
+            Token *curr = parse_token(filename, line, NULL, 0, 0, specials[j].type, space);
+            curr->logName = strdup(specials[j].value);
+            curr->logType = SYMBOL;
             i += len;
             if (includes(specials[j].type, ARROW, DOTS, 0)) space += TAB;
             found = true;
@@ -400,7 +414,6 @@ Node *assign()
 }
 
 AST_NODE(logic, equality, AND, OR, 0);
-// TODO: handle ! operator
 AST_NODE(equality, comparison, EQUAL, NOT_EQUAL, 0);
 AST_NODE(comparison, add_sub, LESS, MORE, LESS_EQUAL, MORE_EQUAL, 0);
 AST_NODE(add_sub, mul_div, ADD, SUB, 0);
@@ -479,31 +492,42 @@ Node *func_dec(Node *node)
    Token *last;
    while (!found_error && !(last = find(RPAR, END, 0)))
    {
-      bool is_ref = find(REF, 0) != NULL;
-      Token* data_type = find(DATA_TYPES, ID, 0);
-      if (data_type && data_type->type == ID)
+      if (find(VARIADIC, 0))
       {
-         data_type = get_struct(data_type->name);
-         if (data_type) data_type->type = STRUCT_CALL;
-      }
-      if (check(!data_type, "expected data type in function argument")) break;
-      Token *name = find(ID, 0);
-      if (check(!name, "expected identifier in function argument")) break;
-      Node *curr;
-      if (data_type->type == STRUCT_CALL)
-      {
-         curr = new_node(data_type);
-         data_type->is_ref = is_ref;
-         setName(data_type, name->name);
+         node->token->is_variadic = true;
+         last = find(RPAR, 0);
+         check(!last, "expected ) after function ... in variadic function");
+         break;
       }
       else
       {
-         curr = new_node(name);
-         name->is_ref = is_ref;
-         name->type = data_type->type;
+         bool is_ref = find(REF, 0) != NULL;
+         Token* data_type = find(DATA_TYPES, ID, 0);
+         if (data_type && data_type->type == ID)
+         {
+            data_type = get_struct(data_type->name);
+            if (data_type) data_type->type = STRUCT_CALL;
+         }
+         // debug(">>> %k <<<<\n", tokens[exe_pos]);
+         if (check(!data_type, "expected data type in function argument")) break;
+         Token *name = find(ID, 0);
+         if (check(!name, "expected identifier in function argument %s", fname->name)) break;
+         Node *curr;
+         if (data_type->type == STRUCT_CALL)
+         {
+            curr = new_node(data_type);
+            data_type->is_ref = is_ref;
+            setName(data_type, name->name);
+         }
+         else
+         {
+            curr = new_node(name);
+            name->is_ref = is_ref;
+            name->type = data_type->type;
+         }
+         curr->token->is_declare = true;
+         add_child(node->left, curr);
       }
-      curr->token->is_declare = true;
-      add_child(node->left, curr);
       find(COMA, 0); // TODO: check this later
    }
    check(!found_error && last->type != RPAR, "expected ) after function declaration");
@@ -526,8 +550,9 @@ Node *func_dec(Node *node)
       }
       if (next->type == DOTS)
       {
+         // TODO: check if function has if/else
          if (node->token->retType != VOID)
-            check(!child || child->token->type != RETURN, "expected return statment");
+            check(!child || child->token->type != RETURN, "expected return statment %s", node->token->name);
          else
          {
             Node *ret = new_node(new_token(RETURN, node->token->space + TAB));
@@ -654,7 +679,6 @@ Node *struct_def(Node *node)
       }
       if (check(!id, "expected id after data type")) break;
       id->type = attr->type;
-      // id->is_attr = true; // TODO: check if is-attr is useful
       add_attribute(node->token, id);
    }
    new_struct(node->token);
@@ -669,7 +693,7 @@ Node *if_node(Node *node)
    //    + right   : elif/else Layout
    enter_scoop(node);
 
-   node->left = expr();  // condition, TODO: check if it's boolean
+   node->left = expr();
    node->left->token->space = node->token->space;
    node->right = new_node(new_token(CHILDREN, node->token->space));
 
@@ -718,7 +742,7 @@ Node *while_node(Node *node)
    //    + children: code bloc
    enter_scoop(node);
 
-   node->left = expr();  // condition, TODO: check if it's boolean
+   node->left = expr();
    node->left->token->space = node->token->space;
    check(!find(DOTS, 0), "Expected : after if condition\n", "");
 
@@ -755,6 +779,16 @@ Node *prime()
    Token *token;
    if ((token = find(ID, INT, CHARS, CHAR, FLOAT, BOOL, LONG, SHORT, 0)))
       return symbol(token);
+   else if ((token = find(TYPEOF, 0)))
+   {
+      node = new_node(token);
+      Token *tk_type = find(DATA_TYPES, 0);
+      check(!tk_type, "Expected data type after TYPEOF\n");
+      node->token->type = CHARS;
+      node->token->retType = CHARS;
+      node->token->Chars.value = strdup(to_string(tk_type->type));
+      return node;
+   }
    else if ((token = find(NOT, 0)))
    {
       node = new_node(token);
@@ -763,13 +797,13 @@ Node *prime()
    }
    else if ((token = find(STRUCT_DEF, 0)))
       return struct_def(new_node(token));
-   // else if ((token = find(REF, 0)))
-   // {
-   //     node = prime(); // TODO: check it
-   //     check(!node->token->is_declare, "must be variable declaration after ref");
-   //     node->token->is_ref = true;
-   //     return node;
-   // }
+   else if ((token = find(REF, 0)))
+   {
+      node = prime(); // TODO: check it
+      check(!node->token->is_declare, "must be variable declaration after ref");
+      node->token->is_ref = true;
+      return node;
+   }
    else if ((token = find(FDEC, PROTO_FUNC, 0))) return func_dec(new_node(token));
    else if ((token = find(RETURN, 0)))
    {

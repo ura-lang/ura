@@ -98,7 +98,7 @@ ValueRef create_string(char *value)
    return LLVMBuildGlobalStringPtr(builder, value, name);
 }
 
-ValueRef create_int(LLVMTypeRef type, int value)
+ValueRef create_int(TypeRef type, int value)
 {
    return LLVMConstInt(type, value, 0);
 }
@@ -113,12 +113,12 @@ void create_condition(ValueRef cond, BasicBlockRef isTrue, BasicBlockRef isFalse
    LLVMBuildCondBr(builder, cond, isTrue, isFalse);
 }
 
-ValueRef load_variable(LLVMTypeRef type, char *name, ValueRef source)
+ValueRef load_variable(TypeRef type, char *name, ValueRef source)
 {
    return LLVMBuildLoad2(builder, type, source, name);
 }
 
-ValueRef allocate_variable(LLVMTypeRef type, char *name)
+ValueRef allocate_variable(TypeRef type, char *name)
 {
    return LLVMBuildAlloca(builder, type, name);
 }
@@ -183,6 +183,27 @@ ValueRef cast_to(ValueRef source, TypeRef ntype, char *name)
       // Same size, return as-is
       return source;
    }
+}
+
+ValueRef allocate_stack(ValueRef size, TypeRef elementType, char *name)
+{
+   // Check if size is a constant
+   if (LLVMIsConstant(size))
+   {
+      // Static allocation: use array type
+      unsigned long long constSize = LLVMConstIntGetZExtValue(size);
+      TypeRef arrayType = LLVMArrayType(elementType, constSize);
+      ValueRef array_alloca = LLVMBuildAlloca(builder, arrayType, name);
+      
+      ValueRef indices[] = {
+         LLVMConstInt(int32Type, 0, 0),
+         LLVMConstInt(int32Type, 0, 0)
+      };
+      return LLVMBuildGEP2(builder, arrayType, array_alloca, indices, 2, name);
+   }
+   // Dynamic allocation: use alloca with size
+   ValueRef array_alloca = LLVMBuildArrayAlloca(builder, elementType, size, name);
+   return array_alloca;
 }
 
 void ret(ValueRef value)
