@@ -2,14 +2,10 @@
 
 Token *func_dec_ir(Node *node)
 {
-   // already has retType
    new_function(node);
    enter_scoop(node);
-   // int tmp_ptr = ptr;
-   // ptr = 0;
 
    Inst* inst = NULL;
-   // if (!node->token->is_proto)
    inst = new_inst(node->token);
 
    // parameters
@@ -31,7 +27,7 @@ Token *func_dec_ir(Node *node)
          free(token->Fdec.args);
          token->Fdec.args = tmp;
       }
-      if(child->token->is_ref)
+      if (child->token->is_ref)
          child->token->has_ref = true;
       child->token->Param.index = i;
       child->token->Param.func_ptr = node->token;
@@ -39,8 +35,6 @@ Token *func_dec_ir(Node *node)
       child->token->is_declare = false;
       token->Fdec.args[token->Fdec.pos++] = child->token;
    }
-
-   // if (node->token->is_proto) set_remove(node);
    // code bloc
    for (int i = 0; !node->token->is_proto && i < node->cpos; i++)
    {
@@ -55,25 +49,17 @@ Token *func_dec_ir(Node *node)
       new_inst(new);
    }
    exit_scoop();
-   // if (!node->token->is_proto)
    return inst->token;
 }
 
 Token *func_call_ir(Node *node)
 {
    Inst* inst = NULL;
-   // static Node *printf_func = NULL;
 
    if (strcmp(node->token->name, "output") == 0)
    {
-#if 1
       todo(1, "handle this\n");
-#else
-      // if (!printf_func)
-      // {
-
-      // }
-
+#if 0
       node->token->Fcall.ptr = func->token;
       node->token->Fcall.args = allocate(node->cpos, sizeof(Token*));
       node->token->Fcall.pos = node->cpos;
@@ -142,7 +128,7 @@ Token *func_call_ir(Node *node)
       {
          Node *carg = call_args->children[i]; // will always be ID
          Token *src = generate_ir(carg);
-         
+
 
          if (check(src->type == ID, "Indeclared variable %s", carg->token->name)) break;
          if (i < dec_args->cpos)
@@ -154,11 +140,7 @@ Token *func_call_ir(Node *node)
             src->is_ref = darg->token->is_ref;
             src->has_ref = false;
          }
-
-         // src->is_param = false;
          node->token->Fcall.args[i] = src;
-         // Token *dist = copy_token(darg->token);
-         // set_func_call_regs(&r, src, dist, node);
       }
       free_node(func);
       inst = new_inst(node->token);
@@ -212,7 +194,6 @@ Token *if_ir(Node *node)
    inst->left = children[cpos - 1]->token;
 
    // SET POSITION next
-
    for (int i = 0; i < cpos && !found_error; i++)
    {
       Node *curr = children[i];
@@ -348,15 +329,9 @@ Token *op_ir(Node *node)
    Token *left = generate_ir(node->left);
    Token *right = generate_ir(node->right);
    if (check(!left, "error in assignment, left is NULL"))
-   {
-      print("%n\n", node);
       return NULL;
-   }
    if (check(!right, "error in assignment, right is NULL"))
-   {
-      print("%n\n", node);
       return NULL;
-   }
 
    // TODO: fix the check later
    // check(!compatible(left, right), "invalid [%s] op between %s and %s\n",
@@ -419,12 +394,13 @@ Token *op_ir(Node *node)
          print("\n");
          for (int i = 0; i < space; i++) print(" ");
          print("^\n");
-
-
-         // print("between %k and %k\n", left, right);
       }
       node->token->ir_reg = left->ir_reg;
       node->token->retType = left->retType;
+      if (right->Array.size) {
+         left->Array.size = right->Array.size;
+         left->Array.const_size = right->Array.const_size;
+      }
       break;
    }
    case ADD: case SUB: case MUL: case DIV: case MOD:
@@ -441,7 +417,6 @@ Token *op_ir(Node *node)
    case MORE: case LESS_EQUAL: case MORE_EQUAL:
    {
       node->token->retType = BOOL;
-      // node->token->index = ++bloc_index;
       break;
    }
    default: check(1, "handle [%s]", to_string(node->token->type)); break;
@@ -510,10 +485,16 @@ Token *generate_ir(Node *node)
       Token *right = generate_ir(node->right);
 
       inst = new_inst(node->token);
-      inst->token->name = NULL; // causes error in llvm generation
+      inst->token->name = NULL;
       inst->left = left;
       inst->right = right;
       inst->token->retType = node->right->token->retType;
+
+      // CRITICAL FIX: Preserve array size through cast
+      if (left->Array.size) {
+         inst->token->Array.size = left->Array.size;
+         inst->token->Array.const_size = left->Array.const_size;
+      }
       return node->token;
    }
    case INT: case BOOL: case CHAR: case STRUCT_CALL:
@@ -709,13 +690,8 @@ void handle_asm(Inst *inst)
    Token *right = inst->right;
    ValueRef ret = NULL;
 
-   // Sanity check: ensure we don't process the same instruction twice
-   if (curr->llvm.is_set)
-   {
-      print(RED"%k already set\n"RESET, curr);
-      exit(1);
+   if (check(curr->llvm.is_set, "already set\n"))
       return;
-   }
 
    switch (curr->type)
    {
@@ -765,8 +741,17 @@ void handle_asm(Inst *inst)
 
       curr->llvm.elem = cast(left, right);
       curr->llvm.is_set = true;
+
+      // Preserve array size information through casts
+      if (left->Array.size) {
+         curr->Array.size = left->Array.size;
+         curr->Array.const_size = left->Array.const_size;
+      }
+
       break;
    }
+
+
 #if 0
    case STRUCT_DEF:
    {
@@ -815,6 +800,18 @@ void handle_asm(Inst *inst)
       if (check(!right->llvm.is_set, "assign, right is not set")) break;
 
       assign2(left, right);
+
+      // Copy array size info from right to left
+      if (right->Array.size) {
+         left->Array.size = right->Array.size;
+         left->Array.const_size = right->Array.const_size;
+
+         // Also store in global map using LLVM pointer as key (backup mechanism)
+         if (left->llvm.elem) {
+            store_array_size(left->llvm.elem, right->Array.size);
+         }
+      }
+
       break;
    }
    case ADD: case SUB: case MUL: case DIV: case MOD:
@@ -846,12 +843,17 @@ void handle_asm(Inst *inst)
       check(!arg->llvm.is_set, "llvm is not set");
       ValueRef elem = llvm_get_ref(arg);
 
-      // Request an element pointer (i8*) directly.
       curr->llvm.elem = allocate_stack(elem, i8, "stack");
       curr->llvm.is_set = true;
+
+      // Store size in the token itself
+      curr->Array.size = elem;
+      if (LLVMIsConstant(elem)) {
+         curr->Array.const_size = LLVMConstIntGetZExtValue(elem);
+      }
+
       break;
    }
-
    case FCALL:
    {
       call_function(curr);
@@ -891,7 +893,7 @@ void handle_asm(Inst *inst)
       {
          if (left->name)
          {
-            // TODO: compare ti with llvm_get_ref
+            // TODO: compare it with llvm_get_ref
             ValueRef loaded = load_variable(left);
             ret = return_(loaded);
          }
@@ -932,7 +934,13 @@ void handle_asm(Inst *inst)
       check(!left->llvm.is_set, "left is not set");
       check(!right->llvm.is_set, "right is not set");
 
-      curr->llvm.elem = access_(curr, left, right);
+      // Size should already be in left from IR generation
+      // But add fallback mechanisms just in case
+      if (!left->Array.size && left->llvm.elem) {
+         left->Array.size = get_array_size(left->llvm.elem);
+      }
+
+      curr->llvm.elem = safe_access_(curr, left, right);
       curr->llvm.is_set = true;
       break;
    }
