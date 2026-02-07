@@ -1,4 +1,4 @@
+
+
 main():
-    chars str = stack(2) as chars
-    str[10] = '3'
-    str[100] = '3'
+    int a = 1
