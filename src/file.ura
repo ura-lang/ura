@@ -1,4 +1,6 @@
 
 
 main():
-    int a = 1
+    str: chars = stack(2) as chars
+    a: int = str as int
+    return a
