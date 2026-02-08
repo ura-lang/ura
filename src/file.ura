@@ -1,4 +1,13 @@
 
+func bool check():
+    return True
 
 main():
     int a = 1
+    if check():
+        return 1
+    elif a == 2:
+        return 2
+    else:
+        return 3
+    
