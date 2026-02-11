@@ -1,4 +1,4 @@
-proto fn write(fd: int, ptr: pointer, len: int) int
+proto fn write(fd: int, ptr: chars, len: int) int
 
 fn putchar(c: char) int:
     str: chars = stack(2) as chars
