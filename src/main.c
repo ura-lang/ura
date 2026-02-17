@@ -28,6 +28,10 @@ Value boundsCheckFunc;
 Value nullCheckFunc;
 Value vaStartFunc;
 Value vaEndFunc;
+Value refAssignFunc;
+
+bool enable_bounds_check = false;
+bool using_refs = false;
 
 // PARSING
 void tokenize(char *filename)
@@ -42,15 +46,15 @@ void tokenize(char *filename)
       {"...", VARIADIC}, {".", DOT}, {":", DOTS}, {"+=", ADD_ASSIGN},
       {"-=", SUB_ASSIGN},
       {"*=", MUL_ASSIGN}, {"/=", DIV_ASSIGN}, {"!=", NOT_EQUAL}, {"!", NOT},
-      {"==", EQUAL}, {"<=", LESS_EQUAL}, {">=", MORE_EQUAL},
-      {"<", LESS}, {">", MORE}, {"=", ASSIGN}, {"+", ADD}, {"-", SUB},
+      {"==", EQUAL}, {"<=", LESS_EQUAL}, {">=", GREAT_EQUAL},
+      {"<", LESS}, {">", GREAT}, {"=", ASSIGN}, {"+", ADD}, {"-", SUB},
       {"*", MUL}, {"/", DIV}, {"%", MOD}, {"(", LPAR}, {")", RPAR},
       {"[", LBRA}, {"]", RBRA}, {",", COMA}, {"&&", AND}, {"||", OR},
       {0, (Type)0}
    };
 
    int space = 0;
-   int line = 0;
+   int line = 1;
    bool new_line = true;
 
    if (!add_file(filename)) return;
@@ -79,7 +83,7 @@ void tokenize(char *filename)
             if (input[i] == '\n') line++;
             i++;
          }
-         check(input[i + 1] && strncmp(input + i, "*/", 2), "expected '*/'\n");
+         check(input[i + 1] && strncmp(input + i, "*/", 2), "expected '*/'");
          i += 2;
          continue;
       }
@@ -158,7 +162,7 @@ void tokenize(char *filename)
          }
       }
       if (found) continue;
-      check(1, "Syntax error <%c>\n", c);
+      check(1, "Syntax error <%c>", c);
    }
    if (!calling_use) new_token(END, -1);
    free(input);
@@ -166,11 +170,10 @@ void tokenize(char *filename)
 
 Node *expr_node() { return assign_node(); }
 
-AST_NODE(assign_node, logic_node, ASSIGN, ADD_ASSIGN, SUB_ASSIGN, MUL_ASSIGN, DIV_ASSIGN,
-         MOD_ASSIGN, 0);
+AST_NODE(assign_node, logic_node, ASSIGN, ADD_ASSIGN, SUB_ASSIGN, MUL_ASSIGN, DIV_ASSIGN, MOD_ASSIGN, 0);
 AST_NODE(logic_node, equality_node, AND, OR, 0);
 AST_NODE(equality_node, comparison_node, EQUAL, NOT_EQUAL, 0);
-AST_NODE(comparison_node, add_sub_node, LESS, MORE, LESS_EQUAL, MORE_EQUAL, 0);
+AST_NODE(comparison_node, add_sub_node, LESS, GREAT, LESS_EQUAL, GREAT_EQUAL, 0);
 AST_NODE(add_sub_node, mul_div_node, ADD, SUB, 0);
 AST_NODE(mul_div_node, dot_node, MUL, DIV, MOD, 0);
 
@@ -199,6 +202,7 @@ Node *brackets_node()
       Node *node = new_node(token);
       node->left = left;
       node->right = brackets_node();
+
       check(!find(RBRA, 0), "expected right bracket");
       return node;
    }
@@ -228,13 +232,12 @@ Node *func_call(Node *node)
    //       + children: Parameters
    node->token->type = FCALL;
    Token *arg = NULL;
-   Token *token = node->token;
    node->left = new_node(new_token(0, node->token->space));
 
    while (!found_error && !(arg = find(RPAR, END, 0)))
    {
       Node *curr = expr_node();
-      curr->token->space = token->space;
+      // curr->token->space = token->space;
       add_child(node->left, curr);
       find(COMA, 0);
    }
@@ -249,7 +252,7 @@ Node *func_dec(Node *node)
    //    + children     : code block
    Token *fname = find(ID, 0);
    if (check(!fname, "expected identifier after fn declaration"))
-      return node;
+      return syntax_error_node();
 
    enter_scoop(node);
    check(!find(LPAR, 0), "expected ( after function declaration");
@@ -268,8 +271,10 @@ Node *func_dec(Node *node)
       else
       {
          Token *name = find(ID, 0);
-         if (check(!name, "expected identifier in function argument %s", fname->name)) break;
-         if (check(!find(DOTS, 0), "expected : after function argument")) break;
+         if (check(!name, "expected identifier in function argument %s", fname->name))
+            return syntax_error_node();
+         // if (check(!find(DOTS, 0), "expected : after function argument"))
+         //    return syntax_error_node();
 
          bool is_ref = find(REF, 0) != NULL;
          Token* data_type = find(DATA_TYPES, ID, 0);
@@ -375,17 +380,24 @@ Node *symbol(Token *token)
 {
    Node *node;
    Token *st_dec = NULL;
+   // value example: "hello", 1, 'c'
    if (token->type != ID && !token->is_dec) return new_node(token);
+   // int, char, chars, etc...
    else if (token->is_dec)
    {
       check(1, "unxpected token %s", to_string(token->type));
-      return new_node(token); // added so the program doesn't segvault
+      // added so the program doesn't segvault
+      return syntax_error_node();
    }
-   else if (token->type == ID && find(DOTS, 0))
+   // variable declaration
+   else if (token->type == ID && includes(tokens[exe_pos]->type, DATA_TYPES, REF, 0))
    {
+      bool is_ref = find(REF, 0) != NULL;
       Token *tmp = find(DATA_TYPES, 0);
-      check(!tmp, "Expected data type after [%s]\n", token->name);
+      if (check(!tmp, "Expected data type after [%s]", token->name))
+         return syntax_error_node();
       setName(tmp, token->name);
+      tmp->is_ref = is_ref;
       return new_node(tmp);
    }
    else if (token->type == ID && find(LPAR, 0))
@@ -402,8 +414,7 @@ Node *symbol(Token *token)
       token->is_dec = true;
 
       Token *tmp = find(ID, 0);
-      check(!tmp, "Expected variable name after [%s] symbol\n",
-            to_string(token->type));
+      check(!tmp, "Expected variable name after [%s] symbol", to_string(token->type));
       setName(token, tmp->name);
       return new_node(token);
    }
@@ -412,8 +423,8 @@ Node *symbol(Token *token)
       node = new_node(copy_token(token));
       node->token->type = ACCESS;
       Node *index = prime_node();
-      check(!index || !index->token, "expected index after left bracket\n");
-      check(!find(RBRA, 0), "expected right bracket\n");
+      check(!index || !index->token, "expected index after left bracket");
+      check(!find(RBRA, 0), "expected right bracket");
       node->left = new_node(token);
       node->right = index;
       return node;
@@ -423,7 +434,7 @@ Node *symbol(Token *token)
 
 Node *struct_def(Node *node)
 {
-   todo("handle this case", "");
+   todo(1, "handle this case");
    return node;
 #if 0
    // Struct def Layout:
@@ -463,9 +474,8 @@ Node *if_node(Node *node)
    enter_scoop(node);
 
    node->left = expr_node();
-   node->left->token->space = node->token->space + TAB;
 
-   check(!find(DOTS, 0), "Expected : after if condition\n", "");
+   check(!find(DOTS, 0), "Expected : after if condition");
 
    // code bloc
    while (within(node->token->space)) add_child(node, expr_node());
@@ -507,8 +517,8 @@ Node *while_node(Node *node)
    enter_scoop(node);
 
    node->left = expr_node();
-   node->left->token->space = node->token->space;
-   check(!find(DOTS, 0), "Expected : after if condition\n", "");
+   // node->left->token->space = node->token->space;
+   check(!find(DOTS, 0), "Expected : after if condition");
 
    // code bloc
    while (within(node->token->space)) add_child(node, expr_node());
@@ -527,7 +537,7 @@ Node *cast_node()
       node = new_node(token);
       Token *to = find(DATA_TYPES, 0);
       if (check(to == NULL || !to->is_dec, "expected data type after to"))
-         return NULL;
+         return syntax_error_node();
       to->is_dec = false;
       // TODO: check that is exists
       node->right = new_node(to);
@@ -547,7 +557,7 @@ Node *prime_node()
    {
       node = new_node(token);
       Token *tk_type = find(DATA_TYPES, 0);
-      check(!tk_type, "Expected data type after TYPEOF\n");
+      check(!tk_type, "Expected data type after TYPEOF");
       node->token->type = CHARS;
       node->token->retType = CHARS;
       node->token->Chars.value = strdup(to_string(tk_type->type));
@@ -603,12 +613,12 @@ Node *prime_node()
    else if ((token = find(LPAR, 0)))
    {
       if (tokens[exe_pos]->type != RPAR) node = expr_node();
-      check(!find(RPAR, 0), "expected right par");
+      check(!find(RPAR, 0), "expected right )");
       return node;
    }
    else if ((token = find(BREAK, CONTINUE, 0))) return new_node(token);
-   else check(1, "Unexpected token has type %s\n", to_string(tokens[exe_pos]->type));
-   return new_node(tokens[exe_pos]);
+   check(1, "Unexpected token has type %s", to_string(tokens[exe_pos]->type));
+   return syntax_error_node();
 }
 
 
@@ -628,7 +638,7 @@ void build_ir()
 {
 #if IR
    for (int i = 0; !found_error && i < global->cpos; i++)
-      generate_ir(global->children[i]);
+      gen_ir(global->children[i]);
 #endif
 }
 
@@ -641,7 +651,7 @@ void code_gen(char *filename)
    init(moduleName);
 
    for (int i = 0; !found_error && i < global->cpos; i++)
-      generate_asm(global->children[i]);
+      gen_asm(global->children[i]);
 
    int len = strlen(moduleName);
    strcpy(moduleName + len - 3, "ll");
@@ -650,6 +660,7 @@ void code_gen(char *filename)
    free(moduleName);
 #endif
 }
+
 
 void compile(char *filename)
 {
@@ -662,13 +673,13 @@ void compile(char *filename)
    debug(GREEN BOLD SPLIT RESET);
    debug(GREEN BOLD"PRINT AST:\n" RESET);
    for (int i = 0; !found_error && i < global->cpos; i++)
-      pnode(global->children[i], NULL, 0);
+      pnode(global->children[i], "");
 
    build_ir();
    debug(GREEN BOLD SPLIT RESET);
    debug(GREEN BOLD"PRINT IR:\n" RESET);
    for (int i = 0; !found_error && i < global->cpos; i++)
-      pnode(global->children[i], NULL, 0);
+      pnode(global->children[i], "");
 
    optimize_ir();
    code_gen(filename);

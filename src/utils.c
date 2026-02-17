@@ -7,11 +7,10 @@ bool check_error(char *filename, char *funcname, int line, bool cond, char *fmt,
    found_error = true;
    va_list ap;
    va_start(ap, fmt);
-   fprintf(stderr, BOLD RED"ura_error:%s:%s:%d "RESET,
+   fprintf(stderr, BOLD RED"ura_error: %s:%s:%d "RESET,
            filename, funcname, line);
    vfprintf(stderr, fmt, ap);
    fprintf(stderr, "\n");
-   debug("\n");
    va_end(ap);
    return cond;
 }
@@ -98,13 +97,14 @@ int debug_(char *conv, ...)
             }
             case 'n':
             {
-               Node *node = (Node *)va_arg(args, Node *);
-               res += debug("node: ") + (node ?
-                                         pnode(node, NULL, node->token->space) :
-                                         fprintf(stdout, "(null)"));
+               // Node *node = (Node *)va_arg(args, Node *);
+               // res += debug("node: ") + (node ?
+               //                           pnode(node, NULL, 0) :
+               //                           fprintf(stdout, "(null)"));
+               check(1, "");
                break;
             }
-            default: todo(1, "invalid format specifier [%c]\n", conv[i]);
+            default: todo(1, "invalid format specifier [%c]", conv[i]);
                break;
             }
          }
@@ -122,59 +122,61 @@ int pspace(int space)
    return res;
 }
 
-int pnode(Node *node, char *side, int space)
+void** resize_array(void **array, int *size, int pos, int element_size)
 {
-   if (!node) return 0;
-   int res = 0;
-   pspace(space);
-   if (side) res += debug("%s", side);
+   if (array == NULL) {
+      *size = 10;
+      return allocate(*size, element_size);
+   }
+   if (pos + 5 >= *size) {
+      void **tmp = allocate(*size * 2, element_size);
+      memcpy(tmp, array, (*size) * element_size);
+      free(array);
+      *size *= 2;
+      return tmp;
+   }
+   return array;
+}
 
-   res += debug("%k\n", node->token);
-   if (includes(node->token->type, FDEC, FCALL, STACK, 0))
-   {
-      if (node->left)
-      {
-         pspace(space);
-         res += debug("params:\n");
-         for (int i = 0; i < node->left->cpos; i++)
-            res += pnode(node->left->children[i], NULL, space + TAB);
+int pnode(Node *node, char *indent)
+{
+   if (!node || !node->token || !node->token->type) return 0;
+
+   int res = 0;
+   debug("%k\n", node->token);
+
+   Node **children = NULL;
+   int count = 0;
+   int capacity = 16;
+
+   children = malloc(capacity * sizeof(Node *));
+   if (!children) return 0;
+
+   if (node->left) children[count++] = node->left;
+   if (node->right) {
+      children = (Node**)resize_array((void**)children, &capacity, count, sizeof(Node *));
+      children[count++] = node->right;
+   }
+
+   for (int i = 0; i < node->cpos; i++) {
+      children = (Node**)resize_array((void**)children, &capacity, count, sizeof(Node *));
+      children[count++] = node->children[i];
+   }
+
+   for (int i = 0; i < count; i++) {
+      char new_indent[4096];
+      char *add;
+
+      if (i == count - 1) {
+         printf("%s└──", indent); add = "   ";
+      } else {
+         printf("%s├──", indent); add = "│  ";
       }
-      if (node->cpos)
-      {
-         pspace(space);
-         res += debug("children: \n");
-         for (int i = 0; i < node->cpos; i++)
-            res += pnode(node->children[i], NULL, space + TAB);
-      }
-      return res;
+      snprintf(new_indent, sizeof(new_indent), "%s%s", indent, add);
+      res += pnode(children[i], new_indent);
    }
-   else if (includes(node->token->type, IF, ELIF, ELSE, 0))
-   {
-      if (node->token->type != ELSE)
-      {
-         pspace(space);
-         res += debug("condition:\n");
-         res += pnode(node->left, NULL, space + TAB);
-      }
-      pspace(space);
-      res += debug("children: \n");
-      for (int i = 0; i < node->cpos; i++)
-         res += pnode(node->children[i], NULL, space + TAB);
-      if (node->right) pnode(node->right, NULL, node->right->token->space);
-      return res;
-   }
-   else
-   {
-      res += pnode(node->left, "L: ", space + TAB);
-      res += pnode(node->right, "R: ", space + TAB);
-   }
-   if (node->children)
-   {
-      for (int i = 0; i < space; i++) res += debug(" ");
-      res += debug("children: \n");
-      for (int i = 0; i < node->cpos; i++)
-         res += pnode(node->children[i], NULL, space + TAB);
-   }
+
+   free(children);
    return res;
 }
 
@@ -182,13 +184,13 @@ int ptoken(Token *token)
 {
    int res = 0;
    if (!token) return debug("null token");
-   res += debug("[%-8s] ", to_string(token->type));
+   res += debug("[%s] ", to_string(token->type));
    switch (token->type)
    {
    case VOID: case CHARS: case CHAR: case INT:
    case BOOL: case FLOAT: case LONG:
    {
-      if (token->name) res += debug("name [%s] ", token->name);
+      if (token->name) res += debug("%s ", token->name);
       else if (token->type != VOID) print_value(token);
       break;
    }
@@ -206,13 +208,14 @@ int ptoken(Token *token)
       }
       break;
    }
-   case FCALL: case FDEC: case ID: res += debug("name [%s] ", token->name); break;
+   case FCALL: case FDEC: case ID: res += debug("%s ", token->name); break;
    default: break;
    }
-   if (token->ir_reg) res += debug("ir_reg [%d] ", token->ir_reg);
+   // if (token->ir_reg) res += debug("ir_reg [%d] ", token->ir_reg);
    if (token->is_ref) debug("ref ");
-   if (token->has_ref) debug("has_ref ");
+   // if (token->has_ref) debug("has_ref ");
    if (token->retType) res += debug("ret [%t] ", token->retType);
+   if (token->is_variadic) res += debug("variadic ");
    return res;
 }
 
@@ -257,7 +260,7 @@ int print_value(Token *token)
    case STRUCT_CALL: return debug("has [%d] attrs ", token->Struct.pos);
    case ADD: case SUB: case NOT_EQUAL: return debug("%t ", token->type); break;
    case VOID: break;
-   default: check(1, "handle this case [%s]\n", to_string(token->type));
+   default: check(1, "handle this case [%s]", to_string(token->type));
    }
    return 0;
 }
@@ -268,28 +271,28 @@ char *to_string(Type type)
    char* res[END + 1] = {
       [ID] = "ID", [CHAR] = "CHAR", [CHARS] = "CHARS", [VOID] = "VOID",
       [INT] = "INT", [BOOL] = "BOOL", [FDEC] = "FDEC",
-      [FCALL] = "FCALL", [END] = "END", [LPAR] = "LPAR", [RPAR] = "RPAR",
-      [IF] = "IF", [ELIF] = "ELIF", [ELSE] = "ELSE", [END_IF] = "END_IF",
-      [WHILE] = "WHILE", [BREAK] = "BREAK", [CONTINUE] = "CONTINUE",
-      [RETURN] = "RETURN", [ADD] = "ADD",
+      [FCALL] = "CALL", [END] = "END", [LPAR] = "LPAR", [RPAR] = "RPAR",
+      [IF] = "IF", [ELIF] = "ELIF", [ELSE] = "ELSE",
+      [WHILE] = "WHILE", [BREAK] = "BRK", [CONTINUE] = "CONT",
+      [RETURN] = "RET",
+      [ADD] = "ADD",
       [SUB] = "SUB", [MUL] = "MUL", [DIV] = "DIV", [ASSIGN] = "ASSIGN",
-      [ADD_ASSIGN] = "ADD_ASSIGN", [SUB_ASSIGN] = "SUB_ASSIGN",
-      [MUL_ASSIGN] = "MUL_ASSIGN", [DIV_ASSIGN] = "DIV_ASSIGN",
-      [MOD_ASSIGN] = "MOD_ASSIGN", [ACCESS] = "ACCESS",
-      [MOD] = "MOD", [COMA] = "COMA", //[REF] = "REF",
-      [EQUAL] = "EQUAL", [NOT_EQUAL] = "NOT_EQUAL", [LESS] = "LESS",
-      [MORE] = "MORE", [LESS_EQUAL] = "LESS_EQUAL", [NOT] = "NOT",
-      [MORE_EQUAL] = "MORE_EQUAL", [AND] = "AND", [OR] = "OR",
+      [ADD_ASSIGN] = "ADD_ASS", [SUB_ASSIGN] = "SUB_ASS",
+      [MUL_ASSIGN] = "MUL_ASS", [DIV_ASSIGN] = "DIV_ASS",
+      [MOD_ASSIGN] = "MOD_ASS", [ACCESS] = "ACC",
+      [MOD] = "MOD", [COMA] = "COMA", [REF] = "REF",
+      [EQUAL] = "EQ", [NOT_EQUAL] = "NEQ", [LESS] = "LT",
+      [GREAT] = "GT", [LESS_EQUAL] = "LE", [NOT] = "NOT",
+      [GREAT_EQUAL] = "GE", [AND] = "AND", [OR] = "OR",
       [DOTS] = "DOTS", //[COLON] = "COLON", [COMMA] = "COMMA",
-      [PROTO] = "PROTO", [VARIADIC] = "VARIADIC",
+      [PROTO] = "PROT", [VARIADIC] = "VAR", [TYPEOF] = "TYPEOF",
       //[VA_LIST] = "VA_LIST",
-      [AS] = "AS", [END_BLOC] = "END_BLOC",
-      [STACK] = "STACK",
-      //[TRY] = "TRY", [CATCH] = "CATCH", [THROW] = "THROW",
-      //[USE] = "USE",
+      [AS] = "AS", [END_BLOC] = "EBLK", [STACK] = "STCK",
+      //[TRY] = "TRY", [CATCH] = "CATCH", [THROW] = "THROW", [USE] = "USE",
       [LBRA] = "LBRA", [RBRA] = "RBRA",
-      [DOT] = "DOT",
+      [DOT] = "DOT", [SYNTAX_ERROR] = "SYNTAX_ERROR",
    };
+
    if (!res[type])
    {
       printf("%s:%d handle this case %d\n", __FILE__, __LINE__, type);
@@ -299,20 +302,10 @@ char *to_string(Type type)
    return res[type];
 }
 
+
 bool add_file(char *filename)
 {
-   if (used_files == NULL)
-   {
-      used_size = 10;
-      used_files = allocate(used_size, sizeof(char*));
-   }
-   else if (used_pos + 1 == used_size)
-   {
-      char**tmp = allocate((used_size *= 2), sizeof(char*));
-      memcpy(tmp, used_files, used_pos * sizeof(char*));
-      free(used_files);
-      used_files = tmp;
-   }
+   used_files = (char**)resize_array((void**)used_files, &used_size, used_pos, sizeof(char *));
    for (int i = 0; i < used_pos; i++)
    {
       if (strcmp(filename, used_files[i]) == 0)
@@ -324,19 +317,7 @@ bool add_file(char *filename)
 
 void add_token(Token *token)
 {
-   if (tk_len == 0)
-   {
-      tk_len = 10;
-      tokens = allocate(tk_len, sizeof(Token *));
-   }
-   else if (tk_pos + 5 >= tk_len)
-   {
-      Token **tmp = allocate(tk_len * 2, sizeof(Token *));
-      memcpy(tmp, tokens, tk_len * sizeof(Token *));
-      free(tokens);
-      tokens = tmp;
-      tk_len *= 2;
-   }
+   tokens = (Token**)resize_array((void**)tokens, &tk_len, tk_pos, sizeof(Token *));
    tokens[tk_pos++] = token;
 }
 
@@ -444,6 +425,7 @@ Token *parse_token(char *filename, int line, char *input, int s, int e,  Type ty
          if (strcmp(keywords[i].name, new->name) == 0)
          {
             new->type = keywords[i].type;
+            if(new->type == REF) using_refs = true;
             break;
          }
       }
@@ -596,7 +578,7 @@ Token *parse_token(char *filename, int line, char *input, int s, int e,  Type ty
       break;
    }
    default:
-      // todo(1 , "implement adding name for this one %s\n", to_string(type));
+      // todo(1 , "implement adding name for this one %s", to_string(type));
       break;
    }
    return new;
@@ -624,6 +606,34 @@ Token *find(Type type, ...)
    return NULL;
 };
 
+Token* expect_token(Type type, char *error_msg, ...)
+{
+   Token *token = find(type, 0);
+   if (!token) {
+      va_list args;
+      va_start(args, error_msg);
+      char buffer[256];
+      vsnprintf(buffer, sizeof(buffer), error_msg, args);
+      va_end(args);
+      check(1, "%s", buffer);
+      return syntax_error_token();
+   }
+   return token;
+}
+
+Token *syntax_error_token()
+{
+   found_error = true;
+   static Token *token;
+   if (token == NULL) token = new_token(SYNTAX_ERROR, -1);
+   return token;
+}
+
+Node *syntax_error_node()
+{
+   return new_node(syntax_error_token());
+}
+
 // AST
 Node *new_node(Token *token)
 {
@@ -650,19 +660,8 @@ Node *copy_node(Node *node)
 
 Node* add_child(Node *node, Node *child)
 {
-   if (node->clen == 0)
-   {
-      node->clen = 10;
-      node->children = allocate(node->clen, sizeof(Node *));
-   }
-   else if (node->cpos + 1 == node->clen)
-   {
-      Node **tmp = allocate(node->clen * 2, sizeof(Node *));
-      memcpy(tmp, node->children, node->clen * sizeof(Node *));
-      free(node->children);
-      node->children = tmp;
-      node->clen *= 2;
-   }
+   node->children = (Node**)resize_array((void**)node->children, &node->clen, node->cpos,
+                                         sizeof(Node *));
    child->token->space = node->token->space + TAB;
    node->children[node->cpos++] = child;
    return child;
@@ -671,19 +670,7 @@ Node* add_child(Node *node, Node *child)
 void enter_scoop(Node *node)
 {
    // debug(CYAN "Enter Scoop: %k index %d\n" RESET, node->token, scoop_pos + 1);
-   if (Gscoop == NULL)
-   {
-      scoopSize = 10;
-      Gscoop = allocate(scoopSize, sizeof(Node*));
-   }
-   else if (scoop_pos + 1 >= scoopSize)
-   {
-      Node **tmp = allocate(scoopSize * 2, sizeof(Node*));
-      memcpy(tmp, Gscoop, scoop_pos * sizeof(Node*));
-      scoopSize *= 2;
-      free(Gscoop);
-      Gscoop = tmp;
-   }
+   Gscoop = (Node**)resize_array((void**)Gscoop, &scoopSize, scoop_pos, sizeof(Node*));
    scoop_pos++;
    Gscoop[scoop_pos] = node;
    scoop = Gscoop[scoop_pos];
@@ -691,7 +678,7 @@ void enter_scoop(Node *node)
 
 void exit_scoop()
 {
-   if (check(scoop_pos < 0, "No active scoop to exit\n")) return;
+   if (check(scoop_pos < 0, "No active scoop to exit")) return;
    Gscoop[scoop_pos] = NULL;
    scoop_pos--;
    if (scoop_pos >= 0) scoop = Gscoop[scoop_pos];
@@ -699,18 +686,8 @@ void exit_scoop()
 
 void add_struct(Node *bloc, Token *token)
 {
-   if (bloc->structs == NULL)
-   {
-      bloc->slen = 10;
-      bloc->structs = allocate(bloc->slen, sizeof(Token *));
-   }
-   else if (bloc->spos + 1 == bloc->slen)
-   {
-      Token **tmp = allocate(bloc->slen *= 2, sizeof(Token *));
-      memcpy(tmp, bloc->structs, bloc->spos * sizeof(Token *));
-      free(bloc->structs);
-      bloc->structs = tmp;
-   }
+   bloc->structs = (Token**)resize_array((void**)bloc->structs, &bloc->slen, bloc->spos,
+                                         sizeof(Token*));
    bloc->structs[bloc->spos++] = token;
 }
 
@@ -722,7 +699,7 @@ Token *new_struct(Token *token)
       // debug(GREEN"loop [%d]\n"RESET, i);
       Token *curr = scoop->structs[i];
       check(strcmp(curr->Struct.name, token->Struct.name) == 0,
-            "Redefinition of %s\n", token->Struct.name);
+            "Redefinition of %s", token->Struct.name);
    }
    add_struct(scoop, token);
    return token;
@@ -734,7 +711,7 @@ Token *get_struct(char *name)
    for (int j = scoop_pos; j > 0; j--)
    {
       Node *node = Gscoop[j];
-      todo(node == NULL, RED"Error accessing NULL, %d\n"RESET, j);
+      todo(node == NULL, RED"Error accessing NULL, %d"RESET, j);
       // debug("[%d] scoop [%s] has %d structs\n", j, node->token->name, node->spos);
       for (int i = 0; i < node->spos; i++)
          if (strcmp(node->structs[i]->Struct.name, name) == 0)
@@ -745,18 +722,8 @@ Token *get_struct(char *name)
 
 void add_variable(Node *bloc, Token *token)
 {
-   if (bloc->variables == NULL)
-   {
-      bloc->vlen = 10;
-      bloc->variables = allocate(bloc->vlen, sizeof(Token *));
-   }
-   else if (bloc->vpos + 1 == bloc->vlen)
-   {
-      Token **tmp = allocate(bloc->vlen *= 2, sizeof(Token *));
-      memcpy(tmp, bloc->variables, bloc->vpos * sizeof(Token *));
-      free(bloc->variables);
-      bloc->variables = tmp;
-   }
+   bloc->variables = (Token**)resize_array((void**)bloc->variables, &bloc->vlen, bloc->vpos,
+                                           sizeof(Token *));
    bloc->variables[bloc->vpos++] = token;
 }
 
@@ -767,7 +734,7 @@ Token *new_variable(Token *token)
    for (int i = 0; i < scoop->vpos; i++)
    {
       Token *curr = scoop->variables[i];
-      check(strcmp(curr->name, token->name) == 0, "Redefinition of %s\n", token->name);
+      check(strcmp(curr->name, token->name) == 0, "Redefinition of %s", token->name);
    }
    add_variable(scoop, token);
    return token;
@@ -783,25 +750,14 @@ Token *get_variable(char *name)
          if (strcmp(scoop->variables[i]->name, name) == 0)
             return scoop->variables[i];
    }
-   check(1, "%s not found\n", name);
-   return NULL;
+   check(1, "%s not found", name);
+   return syntax_error_token();
 }
 
 void add_function(Node *bloc, Node *node)
 {
-   if (bloc->functions == NULL)
-   {
-      bloc->flen = 10;
-      bloc->functions = allocate(bloc->flen, sizeof(Node *));
-   }
-   else if (bloc->fpos + 1 == bloc->flen)
-   {
-      bloc->flen *= 2;
-      Node **tmp = allocate(bloc->flen, sizeof(Node *));
-      memcpy(tmp, bloc->functions, bloc->fpos * sizeof(Node *));
-      free(bloc->functions);
-      bloc->functions = tmp;
-   }
+   bloc->functions = (Node**)resize_array((void**)bloc->functions, &bloc->flen, bloc->fpos,
+                                          sizeof(Node*));
    bloc->functions[bloc->fpos++] = node;
 }
 
@@ -811,7 +767,7 @@ Node *new_function(Node *node)
    {
       Node *func = scoop->functions[i];
       bool cond = strcmp(func->token->name, node->token->name) == 0;
-      check(cond, "Redefinition of %s\n", node->token->name);
+      check(cond, "Redefinition of %s", node->token->name);
    }
    add_function(scoop, node);
    return node;
@@ -826,8 +782,8 @@ Node *get_function(char *name)
          if (strcmp(scoop->functions[i]->token->name, name) == 0)
             return scoop->functions[i];
    }
-   check(1, "'%s' Not found\n", name);
-   return NULL;
+   check(1, "'%s' Not found", name);
+   return syntax_error_node();
 }
 
 // IR
@@ -844,6 +800,105 @@ bool compatible(Token *left, Token *right)
 }
 
 // CODE GEN
+Value create_null_check_function()
+{
+   TypeRef params[] = {LLVMPointerType(i32, 0), i32, p8};
+   TypeRef funcType = llvm_function_type(LLVMPointerType(i32, 0), params, 3, 0);
+   Value func = llvm_add_function("__null_check", funcType);
+
+   Block entry = llvm_append_basic_block_in_context(func, "entry");
+   Block null_block = llvm_append_basic_block_in_context(func, "is_null");
+   Block ok_block = llvm_append_basic_block_in_context(func, "not_null");
+
+   _position_at(entry);
+   Value ptr = llvm_get_param(func, 0);
+   Value line = llvm_get_param(func, 1);
+   Value file = llvm_get_param(func, 2);
+
+   Value is_null = LLVMBuildICmp(builder, LLVMIntEQ,
+                                 LLVMBuildPtrToInt(builder, ptr, i64, "ptrint"),
+                                 LLVMConstInt(i64, 0, 0), "isnull");
+   LLVMBuildCondBr(builder, is_null, null_block, ok_block);
+
+   _position_at(null_block);
+   TypeRef printf_type = llvm_function_type(i32, (TypeRef[]) {p8}, 1, 1);
+   Value printf_func = llvm_get_named_function("printf");
+   if (!printf_func) printf_func = llvm_add_function("printf", printf_type);
+
+   Value fmt = llvm_build_global_string_ptr_raw(
+                  "\n" RED "Runtime Error: " RESET "Null pointer dereference at %s:%d\n", "fmt");
+   LLVMBuildCall2(builder, printf_type, printf_func,
+   (Value[]) {fmt, file, line}, 3, "");
+
+   TypeRef exit_type = llvm_function_type(vd, (TypeRef[]) {i32}, 1, 0);
+   Value exit_func = llvm_get_named_function("exit");
+   if (!exit_func) exit_func = llvm_add_function("exit", exit_type);
+   LLVMBuildCall2(builder, exit_type, exit_func, (Value[]) {llvm_const_int(i32, 1, 0)}, 1, "");
+   LLVMBuildUnreachable(builder);
+
+   _position_at(ok_block);
+   LLVMBuildRet(builder, ptr);
+
+   return func;
+}
+
+Value create_ref_assign_function()
+{
+   TypeRef param_types[] = {p8, p8, i32};
+   TypeRef func_type = llvm_function_type(vd, param_types, 3, 0);
+   Value func = llvm_add_function("ref_assign", func_type);
+
+   Block entry = llvm_append_basic_block_in_context(func, "entry");
+   Block bind = llvm_append_basic_block_in_context(func, "bind");
+   Block store = llvm_append_basic_block_in_context(func, "store");
+   Block ret = llvm_append_basic_block_in_context(func, "ret");
+
+   _position_at(entry);
+
+   Value ref_var = llvm_get_param(func, 0);
+   Value value_addr = llvm_get_param(func, 1);
+   // Value size = llvm_get_param(func, 2);
+
+   Value current_ptr = llvm_build_load2(p8, ref_var, "current");
+   Value is_null = llvm_build_icmp(LLVMIntEQ, current_ptr, llvm_const_null(p8), "is_null");
+   _condition(is_null, bind, store);
+
+   _position_at(bind);
+   llvm_build_store(value_addr, ref_var);
+   _branch(ret);
+
+   _position_at(store);
+   Value bound_ptr = llvm_build_load2(p8, ref_var, "bound");
+
+   // FIXED: Use direct load/store for i32 instead of memcpy
+   Value val_as_i32_ptr = llvm_build_bit_cast(value_addr, LLVMPointerType(i32, 0), "val_i32_ptr");
+   Value val = llvm_build_load2(i32, val_as_i32_ptr, "val");
+   Value dest_as_i32_ptr = llvm_build_bit_cast(bound_ptr, LLVMPointerType(i32, 0), "dest_i32_ptr");
+   llvm_build_store(val, dest_as_i32_ptr);
+   _branch(ret);
+
+   _position_at(ret);
+   llvm_build_ret_void();
+
+   return func;
+}
+
+Value getNullCheckFunc()
+{
+   static Value nullCheckFunc;
+   if (nullCheckFunc == NULL)
+      nullCheckFunc = create_null_check_function();
+   return nullCheckFunc;
+}
+
+Value getRefAssignFunc()
+{
+   static Value refAssignFunc;
+   if (refAssignFunc == NULL)
+      refAssignFunc = create_ref_assign_function();
+   return refAssignFunc;
+}
+
 void init(char *name)
 {
    context = LLVMContextCreate();
@@ -866,6 +921,7 @@ void init(char *name)
    LLVMInitializeAllAsmParsers();
    LLVMInitializeAllAsmPrinters();
    LLVMSetTarget(module, LLVMGetDefaultTargetTriple());
+   if (using_refs) getRefAssignFunc(); // TODO: to be removed later
 }
 
 void finalize(char *output)
@@ -882,14 +938,39 @@ void finalize(char *output)
    LLVMContextDispose(context);
 }
 
+Value check_null(Token *token)
+{
+   TypeRef type = get_llvm_type(token);
+   Value ptr = llvm_build_load2(LLVMPointerType(type, 0), token->llvm.elem, "ptr");
+
+   if (enable_bounds_check)
+   {
+      Value nullCheckFunc = getNullCheckFunc();
+      Value line_val = LLVMConstInt(i32, token->line, 0);
+      Value file_str = llvm_build_global_string_ptr_raw(token->filename ? token->filename : "unknown",
+                       "file");
+      ptr = LLVMBuildCall2(builder, llvm_global_get_value_type(nullCheckFunc), nullCheckFunc,
+      (Value[]) {ptr, line_val, file_str}, 3, "");
+   }
+
+   return ptr;
+}
+
 void _load(Token *to, Token *from)
 {
    TypeRef type = get_llvm_type(from);
 
-   char *name = to->name ? to->name : to_string(to->type);
-   Value source = from->llvm.elem;
-
-   to->llvm.elem = llvm_build_load2(to, type, source, name);
+   if (from->is_ref)
+   {
+      // Reference: load pointer, check null, then load value
+      Value ptr = check_null(from);
+      to->llvm.elem = llvm_build_load2(type, ptr, from->name);
+   }
+   else
+   {
+      // Regular variable: just load value
+      to->llvm.elem = llvm_build_load2(type, from->llvm.elem, from->name);
+   }
 }
 
 // UTILS
@@ -936,7 +1017,7 @@ char* open_file(char *filename)
 void *allocate_func(int line, int len, int size)
 {
    void *res = calloc(len, size);
-   check(!res, "allocate did failed in line %d\n", line);
+   check(!res, "allocate did failed in line %d", line);
    return res;
 }
 
