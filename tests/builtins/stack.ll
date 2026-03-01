@@ -2,8 +2,8 @@
 source_filename = "/Users/hrimamohammed/Desktop/Personal/ura-lang/src/file.ura"
 target triple = "arm64-apple-macosx16.0.0"
 
-@STR0 = private unnamed_addr constant [12 x i8] c"Hello world\00", align 1
-@STR1 = private unnamed_addr constant [12 x i8] c"Hello world\00", align 1
+@STR0 = private unnamed_addr constant [13 x i8] c"Hello world\0A\00", align 1
+@STR1 = private unnamed_addr constant [13 x i8] c"Hello world\0A\00", align 1
 
 declare i32 @write(i32, ptr, i32)
 
