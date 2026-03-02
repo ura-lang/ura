@@ -62,7 +62,7 @@ void load_if_necessary(Node *node)
 
    if (includes(token->type, MATH_TYPE, 0) || (includes(token->type, DATA_TYPES, 0) && !token->name))
       return;
-   if (token->llvm.is_loaded || includes(token->type, STACK, 0))
+   if (token->llvm.is_loaded || includes(token->type, STACK, HEAP, 0))
       return;
    if (token->type == FCALL)
       return;
@@ -81,8 +81,33 @@ void _alloca(Token *token)
    TypeRef type = get_llvm_type(token);
    if (token->is_ref)
       type = _pointer_type(type, 0);
+
+   Block current     = _get_insert_block();
+   Value func        = _get_basic_block_parent(current);
+   Block entry       = _get_entry_basic_block(func);
+   Value last_alloca = NULL;
+   Value inst        = LLVMGetFirstInstruction(entry);
+   while (inst && LLVMGetInstructionOpcode(inst) == LLVMAlloca)
+   {
+      last_alloca = inst;
+      inst        = LLVMGetNextInstruction(inst);
+   }
+
+   if (last_alloca)
+   {
+      Value next = LLVMGetNextInstruction(last_alloca);
+      if (next)
+         LLVMPositionBuilderBefore(builder, next);
+      else
+         _position_at(entry);
+   }
+   else
+      _position_at(entry);
+
    token->llvm.elem = _build_alloca(type, token->name);
    _build_store(LLVMConstNull(type), token->llvm.elem);
+
+   _position_at(current);
 }
 
 TypeRef get_llvm_type(Token *token)
@@ -94,6 +119,14 @@ TypeRef get_llvm_type(Token *token)
       return token->llvm.stType;
    if (type == STRUCT_CALL)
       return get_llvm_type(token->Struct.ptr->token);
+   if (includes(type, ARRAY, ARRAY_TYPE, 0))
+   {
+      Token   tmp  = {.type = token->Array.elem_type};
+      TypeRef base = get_llvm_type(&tmp);
+      for (int i = 0; i < token->Array.depth; i++)
+         base = _pointer_type(base, 0);
+      return base;
+   }
    // if (type == FCALL)
    //    return get_llvm_type(token->Fcall.ptr->token);
    TypeRef res[END] = {
@@ -106,7 +139,10 @@ TypeRef get_llvm_type(Token *token)
       [FLOAT]  = f32,
       [ACCESS] = i8,
    };
-   check(!res[type], "handle this case [%s]", to_string(type));
+   if(check(!res[type], "handle this case [%s]", to_string(type)))
+   {
+      seg();
+   }
    return res[type];
 }
 
@@ -127,11 +163,11 @@ void _const_value(Token *token)
    TypeRef   type      = get_llvm_type(token);
    long long value     = 0;
    char     *processed = NULL;
-   char      name[20];
+   char      name[200];
 
    switch (token->type)
    {
-   case INT: value  = (long long)token->Int.value; break;
+   case INT:  value = (long long)token->Int.value; break;
    case BOOL: value = (long long)token->Bool.value; break;
    case CHAR: value = (int)token->Char.value; break;
    case CHARS:
@@ -146,35 +182,14 @@ void _const_value(Token *token)
          {
             switch (token->Chars.value[i + 1])
             {
-            case 'n':
-               processed[j++] = '\n';
-               i++;
-               break;
-            case 't':
-               processed[j++] = '\t';
-               i++;
-               break;
-            case 'r':
-               processed[j++] = '\r';
-               i++;
-               break;
-            case '0':
-               processed[j++] = '\0';
-               i++;
-               break;
-            case '\\':
-               processed[j++] = '\\';
-               i++;
-               break;
-            case '\"':
-               processed[j++] = '\"';
-               i++;
-               break;
-            case '\'':
-               processed[j++] = '\'';
-               i++;
-               break;
-            default: processed[j++] = token->Chars.value[i]; break;
+            case 'n': processed[j++]  = '\n'; i++; break;
+            case 't': processed[j++]  = '\t'; i++; break;
+            case 'r': processed[j++]  = '\r'; i++; break;
+            case '0': processed[j++]  = '\0'; i++; break;
+            case '\\': processed[j++] = '\\'; i++; break;
+            case '\"': processed[j++] = '\"'; i++; break;
+            case '\'': processed[j++] = '\''; i++; break;
+            default: processed[j++]   = token->Chars.value[i]; break;
             }
          }
          else
@@ -397,7 +412,7 @@ Value _build_va_arg(Value list, TypeRef ty, char *name) { return LLVMBuildVAArg(
 
 Value _build_unreachable() { return LLVMBuildUnreachable(builder); }
 
-Value _build_not(Token *token) { return LLVMBuildNot(builder, token->llvm.elem, to_string(NOT)); }
+Value _build_not(Token *token, char *name) { return LLVMBuildNot(builder, token->llvm.elem, name); }
 
 Value _build_memcpy(Value dest, Value src, Value size) { return LLVMBuildMemCpy(builder, dest, 0, src, 0, size); }
 
@@ -439,11 +454,8 @@ void set_debug_location(Token *token)
    if (!token || !di_builder || !di_current_scope) return;
    if (!includes(token->type, ACCESS, FDEC, PROTO, FCALL, 0)) return;
    LLVMMetadataRef loc = LLVMDIBuilderCreateDebugLocation(
-      context,
-      token->line,
-      0,
-      di_current_scope,
-      NULL
+      context, token->line,0,
+      di_current_scope, NULL
       );
    LLVMSetCurrentDebugLocation2(builder, loc);
 }

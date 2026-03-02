@@ -1,9 +1,16 @@
-use "@/io"
+use "@/header"
 
-fn foo(n int ref) void:
-    n = 2
+struct User:
+    name array[char]
+    age int
+
+    fn init() void:
+        self.name = "new name"
+        self.age = 10
+
+    fn greed() void:
+        printf("hello from %s has %d\n", self.name, self.age)
 
 main():
-    a int = 1
-    foo(a)
-    printf("<%d>\n",  a)
+    user User
+    user.greed()

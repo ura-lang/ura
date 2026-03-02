@@ -1,10 +1,15 @@
++ use data_type function instead of find(DATA_TYPES, 0)
++ check access for stack and heap
++ methods for structs
++ whenever there is check return syntax_error
 
-+ there is a bug when accessing struct attributes via printf
 
+server output
+[19:33:21] [client] connected to server
+[19:33:24] [server] hello
+[client] > hello again
 
-+ code need to be refactored to remove garbage code
-
-+ see if it's possible to share the llvm struct:
-    + for functions (FDEC, FCALL)
-    + for structs
-
+client output
+[19:33:21] [client] connected to server
+[19:33:24] [server] hello
+[19:35:24] [client] > hello again
