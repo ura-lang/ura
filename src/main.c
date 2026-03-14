@@ -1,35 +1,32 @@
 #include "header.h"
 
-bool    found_error;
+bool             found_error;
 
-Token **tokens;
-int     tk_pos;
-int     tk_len;
+Token          **tokens;
+int              tk_pos;
+int              tk_len;
 
-Node   *global;
-int     exe_pos;
+Node            *global;
+int              exe_pos;
 
-Node  **Gscoop;
-Node   *scoop;
-int     scoop_len;
-int     scoop_pos;
+Node           **Gscope;
+Node            *scope;
+int              scope_len;
+int              scope_pos;
 
-char  **used_files;
-int     used_len;
-int     used_pos;
+char           **used_files;
+int              used_len;
+int              used_pos;
 
-Context context;
-Module  module;
-Builder builder;
-TypeRef vd, f32, i1, i8, i16, i32, i64, p8, p32;
-File    asm_fd;
-
-
-bool enable_bounds_check = false;
-// bool             using_refs;
-// bool             is_method_call;
+Context          context;
+Module           module;
+Builder          builder;
+TypeRef          vd, f32, i1, i8, i16, i32, i64, p8, p32;
+File             asm_fd;
+bool             enable_bounds_check = false;
 char            *passes;
 bool             enable_asan;
+char            *g_argv0;
 
 LLVMDIBuilderRef di_builder;
 LLVMMetadataRef  di_compile_unit;
@@ -140,8 +137,24 @@ void tokenize(char *filename)
             char *use_filename = NULL;
             if (use[0] == '@')
             {
-               char *lib      = getenv("URA_LIB");
-               check(!lib, "URA_LIB environment variable not set");
+               char *lib = getenv("URA_LIB");
+               if (!lib && g_argv0)
+               {
+                  char resolved[PATH_MAX];
+                  if (realpath(g_argv0, resolved))
+                  {
+                     char resolved_copy[PATH_MAX];
+                     strncpy(resolved_copy, resolved, PATH_MAX - 1);
+                     resolved_copy[PATH_MAX - 1] = '\0';
+                     char           *bin_dir     = dirname(resolved_copy);
+                     static char     fallback[PATH_MAX];
+                     snprintf(fallback, sizeof(fallback), "%s/ura-lib", bin_dir);
+                     struct stat st;
+                     if (stat(fallback, &st) == 0 && S_ISDIR(st.st_mode))
+                        lib = fallback;
+                  }
+               }
+               check(!lib, "URA_LIB not set and no ura-lib/ found next to binary");
                char *resolved = strjoin(lib, use + 1, NULL);
                free(use);
                use          = resolved;
@@ -356,7 +369,7 @@ Node *prime_node() // primary
             expect_token(RPAR, "expected ) after main declaration");
             expect_token(DOTS, "expected : after main() declaration");
 
-            enter_scoop(node);
+            enter_scope(node);
             node->token->type    = FDEC;
             node->token->retType = INT;
             node->left           = new_node(new_token(ARGS, node->token->space));
@@ -373,7 +386,7 @@ Node *prime_node() // primary
                last->left = new_node(new_token(INT, node->token->space + TAB));
                add_child(node, last);
             }
-            exit_scoop();
+            exit_scope();
          }
          else
          {
@@ -410,7 +423,7 @@ Node *prime_node() // primary
       node->token->type       = STRUCT_DEF; // keep it, it's changed at the bottom
       node->token->Struct.ptr = node;
       new_struct(node);
-      enter_scoop(node);
+      enter_scope(node);
 
       // Collect methods to hoist AFTER the struct is registered
       Node **methods      = NULL;
@@ -431,7 +444,7 @@ Node *prime_node() // primary
          {
             if (check(!child->token->is_dec, "invalid attribute"))
             {
-               exit_scoop();
+               exit_scope();
                free(methods);
                return syntax_error();
             }
@@ -440,7 +453,7 @@ Node *prime_node() // primary
          }
       }
 
-      exit_scoop();
+      exit_scope();
 
       // Hoist methods AFTER struct is registered so gen_asm sees STRUCT_DEF first
       for (int i = 0; i < method_count; i++)
@@ -460,6 +473,20 @@ Node *prime_node() // primary
             }
             node->token->is_init = true;
          }
+         else if (strcmp(mt->name, "clean") == 0)
+         {
+            if (check(mt->retType != VOID, "struct '%s': clean() must return void", node->token->name))
+            {
+               free(methods);
+               return syntax_error();
+            }
+            if (check(methods[i]->left->cpos != 1, "struct '%s': clean() must take no parameters", node->token->name))
+            {
+               free(methods);
+               return syntax_error();
+            }
+            node->token->is_clean = true;
+         }
          char *qualified = strjoin(node->token->name, ".", mt->name);
          setName(mt, qualified);
          free(qualified);
@@ -476,7 +503,7 @@ Node *prime_node() // primary
       //    + children: code bloc
       //    + right   : elif/else Layout
       node = new_node(token);
-      enter_scoop(node);
+      enter_scope(node);
 
       node->left = expr_node();
 
@@ -495,22 +522,22 @@ Node *prime_node() // primary
 
          if (token->type == ELIF)
          {
-            enter_scoop(curr);
+            enter_scope(curr);
             curr->left = expr_node();
             expect_token(DOTS, "expected : after elif condition");
             while (within(token->space)) add_child(curr, expr_node());
-            exit_scoop();
+            exit_scope();
          }
          else if (token->type == ELSE)
          {
-            enter_scoop(curr);
+            enter_scope(curr);
             expect_token(DOTS, "expected : after else");
             while (within(token->space)) add_child(curr, expr_node());
-            exit_scoop();
+            exit_scope();
             break;
          }
       }
-      exit_scoop();
+      exit_scope();
       return node;
    }
    if ((token = find(WHILE, 0)))
@@ -519,7 +546,7 @@ Node *prime_node() // primary
       // while Layout:
       //    + left    : condition
       //    + children: code bloc
-      enter_scoop(node);
+      enter_scope(node);
 
       node->left = expr_node();
       // node->left->token->space = node->token->space;
@@ -528,7 +555,7 @@ Node *prime_node() // primary
       // code bloc
       while (within(node->token->space)) add_child(node, expr_node());
 
-      exit_scoop();
+      exit_scope();
       return node;
    }
    if ((token = find(BREAK, CONTINUE, 0)))
@@ -571,6 +598,23 @@ Node *prime_node() // primary
       node->token->retType = type;
       return node;
    }
+   if ((token = find(OUTPUT, 0)))
+   {
+      node       = new_node(token);
+      expect_token(LPAR, "output: expected (");
+      node->left = new_node(new_token(ARGS, token->space));
+      Token *end_tok = NULL;
+      while (!found_error && !(end_tok = find(RPAR, END, 0)))
+      {
+         Node *curr = expr_node();
+         add_child(node->left, curr);
+         find(COMA, 0);
+      }
+      if (check(!found_error && end_tok->type != RPAR, "output: expected )"))
+         return syntax_error();
+      node->token->retType = VOID;
+      return node;
+   }
    if ((token = find(PROTO, 0)))
    {
       if (includes(tokens[exe_pos]->type, FDEC, STRUCT_DEF, 0))
@@ -591,11 +635,11 @@ Node *prime_node() // primary
 
       // Check if we're inside a struct scope
       Node *struct_owner = NULL;
-      Node *parent       = Gscoop[scoop_pos];
+      Node *parent       = Gscope[scope_pos];
       if (parent && parent->token->type == STRUCT_DEF)
          struct_owner = parent;
 
-      enter_scoop(node);
+      enter_scope(node);
       expect_token(LPAR, "expected ( after function declaration");
 
       node->left = new_node(new_token(ARGS, node->token->space));
@@ -710,17 +754,17 @@ Node *prime_node() // primary
             }
          }
       }
-      exit_scoop();
+      exit_scope();
       return node;
    }
    if ((token = find(RETURN, 0)))
    {
       // TODO: check if return type is compatible with function
-      // in current scoop, must be done inside gen_ir
+      // in current scope, must be done inside gen_ir
       node = new_node(token);
-      for (int i = scoop_pos; i >= 0; i--)
+      for (int i = scope_pos; i >= 0; i--)
       {
-         Node *curr = Gscoop[i];
+         Node *curr = Gscope[i];
          if (curr->token->type == FDEC)
          {
             if (curr->token->retType == VOID)
@@ -868,7 +912,7 @@ char *compile(char *filename)
    // reset global state for each file
    found_error = false;
    tk_pos      = 0; exe_pos = 0;
-   scoop_pos   = 0; scoop = NULL;
+   scope_pos   = 0; scope = NULL;
    global      = NULL;
 
    tokenize(filename);
@@ -877,8 +921,8 @@ char *compile(char *filename)
 #if AST
    if (found_error) return NULL;
    global = new_node(new_token(ID, -TAB));
-   setName(global->token, "ura-scoop");
-   enter_scoop(global);
+   setName(global->token, "ura-scope");
+   enter_scope(global);
    while (!find(END, 0) && !found_error)
       add_child(global, expr_node());
    debug("%s===========================================\n", GREEN);
@@ -951,6 +995,7 @@ char *compile(char *filename)
 
 int main(int argc, char **argv)
 {
+   g_argv0 = argv[0];
    if(check(argc < 2, "usage: ura <file.ura> [file2.ura ...]"
             "[-O0|-O1|-O2|-O3|-Os|-Oz] [-san] [-o output]"))
       return 1;
@@ -1081,100 +1126,107 @@ int main(int argc, char **argv)
 
 // GENERATE
 // ASSEMBLY GENERATION
-Value allocate_stack(Value size, TypeRef elementType, char *name)
+void emit_scope_clean(Node *scope, int from)
 {
-   Value indices[] =
+   for (int i = from; i < scope->vpos; i++)
    {
-      LLVMConstInt(i32, 0, 0),
-      LLVMConstInt(i32, 0, 0)
-   };
+      Token *var = scope->variables[i];
+      if (var->type != STRUCT_CALL || !var->llvm.elem) continue;
+      if (var->is_ref) continue;  // refs are borrowed, not owned — caller cleans up
+      Node *sd       = var->Struct.ptr;
+      char *qname    = strjoin(sd->token->name, ".clean", NULL);
+      Value clean_fn = _get_named_function(qname);
+      free(qname);
+      if (!clean_fn) continue;
+      Value args[] = { var->llvm.elem };
+      _build_call2(_global_get_value_type(clean_fn), clean_fn, args, 1, "");
 
-   if (LLVMIsConstant(size))
-   {
-      unsigned long long constSize    = LLVMConstIntGetZExtValue(size);
-      TypeRef            arrayType    = LLVMArrayType(elementType, constSize);
-      Value              array_alloca = LLVMBuildAlloca(builder, arrayType, name);
-      return LLVMBuildGEP2(builder, arrayType, array_alloca, indices, 2, name);
    }
-
-   Value array_alloca = LLVMBuildArrayAlloca(builder, elementType, size, name);
-   return LLVMBuildGEP2(builder, elementType, array_alloca, indices, 2, name);
 }
 
-Value allocate_heap(Value count, TypeRef elementType, char *name)
+void append_output_arg(Token *tok, char *fmt, int *fpos, Value *args, int *nargs)
 {
-   Value calloc_func = _get_named_function("calloc");
-   if (!calloc_func)
+   Type type = tok->type ? tok->type : tok->retType;
+
+   // String literal: embed directly in the format string (escape % → %%)
+   if (type == CHARS && !tok->name)
    {
-      TypeRef params[]  = {i64, i64};
-      TypeRef func_type = _function_type(p8, params, 2, 0);
-      calloc_func = _add_function("calloc", func_type);
-   }
-   TargetData td        = _get_module_data_layout(module);
-   size_t     elem_size = _abi_size_of_type(td, elementType);
-
-   Value      count_i64;
-   unsigned   width = LLVMGetIntTypeWidth(LLVMTypeOf(count));
-   if (width < 64)
-      count_i64 = LLVMBuildZExt(builder, count, i64, "count");
-   else if (width > 64)
-      count_i64 = LLVMBuildTrunc(builder, count, i64, "count");
-   else
-      count_i64 = count;
-
-   Value   size_i64      = _const_int(i64, elem_size, 0);
-   Value   args[]        = {count_i64, size_i64};
-   TypeRef calloc_type = _global_get_value_type(calloc_func);
-   return _build_call2(calloc_type, calloc_func, args, 2, name);
-}
-
-Value get_store_ptr(Token *token)
-{
-   // Regular variable - return its alloca'd address
-   if (!token->is_ref) return token->llvm.elem;
-   // Reference - need to load the pointer it points to
-   TypeRef type     = get_llvm_type(token);
-   TypeRef ptr_type = LLVMPointerType(type, 0);
-   return _build_load2(ptr_type, token->llvm.elem, "store_ptr");
-}
-
-Value struct_field_ptr(Token *struct_tok, int field_index, char *name)
-{
-   TypeRef struct_type = get_llvm_type(struct_tok);   // the struct's LLVM type
-   Value   indices[]   =
-   {
-      LLVMConstInt(i32, 0, 0),            // deref the alloca pointer
-      LLVMConstInt(i32, field_index, 0),  // pick the field
-   };
-   return _build_gep2(struct_type, struct_tok->llvm.elem, indices, 2, name);
-}
-
-void hoist_allocas(Node *node)
-{
-   if (!node) return;
-   Token *tok = node->token;
-
-   // don't recurse into nested functions
-   if (tok->type == FDEC) return;
-
-   if (includes(tok->type, INT, LONG, SHORT, CHARS, CHAR, BOOL, ARRAY_TYPE, 0) && tok->is_dec)
-   {
-      if (!tok->llvm.elem)
-         _alloca(tok);
-   }
-   else if (tok->type == STRUCT_CALL && tok->is_dec && !tok->is_ref)
-   {
-      if (!tok->llvm.elem)
+      const char *s = tok->Chars.value;
+      for (int i = 0; s[i]; i++)
       {
-         TypeRef struct_type = get_llvm_type(tok);
-         tok->llvm.elem = _build_alloca(struct_type, tok->name);
+         if (s[i] == '%')
+         {
+            fmt[(*fpos)++] = '%'; // double % for printf
+            fmt[(*fpos)++] = '%';
+         }
+         else if (s[i] == '\\' && s[i + 1])
+         {
+            switch (s[++i])
+            {
+            case 'n':  fmt[(*fpos)++] = '\n'; break;
+            case 't':  fmt[(*fpos)++] = '\t'; break;
+            case 'r':  fmt[(*fpos)++] = '\r'; break;
+            case '\\': fmt[(*fpos)++] = '\\'; break;
+            case '"':  fmt[(*fpos)++] = '"';  break;
+            default:   fmt[(*fpos)++] = '\\'; fmt[(*fpos)++] = s[i]; break;
+            }
+         }
+         else
+            fmt[(*fpos)++] = s[i];
       }
+      return;
    }
 
-   if (node->left)  hoist_allocas(node->left);
-   if (node->right) hoist_allocas(node->right);
-   for (int i = 0; i < node->cpos; i++)
-      hoist_allocas(node->children[i]);
+   switch (type)
+   {
+   case INT: case SHORT: case BOOL:
+      fmt[(*fpos)++]   = '%'; fmt[(*fpos)++] = 'd';
+      args[(*nargs)++] = _build_load2(get_llvm_type(tok), tok->llvm.elem, tok->name ? tok->name : "");
+      break;
+   case LONG:
+      fmt[(*fpos)++]   = '%'; fmt[(*fpos)++] = 'l';
+      fmt[(*fpos)++]   = 'l'; fmt[(*fpos)++] = 'd';
+      args[(*nargs)++] = _build_load2(get_llvm_type(tok), tok->llvm.elem, tok->name ? tok->name : "");
+      break;
+   case CHAR:
+      fmt[(*fpos)++]   = '%'; fmt[(*fpos)++] = 'c';
+      args[(*nargs)++] = _build_load2(get_llvm_type(tok), tok->llvm.elem, tok->name ? tok->name : "");
+      break;
+   case CHARS:
+      fmt[(*fpos)++]   = '%'; fmt[(*fpos)++] = 's';
+      args[(*nargs)++] = _build_load2(get_llvm_type(tok), tok->llvm.elem, tok->name ? tok->name : "");
+      break;
+   case FLOAT:
+      fmt[(*fpos)++] = '%'; fmt[(*fpos)++] = 'f';
+      {
+         Value v = _build_load2(get_llvm_type(tok), tok->llvm.elem, tok->name ? tok->name : "");
+         args[(*nargs)++] = LLVMBuildFPExt(builder, v, LLVMDoubleTypeInContext(context), "f2d");
+      }
+      break;
+   case STRUCT_CALL:
+   {
+      fmt[(*fpos)++] = '{';
+      fmt[(*fpos)++] = ' ';
+      Node *sd = tok->Struct.ptr;
+      for (int i = 0; i < sd->cpos; i++)
+      {
+         Token *field = sd->children[i]->token;
+         int    flen  = strlen(field->name);
+         memcpy(fmt + *fpos, field->name, flen); *fpos += flen;
+         fmt[(*fpos)++] = ':'; fmt[(*fpos)++] = ' ';
+         Token ftok = *field;
+         ftok.llvm.elem = struct_field_ptr(tok, i, field->name);
+         append_output_arg(&ftok, fmt, fpos, args, nargs);
+         if (i < sd->cpos - 1) { fmt[(*fpos)++] = ','; fmt[(*fpos)++] = ' '; }
+      }
+      fmt[(*fpos)++] = ' ';
+      fmt[(*fpos)++] = '}';
+      break;
+   }
+   default:
+      fmt[(*fpos)++] = '?';
+      break;
+   }
 }
 
 void gen_asm(Node *node)
@@ -1186,7 +1238,6 @@ void gen_asm(Node *node)
    if (check(node->token->llvm.is_set, "already set")) return;
    switch (node->token->type)
    {
-#if 0
    case STRUCT_CALL:
    {
       if (node->token->is_dec)
@@ -1199,20 +1250,18 @@ void gen_asm(Node *node)
          }
          else
          {
+            _alloca(node->token);
             TypeRef struct_type = get_llvm_type(node->token);
             _build_store(LLVMConstNull(struct_type), node->token->llvm.elem);
 
-            Node *src = node->token->Struct.ptr;
-            if (src->token->is_init)
+            Node *src     = node->token->Struct.ptr;
+            char *qname   = strjoin(src->token->name, ".init", NULL);
+            Value init_fn = _get_named_function(qname);
+            free(qname);
+            if (init_fn)
             {
-               char *qname   = strjoin(src->token->name, ".init", NULL);
-               Value init_fn = _get_named_function(qname);
-               free(qname);
-               if (init_fn)
-               {
-                  Value args[] = { node->token->llvm.elem };
-                  _build_call2(_global_get_value_type(init_fn), init_fn, args, 1, "");
-               }
+               Value args[] = { node->token->llvm.elem };
+               _build_call2(_global_get_value_type(init_fn), init_fn, args, 1, "");
             }
          }
          node->token->is_dec = false;
@@ -1220,13 +1269,14 @@ void gen_asm(Node *node)
       }
       break;
    }
-#endif
    case INT: case LONG: case SHORT: case CHARS:
    case CHAR: case BOOL: case ARRAY_TYPE:
    {
       if (node->token->is_dec)
       {
          _alloca(node->token);
+         Value defval = _get_default_value(node->token);
+         _build_store(defval, node->token->llvm.elem);
          node->token->is_dec = false;
          return;
       }
@@ -1513,7 +1563,7 @@ void gen_asm(Node *node)
       // debug("================================\n");
       // pnode(node, "");
       // debug("\n================================\n");
-      enter_scoop(node);
+      enter_scope(node);
       TypeRef retType;
       if (node->token->retType == STRUCT_CALL && node->token->is_ref)
          retType = _pointer_type(get_llvm_type(node->token), 0);
@@ -1602,6 +1652,37 @@ void gen_asm(Node *node)
             LLVMBuildStore(builder, param, param_token->llvm.elem);
          }
 
+         // Auto-insert nested struct field init calls before user body
+         {
+            int  flen       = strlen(fname);
+            bool is_init_fn = flen > 5 && strcmp(fname + flen - 5, ".init") == 0;
+            if (is_init_fn && fixed_count >= 1)
+            {
+               Token *self_tok = node->left->children[0]->token;
+               if (self_tok->type == STRUCT_CALL && self_tok->is_ref)
+               {
+                  Node   *sd       = self_tok->Struct.ptr;
+                  TypeRef st_type  = sd->token->llvm.stType;
+                  TypeRef ptr_type = _pointer_type(st_type, 0);
+                  Value   self_ptr = _build_load2(ptr_type, self_tok->llvm.elem, "self");
+                  for (int i = 0; i < sd->cpos; i++)
+                  {
+                     Token *field = sd->children[i]->token;
+                     if (field->type != STRUCT_CALL) continue;
+                     Node  *fsd   = field->Struct.ptr;
+                     char  *qname = strjoin(fsd->token->name, ".init", NULL);
+                     Value  ffn   = _get_named_function(qname);
+                     free(qname);
+                     if (!ffn) continue;
+                     Value indices[] = { _const_int(i32, 0, 0), _const_int(i32, i, 0) };
+                     Value field_ptr = _build_gep2(st_type, self_ptr, indices, 2, field->name);
+                     Value args[]    = { field_ptr };
+                     _build_call2(_global_get_value_type(ffn), ffn, args, 1, "");
+                  }
+               }
+            }
+         }
+
          #if USING_HOIST
          for (int i = 0; i < node->cpos; i++)
             hoist_allocas(node->children[i]);
@@ -1613,14 +1694,15 @@ void gen_asm(Node *node)
             if (_get_basic_block_terminator(_get_insert_block()))
                break;
          }
+
       }
-      exit_scoop();
+      exit_scope();
       di_current_scope = di_compile_unit;
       break;
    }
    case WHILE:
    {
-      enter_scoop(node);
+      enter_scope(node);
       Block start = _append_block("while.start");
       Block then  = _append_block("while.then");
       Block end   = _append_block("while.end");
@@ -1647,12 +1729,12 @@ void gen_asm(Node *node)
       _branch(start);
 
       _position_at(end);
-      exit_scoop();
+      exit_scope();
       break;
    }
    case IF:
    {
-      enter_scoop(node);
+      enter_scope(node);
 
       Block if_start = _append_block("if.start");
       Block end      = _append_block("if.end");
@@ -1725,16 +1807,16 @@ void gen_asm(Node *node)
          curr = curr->right;
       }
       _position_at(end);
-      exit_scoop();
+      exit_scope();
       break;
    }
    case BREAK:
    {
-      for (int i = scoop_pos; i > 0; i--)
+      for (int i = scope_pos; i > 0; i--)
       {
-         if (Gscoop[i]->token->type == WHILE)
+         if (Gscope[i]->token->type == WHILE)
          {
-            _branch(Gscoop[i]->token->llvm.end);
+            _branch(Gscope[i]->token->llvm.end);
             return;
          }
       }
@@ -1743,11 +1825,11 @@ void gen_asm(Node *node)
    }
    case CONTINUE:
    {
-      for (int i = scoop_pos; i > 0; i--)
+      for (int i = scope_pos; i > 0; i--)
       {
-         if (Gscoop[i]->token->type == WHILE)
+         if (Gscope[i]->token->type == WHILE)
          {
-            _branch(Gscoop[i]->token->llvm.start);
+            _branch(Gscope[i]->token->llvm.start);
             return;
          }
       }
@@ -1756,6 +1838,48 @@ void gen_asm(Node *node)
    }
    case RETURN:
    {
+      emit_scope_clean(scope, 0);
+
+      // Auto-insert nested field clean calls for .clean methods before return
+      {
+         Node *fdec = NULL;
+         for (int i = scope_pos; i >= 0; i--)
+            if (Gscope[i] && Gscope[i]->token->type == FDEC)
+            { fdec = Gscope[i]; break; }
+         if (fdec)
+         {
+            char *fn_name    = fdec->token->name;
+            int   fn_len     = strlen(fn_name);
+            bool  is_clean_f = fn_len > 6 && strcmp(fn_name + fn_len - 6, ".clean") == 0;
+            int   fxd_count  = fdec->left->cpos;
+            if (is_clean_f && fxd_count >= 1)
+            {
+               Token *self_tok = fdec->left->children[0]->token;
+               if (self_tok->type == STRUCT_CALL && self_tok->is_ref)
+               {
+                  Node   *sd       = self_tok->Struct.ptr;
+                  TypeRef st_type  = sd->token->llvm.stType;
+                  TypeRef ptr_type = _pointer_type(st_type, 0);
+                  Value   self_ptr = _build_load2(ptr_type, self_tok->llvm.elem, "self");
+                  for (int i = 0; i < sd->cpos; i++)
+                  {
+                     Token *field = sd->children[i]->token;
+                     if (field->type != STRUCT_CALL) continue;
+                     Node  *fsd   = field->Struct.ptr;
+                     char  *qname = strjoin(fsd->token->name, ".clean", NULL);
+                     Value  ffn   = _get_named_function(qname);
+                     free(qname);
+                     if (!ffn) continue;
+                     Value indices[] = { _const_int(i32, 0, 0), _const_int(i32, i, 0) };
+                     Value field_ptr = _build_gep2(st_type, self_ptr, indices, 2, field->name);
+                     Value args[]    = { field_ptr };
+                     _build_call2(_global_get_value_type(ffn), ffn, args, 1, "");
+                  }
+               }
+            }
+         }
+      }
+
       if (node->left->token->type != VOID)
       {
          gen_asm(node->left);
@@ -1763,9 +1887,9 @@ void gen_asm(Node *node)
 
          // Find the enclosing FDEC to check its return type
          Node *fdec = NULL;
-         for (int i = scoop_pos; i >= 0; i--)
-            if (Gscoop[i] && Gscoop[i]->token->type == FDEC)
-            { fdec = Gscoop[i]; break; }
+         for (int i = scope_pos; i >= 0; i--)
+            if (Gscope[i] && Gscope[i]->token->type == FDEC)
+            { fdec = Gscope[i]; break; }
 
          bool fdec_returns_ref    = fdec && fdec->token->is_ref;
          bool fdec_returns_struct = fdec && fdec->token->retType == STRUCT_CALL;
@@ -1847,8 +1971,70 @@ void gen_asm(Node *node)
       int      j     = 0;
       for (int i = 0; i < pos; i++)
          types[j++] = get_llvm_type(node->children[i]->token);
-      node->token->llvm.stType = _struct_type_in_context(types, j, 0);
+      char *struct_name = strjoin("struct.", node->token->name, NULL);
+      node->token->llvm.stType = _named_struct_type(struct_name, types, j, 0);
+      free(struct_name);
       free(types);
+
+      TypeRef st_type     = node->token->llvm.stType;
+      TypeRef ptr_type    = _pointer_type(st_type, 0);
+      TypeRef lc_params[] = { ptr_type };
+      TypeRef lc_fn_type  = _function_type(vd, lc_params, 1, 0);
+
+      if (!node->token->is_init)
+      {
+         char *fname = strjoin(node->token->name, ".init", NULL);
+         Value fn    = _add_function(fname, lc_fn_type);
+         free(fname);
+         Block entry = _append_basic_block_in_context(fn, "entry");
+         _position_at(entry);
+         LLVMSetCurrentDebugLocation2(builder, NULL);
+         Value self = LLVMGetParam(fn, 0);
+         LLVMBuildStore(builder, LLVMConstNull(st_type), self);
+         for (int i = 0; i < node->cpos; i++)
+         {
+            Token *field = node->children[i]->token;
+            if (field->type != STRUCT_CALL) continue;
+            Node  *fsd   = field->Struct.ptr;
+            char  *qname = strjoin(fsd->token->name, ".init", NULL);
+            Value  ffn   = _get_named_function(qname);
+            free(qname);
+            if (!ffn) continue;
+            Value indices[] = { _const_int(i32, 0, 0), _const_int(i32, i, 0) };
+            Value field_ptr = _build_gep2(st_type, self, indices, 2, field->name);
+            Value args[]    = { field_ptr };
+            _build_call2(_global_get_value_type(ffn), ffn, args, 1, "");
+         }
+         LLVMBuildRetVoid(builder);
+         node->token->is_init = true;
+      }
+
+      if (!node->token->is_clean)
+      {
+         char *fname = strjoin(node->token->name, ".clean", NULL);
+         Value fn    = _add_function(fname, lc_fn_type);
+         free(fname);
+         Block entry = _append_basic_block_in_context(fn, "entry");
+         _position_at(entry);
+         LLVMSetCurrentDebugLocation2(builder, NULL);
+         Value self = LLVMGetParam(fn, 0);
+         for (int i = 0; i < node->cpos; i++)
+         {
+            Token *field = node->children[i]->token;
+            if (field->type != STRUCT_CALL) continue;
+            Node  *fsd   = field->Struct.ptr;
+            char  *qname = strjoin(fsd->token->name, ".clean", NULL);
+            Value  ffn   = _get_named_function(qname);
+            free(qname);
+            if (!ffn) continue;
+            Value indices[] = { _const_int(i32, 0, 0), _const_int(i32, i, 0) };
+            Value field_ptr = _build_gep2(st_type, self, indices, 2, field->name);
+            Value args[]    = { field_ptr };
+            _build_call2(_global_get_value_type(ffn), ffn, args, 1, "");
+         }
+         LLVMBuildRetVoid(builder);
+         node->token->is_clean = true;
+      }
 
       for (int i = 0; i < node->mpos; i++)
          gen_asm(node->methods[i]);
@@ -1941,10 +2127,23 @@ void gen_asm(Node *node)
          element_type         = i8;
          node->token->retType = CHAR;
       }
+      else if (left_elem_type == ARRAY_TYPE || left_elem_type == ARRAY)
+      {
+         Token tmp = {.type = node->left->token->Array.elem_type};
+         element_type         = get_llvm_type(&tmp);
+         node->token->retType = node->left->token->Array.elem_type;
+      }
+      else if (node->left->token->type == HEAP || node->left->token->type == ARRAY)
+      {
+         check(1, "hello");
+         Token tmp = {.type = node->left->token->Array.elem_type};
+         element_type         = get_llvm_type(&tmp);
+         node->token->retType = node->left->token->Array.elem_type;
+      }
       else
       {
-         element_type         = get_llvm_type(left->token);
-         node->token->retType = left->token->type;
+         element_type         = get_llvm_type(node->left->token);
+         node->token->retType = node->left->token->type;
       }
 
       // Add bounds checking if enabled
@@ -2047,6 +2246,43 @@ void gen_asm(Node *node)
       }
       break;
    }
+   case OUTPUT:
+   {
+      int    argc = node->left->cpos;
+      Node **argv = node->left->children;
+
+      // Compute format string capacity: literals + format specifiers + struct expansion
+      int fmt_cap = 64;
+      for (int i = 0; i < argc; i++)
+         if (argv[i]->token->type == CHARS && !argv[i]->token->name)
+            fmt_cap += strlen(argv[i]->token->Chars.value) * 2 + 4;
+         else
+            fmt_cap += 128;
+
+      char  *fmt   = allocate(fmt_cap, 1);
+      Value *args  = allocate(256, sizeof(Value));
+      int    fpos  = 0;
+      int    nargs = 0;
+
+      for (int i = 0; i < argc; i++)
+      {
+         gen_asm(argv[i]);
+         append_output_arg(argv[i]->token, fmt, &fpos, args, &nargs);
+      }
+      fmt[fpos] = '\0';
+
+      Value   printf_fn = _get_named_function("printf");
+      TypeRef printf_ft = _global_get_value_type(printf_fn);
+      // Follow the language's variadic calling convention: insert arg count between
+      // fixed params and variadic args — same as FCALL does for variadic functions
+      Value *call_args = allocate(nargs + 3, sizeof(Value));
+      call_args[0] = LLVMBuildGlobalStringPtr(builder, fmt, "output_fmt");
+      call_args[1] = _const_int(i32, nargs, 0);
+      memcpy(call_args + 2, args, nargs * sizeof(Value));
+      LLVMBuildCall2(builder, printf_ft, printf_fn, call_args, nargs + 2, "");
+      free(fmt); free(args); free(call_args);
+      break;
+   }
    default:
       pnode(node, "");
       todo(1, "handle this case %s", to_string(node->token->type));
@@ -2086,6 +2322,7 @@ void gen_ir(Node * node)
             free(qname);
             if (init_fn) init_fn->token->used++;
          }
+
       }
       break;
    }
@@ -2177,18 +2414,18 @@ void gen_ir(Node * node)
    }
    case WHILE:
    {
-      enter_scoop(node);
+      enter_scope(node);
       gen_ir(node->left); // condition
       node->left->token->used++;
       // code bloc
       for (int i = 0; i < node->cpos; i++) gen_ir(node->children[i]);
-      exit_scoop();
+      exit_scope();
       node->token->used++;
       break;
    }
    case IF:
    {
-      enter_scoop(node);
+      enter_scope(node);
       Node *curr = node;
       while (curr && includes(curr->token->type, IF, ELIF, ELSE, 0))
       {
@@ -2204,14 +2441,14 @@ void gen_ir(Node * node)
          curr = curr->right;
       }
 
-      exit_scoop();
+      exit_scope();
       node->token->used++;
       break;
    }
    case FDEC:
    {
       new_function(node);
-      enter_scoop(node);
+      enter_scope(node);
 
       // parameters
       Node **params = (node->left ? node->left->children : NULL);
@@ -2228,7 +2465,7 @@ void gen_ir(Node * node)
          Node *child = node->children[i];
          gen_ir(child);
       }
-      exit_scoop();
+      exit_scope();
       break;
    }
    case FCALL:
@@ -2296,6 +2533,21 @@ void gen_ir(Node * node)
                          "'%s': ref parameter requires a named variable",
                          dec_args->children[i]->token->name))
                   break;
+
+            Type param_type   = dec_args->children[i]->token->type;
+            Type arg_type     = src->type;
+            bool param_is_int = includes(param_type, INT, LONG, SHORT, CHAR, 0);
+            bool arg_is_int   = includes(arg_type,   INT, LONG, SHORT, CHAR, 0);
+            if (param_is_int && arg_is_int && param_type != arg_type)
+            {
+               Token *as_tok   = new_token(AS, src->space);
+               as_tok->retType = param_type;
+               Node  *tgt_node = new_node(new_token(param_type, src->space));
+               Node  *as_node  = new_node(as_tok);
+               as_node->left          = carg;
+               as_node->right         = tgt_node;
+               call_args->children[i] = as_node;
+            }
          }
       }
       free_node(func);
@@ -2397,6 +2649,16 @@ void gen_ir(Node * node)
       if (node->left->token->type == STRUCT_CALL)
          node->token->Struct.ptr = node->left->token->Struct.ptr;
       node->left->token->used++;
+      break;
+   }
+   case OUTPUT:
+   {
+      for (int i = 0; i < node->left->cpos; i++)
+         gen_ir(node->left->children[i]);
+      // output() compiles to printf — ensure printf is not dead-code-eliminated
+      Node *printf_node = get_function("printf");
+      if (printf_node) printf_node->token->used++;
+      node->token->retType = VOID;
       break;
    }
    case TYPEOF: case SIZEOF:
@@ -2643,7 +2905,7 @@ Token *parse_token(char *filename, int line, char *input, int s, int e,  Type ty
       struct { char *name; Type type; } keywords2[] =
       {
          {"and", AND}, {"or", OR}, {"is", EQUAL},
-         {"not", NOT}, {"typeof", TYPEOF}, {"sizeof", SIZEOF},
+         {"not", NOT}, {"typeof", TYPEOF}, {"sizeof", SIZEOF}, {"output", OUTPUT},
          {"stack", STACK}, {"heap", HEAP}, {"array", ARRAY_TYPE},
          {0, 0},
       };
@@ -2839,24 +3101,24 @@ Node *add_child(Node *node, Node *child)
    return child;
 }
 
-void enter_scoop(Node *node)
+void enter_scope(Node *node)
 {
-   debug(CYAN "Enter Scoop: %k index %d\n" RESET, node->token, scoop_pos + 1);
-   Gscoop = (Node**)resize_array(
-      (void**)Gscoop,
-      &scoop_len, scoop_pos, sizeof(Node*));
-   scoop_pos++;
-   Gscoop[scoop_pos] = node;
-   scoop             = Gscoop[scoop_pos];
+   debug(CYAN "Enter Scope: %k index %d\n" RESET, node->token, scope_pos + 1);
+   Gscope = (Node**)resize_array(
+      (void**)Gscope,
+      &scope_len, scope_pos, sizeof(Node*));
+   scope_pos++;
+   Gscope[scope_pos] = node;
+   scope             = Gscope[scope_pos];
 }
 
-void exit_scoop()
+void exit_scope()
 {
-   if (check(scoop_pos < 0, "No active scoop to exit")) return;
-   debug("%sExit Scoop: %k index %d%s\n", CYAN, Gscoop[scoop_pos]->token, scoop_pos, RESET);
-   Gscoop[scoop_pos] = NULL;
-   scoop_pos--;
-   scoop             = Gscoop[scoop_pos];
+   if (check(scope_pos < 0, "No active scope to exit")) return;
+   debug("%sExit Scope: %k index %d%s\n", CYAN, Gscope[scope_pos]->token, scope_pos, RESET);
+   Gscope[scope_pos] = NULL;
+   scope_pos--;
+   scope             = Gscope[scope_pos];
 }
 
 bool includes(Type to_find, ...)
@@ -2897,7 +3159,7 @@ char *to_string(Type type)
       [GREAT]      = "GT", [LESS_EQUAL] = "LE", [NOT] = "NOT",
       [GREAT_EQUAL]= "GE", [AND] = "AND", [OR] = "OR",
       [DOTS]       = "DOTS",  [PROTO] = "PROT", [VARIADIC] = "VAR",
-      [TYPEOF]     = "TYPEOF", [SIZEOF] = "SIZEOF", [ARGS] = "ARGS",
+      [TYPEOF]     = "TYPEOF", [SIZEOF] = "SIZEOF", [OUTPUT] = "OUTPUT", [ARGS] = "ARGS",
       [CHILDREN]   = "CHILDREN",
       [AS]         = "AS", [STACK] = "STACK", [HEAP] = "HEAP",
       [ARRAY_TYPE] = "ARRAY_TYPE",
@@ -2945,23 +3207,23 @@ void add_struct(Node *b, Node *node)
 
 Node *new_struct(Node *node)
 {
-   debug(CYAN "new struct [%s] in scoop %k\n" RESET, node->token->name, scoop->token);
-   for (int i = 0; i < scoop->spos; i++)
+   debug(CYAN "new struct [%s] in scope %k\n" RESET, node->token->name, scope->token);
+   for (int i = 0; i < scope->spos; i++)
    {
-      Token *curr = scoop->structs[i]->token;
+      Token *curr = scope->structs[i]->token;
       bool   cond = (strcmp(curr->name, node->token->name) == 0);
       check(cond, "Redefinition of %s", node->token->name);
    }
-   add_struct(scoop, node);
+   add_struct(scope, node);
    return node;
 }
 
 Node *get_struct(char *name)
 {
-   debug(CYAN "get struct [%s] from scoop %k\n"RESET, name, scoop->token);
-   for (int j = scoop_pos; j > 0; j--)
+   debug(CYAN "get struct [%s] from scope %k\n"RESET, name, scope->token);
+   for (int j = scope_pos; j > 0; j--)
    {
-      Node *node = Gscoop[j];
+      Node *node = Gscope[j];
       todo(node == NULL, RED "Error accessing NULL, %d"RESET, j);
       for (int i = 0; i < node->spos; i++)
          if (strcmp(node->structs[i]->token->name, name) == 0)
@@ -2998,26 +3260,26 @@ void add_variable(Node *b, Token *token)
 
 Token *new_variable(Token *token)
 {
-   debug(CYAN "new variable [%k] in scoop %k\n" RESET, token, scoop->token);
-   for (int i = 0; i < scoop->vpos; i++)
+   debug(CYAN "new variable [%k] in scope %k\n" RESET, token, scope->token);
+   for (int i = 0; i < scope->vpos; i++)
    {
-      Token *curr = scoop->variables[i];
+      Token *curr = scope->variables[i];
       bool   cond = (strcmp(curr->name, token->name) == 0);
       check(cond, "Redefinition of %s", token->name);
    }
-   add_variable(scoop, token);
+   add_variable(scope, token);
    return token;
 }
 
 Token *get_variable(char *name)
 {
-   debug(CYAN "get variable [%s] from scoop %k\n" RESET, name, scoop->token);
-   for (int j = scoop_pos; j > 0; j--)
+   debug(CYAN "get variable [%s] from scope %k\n" RESET, name, scope->token);
+   for (int j = scope_pos; j > 0; j--)
    {
-      Node *scoop = Gscoop[j];
-      for (int i = 0; i < scoop->vpos; i++)
-         if (strcmp(scoop->variables[i]->name, name) == 0)
-            return scoop->variables[i];
+      Node *scope = Gscope[j];
+      for (int i = 0; i < scope->vpos; i++)
+         if (strcmp(scope->variables[i]->name, name) == 0)
+            return scope->variables[i];
    }
    check(1, "%s not found", name);
    return syntax_error()->token;
@@ -3033,24 +3295,24 @@ void add_function(Node *b, Node *node)
 
 Node *new_function(Node *node)
 {
-   for (int i = 0; i < scoop->fpos; i++)
+   for (int i = 0; i < scope->fpos; i++)
    {
-      Node *func = scoop->functions[i];
+      Node *func = scope->functions[i];
       bool  cond = strcmp(func->token->name, node->token->name) == 0;
       check(cond, "Redefinition of %s", node->token->name);
    }
-   add_function(scoop, node);
+   add_function(scope, node);
    return node;
 }
 
 Node *get_function(char *name)
 {
-   for (int j = scoop_pos; j > 0; j--)
+   for (int j = scope_pos; j > 0; j--)
    {
-      Node *scoop = Gscoop[j];
-      for (int i = 0; i < scoop->fpos; i++)
-         if (strcmp(scoop->functions[i]->token->name, name) == 0)
-            return scoop->functions[i];
+      Node *scope = Gscope[j];
+      for (int i = 0; i < scope->fpos; i++)
+         if (strcmp(scope->functions[i]->token->name, name) == 0)
+            return scope->functions[i];
    }
    check(1, "'%s' Not found", name);
    return syntax_error();
@@ -3123,18 +3385,6 @@ void finalize(char *output)
    LLVMInitializeNativeAsmPrinter();
 
    LLVMPassBuilderOptionsRef options = LLVMCreatePassBuilderOptions();
-
-   // if (enable_asan)
-   // {
-   //    // LLVMErrorRef err = LLVMRunPasses(module, "asan-module,asan", NULL, options);
-   //    LLVMErrorRef err = LLVMRunPasses(module, "asan,asan-stack", NULL, options);
-   //    if (err)
-   //    {
-   //       char *msg = LLVMGetErrorMessage(err);
-   //       fprintf(stderr, RED "ASan Error: %s\n" RESET, msg);
-   //       LLVMDisposeErrorMessage(msg);
-   //    }
-   // }
 
    if (passes)
    {

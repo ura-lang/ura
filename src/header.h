@@ -60,8 +60,7 @@ typedef struct _IO_FILE *File;
 #define check(cond, fmt, ...) \
         check_error(FILE, FUNC, LINE, cond, fmt, ## __VA_ARGS__)
 #define todo(cond, fmt, ...)                                          \
-        if (check_error(FILE, FUNC, LINE, cond, fmt, ## __VA_ARGS__)) \
-        exit(1);
+        if (check_error(FILE, FUNC, LINE, cond, fmt, ## __VA_ARGS__)) exit(1);
 #define seg() raise(SIGSEGV)
 #define expect_token(type, fmt, ...)          \
         {                                     \
@@ -170,7 +169,7 @@ enum Type
    // Functions
    FDEC, FCALL, PROTO, ARGS, CHILDREN,
    // Built-ins
-   STACK, HEAP, TYPEOF, SIZEOF, DEFAULT, SYNTAX_ERROR,
+   STACK, HEAP, TYPEOF, SIZEOF, OUTPUT, DEFAULT, SYNTAX_ERROR,
    // Bitwise
    BAND, BOR, BXOR, BNOT, LSHIFT, RSHIFT,
    // end
@@ -232,6 +231,7 @@ struct Token
    bool is_variadic;
    bool is_proto;
    bool is_init;
+   bool is_clean;
    bool is_method_call;
 
    bool ir_bound;
@@ -289,29 +289,29 @@ struct Node
 // ----------------------------------------------------------------------------
 // Globals
 // ----------------------------------------------------------------------------
-extern bool    found_error;
+extern bool             found_error;
 
-extern Token **tokens;
-extern int     tk_pos;
-extern int     tk_len;
+extern Token          **tokens;
+extern int              tk_pos;
+extern int              tk_len;
 
-extern Node   *global;
-extern int     exe_pos;
+extern Node            *global;
+extern int              exe_pos;
 
-extern Node  **Gscoop;
-extern Node   *scoop;
-extern int     scoop_len;
-extern int     scoop_pos;
+extern Node           **Gscope;
+extern Node            *scope;
+extern int              scope_len;
+extern int              scope_pos;
 
-extern char  **used_files;
-extern int     used_len;
-extern int     used_pos;
+extern char           **used_files;
+extern int              used_len;
+extern int              used_pos;
 
-extern Context context;
-extern Module  module;
-extern Builder builder;
-extern TypeRef vd, f32, i1, i8, i16, i32, i64, p8, p32;
-extern File    asm_fd;
+extern Context          context;
+extern Module           module;
+extern Builder          builder;
+extern TypeRef          vd, f32, i1, i8, i16, i32, i64, p8, p32;
+extern File             asm_fd;
 
 extern char            *passes;
 extern bool             enable_asan;
@@ -354,8 +354,8 @@ Token *parse_token(char *filename, int line, char *input, int s, int e, Type typ
 void   add_token(Token *token);
 Node  *new_node(Token *token);
 Node  *add_child(Node *node, Node *child);
-void   enter_scoop(Node *node);
-void   exit_scoop();
+void   enter_scope(Node *node);
+void   exit_scope();
 bool   includes(Type to_find, ...);
 void   setName(Token *token, char *name);
 char  *to_string(Type type);
@@ -473,6 +473,7 @@ TypeRef _pointer_type(TypeRef element_ty, unsigned address_space);
 TypeRef _function_type(TypeRef retType, TypeRef *types, int count, int is_variadic);
 TypeRef _array_type(TypeRef element_type, unsigned element_count);
 TypeRef _struct_type_in_context(TypeRef *element_types, unsigned element_count, int packed);
+TypeRef _named_struct_type(char *name, TypeRef *element_types, unsigned element_count, int packed);
 
 Value       _get_named_function(char *name);
 Value       _add_function(char *name, TypeRef function_type);

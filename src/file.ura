@@ -1,8 +1,10 @@
-// builtins/memory/002.ura
+// builtins/c-funcs/001.ura
 use "@/header"
 
 main():
-    str chars = stack[char](20)
-    strcpy(str, "Hello world\n")
-    write(1, str, strlen("Hello world\n"))
+    a int = 10
+    if a == 10:
+        a int = 3
+        output(a, "\n")
+    output(a, "\n")
     return 0

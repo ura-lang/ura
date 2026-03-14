@@ -1,5 +1,6 @@
 # Compiler build output
-build/
+build/*
+!build/ura
 
 # Generated files
 **/*.s
@@ -22,4 +23,6 @@ src/build/
 # Others
 examples.ura
 .vscode
+.vscode-extension
 TMP.md
+.claude
