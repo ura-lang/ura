@@ -1,7 +1,11 @@
-// builtins/typeof/001.ura
-use "@/io"
+// builtins/typeof/001.ura - typeof on hero stats
 
 main():
-    type chars = typeof("hello world\n")
-    printf("type %s\n", type)
-    return 0
+    hp    int   = 100
+    speed float = 1.5
+    name  chars = "Aldric"
+    alive bool  = True
+    output("typeof hp:    ", typeof(hp),    "\n")
+    output("typeof speed: ", typeof(speed), "\n")
+    output("typeof name:  ", typeof(name),  "\n")
+    output("typeof alive: ", typeof(alive), "\n")

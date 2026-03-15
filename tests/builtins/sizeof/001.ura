@@ -1,7 +1,5 @@
-// builtins/sizeof/001.ura
-use "@/io"
+// builtins/sizeof/001.ura - sizeof on dungeon room name string
 
 main():
-    size int = sizeof("hello world\n")
-    printf("size %d\n", size)
-    return 0
+    size int = sizeof("Throne Room\n")
+    output("size ", size, "\n")
