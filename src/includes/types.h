@@ -36,6 +36,8 @@ enum Type
    CHARS, PTR, VARIADIC, REF, ARRAY, ARRAY_TYPE,
    // Structures
    STRUCT_DEF, STRUCT_CALL,
+   // Enums
+   ENUM_DEF, ENUM_CALL,
    // Tuples
    TUPLE, TUPLE_UNPACK,
    // Assignment
@@ -60,6 +62,8 @@ enum Type
    STACK, HEAP, TYPEOF, SIZEOF, OUTPUT, DEFAULT, SYNTAX_ERROR,
    // Bitwise
    BAND, BOR, BXOR, BNOT, LSHIFT, RSHIFT,
+   // Literals
+   NULL_LIT,
    // end
    END,
 };
@@ -73,6 +77,8 @@ struct LLVM
    bool is_loaded;
    Value array_size;
    Value elem;
+   Value dim_sizes[4];
+   int   dim_count;
    Block bloc;
    TypeRef funcType;
    TypeRef stType;
@@ -141,7 +147,7 @@ struct Token
       struct { char *value;} Chars;
       struct { char value;} Char;
       struct { int index; Node *ptr; } Struct;
-      struct { Type elem_type; int depth; } Array;
+      struct { Type elem_type; int depth; Node *struct_ptr; } Array;
       struct { Token *types[8]; int count; } Tuple;
       struct { Node *ptr; } Fcall;
       struct { Token *ptr; Token *start; Token *end; } Statement;

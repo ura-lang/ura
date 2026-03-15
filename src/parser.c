@@ -138,6 +138,11 @@ static Node *parse_var_dec(Token *token)
          tmp->Array.elem_type = elem_type->type;
          tmp->Array.depth     = depth;
          tmp->retType         = ARRAY_TYPE;
+         if (elem_type->type == ID)
+         {
+            Node *sd = get_struct(elem_type->name);
+            if (sd) { tmp->Array.elem_type = STRUCT_CALL; tmp->Array.struct_ptr = sd; }
+         }
       }
       setName(tmp, token->name);
       tmp->is_dec = true;
@@ -175,6 +180,11 @@ static Node *parse_var_dec(Token *token)
                ntype->Array.elem_type = elem_type->type;
                ntype->Array.depth     = depth;
                ntype->retType         = ARRAY_TYPE;
+               if (elem_type->type == ID)
+               {
+                  Node *sd = get_struct(elem_type->name);
+                  if (sd) { ntype->Array.elem_type = STRUCT_CALL; ntype->Array.struct_ptr = sd; }
+               }
             }
             setName(ntype, nname->name);
             ntype->is_dec = true;
@@ -348,6 +358,58 @@ static Node *parse_struct_def(Token *token)
    return node;
 }
 
+// [ENUM_DEF] Name
+// ├──[INT] VariantA  (value=0, is_global)
+// ├──[INT] VariantB  (value=1, is_global)
+// └──...
+static Node *parse_enum_def(Token *token)
+{
+   Token *ename;
+   if (check(!(ename = find(ID, 0)), "expected identifier after enum"))
+      return NULL;
+   if (check(!find(DOTS, 0), "expected ':' after enum name"))
+      return NULL;
+
+   setName(token, ename->name);
+   token->type = ENUM_DEF;
+   Node *node  = new_node(token);
+
+   int counter = 0;
+   while (within(token->space))
+   {
+      Token *var_tok = find(ID, 0);
+      if (!var_tok) break;
+      // Create a synthetic global INT constant for this variant
+      Token *var = allocate(1, sizeof(Token));
+      var->type      = INT;
+      var->name      = strdup(var_tok->name);
+      var->is_global = true;
+      var->is_dec    = true;
+      var->Int.value = counter++;
+      var->line      = var_tok->line;
+      var->filename  = var_tok->filename;
+      new_variable(var);
+      add_child(node, new_node(var));
+      // Consume any commas and additional variants on the same line
+      while (find(COMA, 0))
+      {
+         var_tok = find(ID, 0);
+         if (!var_tok) break;
+         var = allocate(1, sizeof(Token));
+         var->type      = INT;
+         var->name      = strdup(var_tok->name);
+         var->is_global = true;
+         var->is_dec    = true;
+         var->Int.value = counter++;
+         var->line      = var_tok->line;
+         var->filename  = var_tok->filename;
+         new_variable(var);
+         add_child(node, new_node(var));
+      }
+   }
+   return node;
+}
+
 // [IF]
 // ├──left:     condition
 // ├──children: body stmts
@@ -507,6 +569,11 @@ static Node *parse_fdec(Token *token)
             expect_token(RBRA, "expected ] in tuple array type");
             t->Array.elem_type             = et->type;
             t->retType                     = ARRAY_TYPE;
+            if (et->type == ID)
+            {
+               Node *sd = get_struct(et->name);
+               if (sd) { t->Array.elem_type = STRUCT_CALL; t->Array.struct_ptr = sd; }
+            }
             node->token->Tuple.types[tc++] = t;
          }
          else if (tokens[exe_pos]->type == ID)
@@ -635,6 +702,7 @@ Node *prime_node()
 
    if ((token = find(ID, DATA_TYPES, 0))) return parse_var_dec(token);
    if ((token = find(STRUCT_DEF, 0)))     return parse_struct_def(token);
+   if ((token = find(ENUM_DEF, 0)))       return parse_enum_def(token);
    if ((token = find(IF, 0)))             return parse_if(token);
 
    if ((token = find(WHILE, 0)))
@@ -672,8 +740,18 @@ Node *prime_node()
       node->token->retType         = ARRAY;
       node->token->Array.elem_type = elem_type->type;
       node->token->Array.depth     = depth;
+      if (elem_type->type == ID)
+      {
+         Node *sd = get_struct(elem_type->name);
+         if (sd) { node->token->Array.elem_type = STRUCT_CALL; node->token->Array.struct_ptr = sd; }
+      }
 
-      node->left = expr_node();
+      for (int i = 0; i < depth; i++)
+      {
+         add_child(node, expr_node());
+         if (i < depth - 1)
+            expect_token(COMA, "expected , between dimensions");
+      }
       expect_token(RPAR, "expected ) after stack size");
       return node;
    }
@@ -728,7 +806,7 @@ Node *prime_node()
       expect_token(RPAR, "expected right )");
       return node;
    }
-
+   debug("%k\n", tokens[exe_pos - 1]);
    check(1, "Unexpected token has type %s line %d", to_string(tokens[exe_pos]->type), tokens[exe_pos]->line);
    return syntax_error();
 }
