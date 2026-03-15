@@ -1,10 +1,8 @@
-// tuples/001.ura - basic tuple return and unpack
-use "@/io"
-
-fn swap(a int, b int) (int, int):
-    return b, a
+// output/001.ura - basic output: strings, ints, floats, bools
 
 main():
-    x int, y int = swap(3, 7)
-    printf("%d %d\n", x, y)
-
+    output("=== Aldric enters the dungeon ===\n")
+    output("Floor: ", 1, "\n")
+    output("Alive: ", True, "\n")
+    output("Speed: ", 1.5, "\n")
+    output("Ready to fight!\n")
