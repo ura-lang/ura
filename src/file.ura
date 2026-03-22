@@ -1,15 +1,21 @@
-// builtins/c-funcs/001.ura - printf: hero stats with format strings
+// variables/006.ura 
 
 use "@/header"
 
-main():
-    name  chars = "Aldric"
-    hp    int   = 100
-    grade char  = 'S'
-    speed float = 1.75
+fn find_weapon(chest int) chars:
+    if chest == 1: return "Iron Sword"
+    if chest == 2: return "Magic Staff"
+    return null   // chest is empty
 
-    printf("Hero:  %s\n",  name)
-    printf("HP:    %d\n",  hp)
-    printf("Grade: %c\n",  grade)
-    printf("Speed: %f\n",  speed)
-    printf("%s — HP %d, Grade %c\n", name, hp, grade)
+main():
+    loot chars = find_weapon(1)
+    if loot != null:
+        output("Found: ", loot, "\n")
+    else:
+        output("Chest is empty\n")
+
+    loot = find_weapon(99)
+    if loot != null:
+        output("Found: ", loot, "\n")
+    else:
+        output("Chest is empty\n")
