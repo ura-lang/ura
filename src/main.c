@@ -29,6 +29,9 @@ bool             enable_san;
 bool             enable_debug = true;
 char            *argv0;
 char            *ura_lib;
+char           **module_paths;
+int              mp_count;
+int              mp_size;
 int              calling_use;
 char            *current_gen_module;
 
@@ -308,6 +311,7 @@ Token *parse_token(char *filename, int line, char *input, int s, int e, Type typ
 void tokenize(char *file_name, int default_space) {
 	if (found_error) return;
 	char *filename = realpath(file_name, NULL);
+	if (check(!filename, "openning %s", file_name)) return;
 	File  file     = fopen(filename, "r");
 	if (check(!file, "openning %s", file_name)) return;
 	fseek(file, 0, SEEK_END);
@@ -409,12 +413,21 @@ void tokenize(char *file_name, int default_space) {
 				free(use);
 				use = tmp;
 				if (use[0] == '@') {
-					tmp = strjoin(ura_lib, "/", use + 1);
+					// Try each -L<path> in order, fall back to URA_LIB.
+					char *resolved = NULL;
+					for (int mi = 0; mi < mp_count && !resolved; mi++) {
+						char *cand = strjoin(module_paths[mi], "/", use + 1);
+						if (access(cand, R_OK) == 0) resolved = cand;
+						else                          free(cand);
+					}
+					if (!resolved) resolved = strjoin(ura_lib, "/", use + 1);
 					free(use);
-					use = tmp;
+					use = resolved;
 				} else if (use[0] != '/') {
-					char *dir_name = dirname(file_name);
-					tmp            = strjoin(dir_name, "/", use);
+					char *path_copy = strdup(file_name);
+					char *dir_name  = dirname(path_copy);
+					tmp             = strjoin(dir_name, "/", use);
+					free(path_copy);
 					free(use);
 					use = tmp;
 				}
@@ -4802,6 +4815,10 @@ int main(int argc, char **argv) {
 		else if (strcmp(argv[i], "-o") == 0)        {
 			check(i + 1 >= argc, "-o requires an argument");
 			output = argv[++i];
+		} else if (strcmp(argv[i], "-L") == 0) {
+			check(i + 1 >= argc, "-L requires an argument");
+			resize_array(module_paths, char *, mp_size, mp_count);
+			module_paths[mp_count++] = argv[++i];
 		} else if (argv[i][0] != '-' && strlen(argv[i]) > 4 &&
 		           strcmp(argv[i] + strlen(argv[i]) - 4, ".ura") == 0) {
 			resize_array(src_files, char *, src_size, src_count);
