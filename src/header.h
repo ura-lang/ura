@@ -51,7 +51,7 @@ typedef struct _IO_FILE *File;
 #define TAB      3
 #define AST      1
 #define IR       1
-#define OPTIMIZE 0
+#define OPTIMIZE 1
 #define ASM      1
 
 #define CHECK(cond, fmt, ...) _check(FILE, FUNC, LINE, cond, fmt, ##__VA_ARGS__)
@@ -60,20 +60,28 @@ typedef struct _IO_FILE *File;
 #define debug(fmt, ...)                                                                            \
 	if (enable_debug) _debug(fmt, ##__VA_ARGS__)
 #define SEG() raise(SIGSEGV)
-#define EXPECT_TOKEN(type, fmt, ...)                                                               \
+// EXPECT_TOKEN: report the error, recover to the anchor's indent so
+// the OUTER loop (e.g. fdec_body's statement loop, the top-level loop)
+// can keep parsing. This function still returns the SYNTAX_ERROR
+// sentinel — its own construct couldn't complete — but the recovery
+// puts exe_count somewhere safe so the caller's next iteration
+// doesn't trip on the same broken tokens.
+#define EXPECT_TOKEN(anchor, type, fmt, ...)                                                       \
 	{                                                                                               \
 		Token *find_token = find(type, 0);                                                           \
 		if (!find_token) {                                                                           \
-			CHECK(1, fmt, ##__VA_ARGS__);                                                             \
+			parse_error(anchor, fmt, ##__VA_ARGS__);                                                  \
+			parser_recover((anchor)->space);                                                          \
 			return syntax_error();                                                                    \
 		}                                                                                            \
 	}
 
-#define EXPECT_TOKEN_VOID(type, fmt, ...)                                                          \
+#define EXPECT_TOKEN_VOID(anchor, type, fmt, ...)                                                  \
 	{                                                                                               \
 		Token *find_token = find(type, 0);                                                           \
 		if (!find_token) {                                                                           \
-			CHECK(1, fmt, ##__VA_ARGS__);                                                             \
+			parse_error(anchor, fmt, ##__VA_ARGS__);                                                  \
+			parser_recover((anchor)->space);                                                          \
 			syntax_error();                                                                           \
 			return;                                                                                   \
 		}                                                                                            \
@@ -137,6 +145,7 @@ typedef struct Node       Node;
 typedef struct LLVM       LLVM;
 typedef struct AutoClean  AutoClean;
 typedef enum Type         Type;
+typedef struct Source     Source;
 
 typedef LLVMTypeRef       TypeRef;
 typedef LLVMContextRef    Context;
@@ -146,8 +155,8 @@ typedef LLVMBasicBlockRef Block;
 typedef LLVMValueRef      Value;
 typedef LLVMTargetDataRef TargetData;
 typedef LLVMTypeKind      TypeKind;
-typedef LLVMAttributeRef AttributeRef;
-typedef LLVMMetadataRef MetadataRef;
+typedef LLVMAttributeRef  AttributeRef;
+typedef LLVMMetadataRef   MetadataRef;
 
 #define PointerType  LLVMPointerTypeKind
 #define IntegerType  LLVMIntegerTypeKind
@@ -232,31 +241,37 @@ struct AutoClean {
 	Node *type;
 };
 
-struct Token {
-	Type  type;
-	Type  ret_type;
-
-	char *name;
-	int   space;
-
-	int   used;
-	int   pos;
-
-	bool  is_ref;
-	bool  is_dec;
-	bool  is_global;
-	bool  is_param;
-	bool  is_variadic;
-	bool  is_proto;
-	bool  has_clean;
-	bool  is_method_call;
-	bool  is_pub;
-	bool  is_static_call;
-
+struct Source {
 	char *filename;
-	int   line;
+	char *content;
+};
 
-	LLVM  llvm;
+struct Token {
+	Type    type;
+	Type    ret_type;
+	Source *source;
+
+	char   *name;
+	int     space;
+
+	int     used;
+	int     start_index;
+	int     end_index; // TODO: meybe it needs to be removed
+
+	bool    is_ref;
+	bool    is_dec;
+	bool    is_global;
+	bool    is_param;
+	bool    is_variadic;
+	bool    is_proto;
+	bool    has_clean;
+	bool    is_method_call;
+	bool    is_pub;
+	bool    is_static_call;
+
+	int     line;
+
+	LLVM    llvm;
 
 	// clang-format off
 	struct {
@@ -282,11 +297,11 @@ struct Node {
 	Node  *right;
 	Token *token;
 
-	EXPAND(Node      **, children);
-	EXPAND(Token     **, variables);
-	EXPAND(Node      **, functions);
-	EXPAND(Node      **, structs);
-	EXPAND(Node      **, modules);
+	EXPAND(Node **, children);
+	EXPAND(Token **, variables);
+	EXPAND(Node **, functions);
+	EXPAND(Node **, structs);
+	EXPAND(Node **, modules);
 	EXPAND(AutoClean *, auto_cleans);
 };
 
@@ -294,21 +309,24 @@ struct Node {
 // Globals (defined in utils.c)
 // ----------------------------------------------------------------------------
 extern bool             found_error;
+extern int              error_count;
+extern int              max_errors;
+extern Node            *syntax_error_node;
 extern bool             enable_debug;
 extern bool             enable_san;
 extern bool             enable_prep;
 extern char            *flags;
 extern char            *ura_lib;
 
-extern char           **files;
-extern int              files_count;
-extern int              files_size;
+extern Source         **sources;
+extern int              sources_count;
+extern int              sources_size;
 extern Token          **tokens;
 extern int              tokens_count;
 extern int              tokens_size;
 extern int              exe_count;
-extern char *synth_list_paths[];
-extern int   synth_list_count;
+extern char            *synth_list_paths[];
+extern int              synth_list_count;
 extern Node           **scopes;
 extern int              scopes_count;
 extern int              scopes_size;
@@ -330,7 +348,6 @@ extern LLVMMetadataRef  debug_compile_unit;
 extern LLVMMetadataRef  debug_file;
 extern LLVMMetadataRef  debug_scope;
 
-
 // ----------------------------------------------------------------------------
 // Forward declarations
 // ----------------------------------------------------------------------------
@@ -344,34 +361,36 @@ Node  *copy_node(Node *node);
 void   unuse(Node *node);
 
 // tokenizer / parser helpers
-void   tokenize(char *filename, int default_space);
-void   tokenize_string(char *input, char *fake_name, int default_space);
-void   instantiate_list_types(void);
-char  *generate_list_source(const char *elem_type_name, const char *struct_name);
-Token *new_token(Type type, int space);
-Token *parse_token(char *filename, int line, char *input, int s, int e, Type type, int space);
-void   add_token(Token *token);
-Node  *new_node(Token *token);
-Node  *add_child(Node *node, Node *child);
-void   enter_scope(Node *node);
-void   exit_scope();
-Token *find(Type type, ...);
-bool   within(int space);
-bool   includes(Type to_find, ...);
-void   setName(Token *token, char *name);
-char  *to_string(Type type);
-bool   is_data_type(Token *token);
-char  *resolve_path(char *path);
-Node  *syntax_error();
+Source *new_source(char *file_name);
+void    tokenize(char *filename, int default_space);
+void    tokenize_string(char *input, char *fake_name, int default_space);
+void    instantiate_list_types(void);
+char   *generate_list_source(const char *elem_type_name, const char *struct_name);
+Token  *new_token(Type type, int space);
+Token  *parse_token(Source *src, int line, int s, int e, Type type, int space);
+void    add_token(Token *token);
+Node   *new_node(Token *token);
+Node   *add_child(Node *node, Node *child);
+void    enter_scope(Node *node);
+void    exit_scope();
+Token  *find(Type type, ...);
+bool    within(int space);
+bool    includes(Type to_find, ...);
+void    setName(Token *token, char *name);
+char   *to_string(Type type);
+bool    is_data_type(Token *token);
+char   *resolve_path(char *path);
+Node   *syntax_error();
+void    parser_recover(int indent);
 
 // variables / functions / structs
-Token *new_variable(Token *token);
-void   add_variable(Node *b, Token *token);
-Token *get_variable(char *name);
-Node  *new_function(Node *node);
-Node  *find_function(char *name);
-void   add_function(Node *b, Node *node);
-Node  *get_function(char *name);
+Token      *new_variable(Token *token);
+void        add_variable(Node *b, Token *token);
+Token      *get_variable(char *name);
+Node       *new_function(Node *node);
+Node       *find_function(char *name);
+void        add_function(Node *b, Node *node);
+Node       *get_function(char *name);
 Node       *new_struct(Node *node);
 void        add_struct(Node *b, Node *node);
 Node       *get_struct(char *name);
@@ -401,7 +420,7 @@ Node *tuple_unpack_node(Token *token);
 Node *array_lit_node(Token *token);
 
 // parser nodes — struct internals
-Node *pub_node(Node *struct_node);
+Node *pub_node(Node *struct_node, Token *pub_tok);
 Node *operator_node(Node *struct_node, Token *op_kw);
 Node *delete_node(Node *struct_node, Token *op_kw);
 
@@ -471,25 +490,25 @@ void    asm_fcall_marshal_args(Node *node, Value *args, int *count_out, bool is_
 void    asm_fcall_unpack_proto_struct(Node *node);
 void    asm_fcall_instance(Node *node);
 void    append_string_literal_to_fmt(const char *s, char *fmt, int *fc);
-void    append_struct_with_output_op(Token *tok, char *fmt, int *fc, Value *args, int *nargs,
-                                     Node *sd, Value out_fn);
-void    append_struct_default_fmt(Token *tok, char *fmt, int *fc, Value *args, int *nargs, Node *sd);
-Type    append_resolve_type(Token *tok);
-void    append_output_arg(Token *tok, char *fmt, int *fc, Value *args, int *nargs);
-int     output_format_capacity(int argc, Node **argv);
-void    if_chain_branch(Node *curr, Block if_start, Block end);
-void    if_chain_else(Node *curr, Block end);
-void    gen_if_chain(Node *node, Block if_start, Block end);
-void    asm_return_delete_chain(Node *fdec);
-void    asm_return_main_globals(void);
-void    asm_return_tuple(Node *node, Node *fdec);
-void    asm_return_value(Node *node, Node *fdec);
-void    gen_struct_emit_nested(Node *node);
-void    gen_struct_build_type(Node *node);
-void    gen_struct_emit_delete(Node *node);
-void    gen_struct_predeclare_methods(Node *node);
-void    emit_prep_file(Node *scope_node, char *path);
-void    _branch(Block bloc);
+void append_struct_with_output_op(Token *tok, char *fmt, int *fc, Value *args, int *nargs, Node *sd,
+                                  Value out_fn);
+void append_struct_default_fmt(Token *tok, char *fmt, int *fc, Value *args, int *nargs, Node *sd);
+Type append_resolve_type(Token *tok);
+void append_output_arg(Token *tok, char *fmt, int *fc, Value *args, int *nargs);
+int  output_format_capacity(int argc, Node **argv);
+void if_chain_branch(Node *curr, Block if_start, Block end);
+void if_chain_else(Node *curr, Block end);
+void gen_if_chain(Node *node, Block if_start, Block end);
+void asm_return_delete_chain(Node *fdec);
+void asm_return_main_globals(void);
+void asm_return_tuple(Node *node, Node *fdec);
+void asm_return_value(Node *node, Node *fdec);
+void gen_struct_emit_nested(Node *node);
+void gen_struct_build_type(Node *node);
+void gen_struct_emit_delete(Node *node);
+void gen_struct_predeclare_methods(Node *node);
+void emit_prep_file(Node *scope_node, char *path);
+void _branch(Block bloc);
 Block   _append_block(char *name);
 Value   _add_function(char *name, TypeRef function_type);
 Value   build_binary_op(Type op, Value l, Value r);
@@ -508,9 +527,11 @@ Type              assign_base_op(Type assign_op);
 
 // debug / utils
 bool  _check(char *filename, char *funcname, int line, bool cond, char *fmt, ...);
+void  parse_error(Token *token, const char *fmt, ...);
+void  tokenize_error(Source *src, int line, int s, int e, const char *fmt, ...);
 int   _debug(char *conv, ...);
 void  pnode(Node *node, char *indent);
-char *strjoin(char *str0, char *str1, char *str2);
+char *format(const char *fmt, ...);
 int   vprint_(File out, char *conv, va_list args);
 void *allocate(int len, int size);
 char *open_file(char *path_name);

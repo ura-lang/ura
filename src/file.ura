@@ -1,4 +1,6 @@
-use "@/string"
 
 main():
-    output("hi")
+    a int = 1
+
+    output("this is a ", a, "\n")
+
