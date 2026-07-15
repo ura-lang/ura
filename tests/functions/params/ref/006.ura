@@ -1,0 +1,10 @@
+// functions/params/ref/006.ura - ref parameter mutates the caller (counter)
+
+fn tick(ref n int) int:
+    n = n + 1
+    return n
+main():
+    n int = 0
+    tick(n)
+    tick(n)
+    return n

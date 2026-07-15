@@ -8,15 +8,31 @@ void parse_arguments(int argc, char **argv)
    // if (CHECK(!ura.lib, "URA_LIB not set")) return;
    ura.output = "exe.out";
    
-   // TODO: compile only 1 file, if alot import them with each others
-   for(int i = 1; i < argc && !ura.error_count; i++) {
+   for (int i = 1; i < argc && !ura.error_count; i++) {
       char *arg = argv[i];
-      size_t n = strlen(arg);
-      CHECK(n <= 4 || strcmp(arg + n - 4, ".ura") != 0, "invalid file: %s\n", arg);
-      new_source(arg);
+#define MATCH(name, field, val) if (strcmp(arg, name) == 0) { field = val; continue; }
+      MATCH("-debug", ura.enable_debug, true);
+      // MATCH("-exec",  ura.enable_exec,  true);
+      MATCH("-san",   ura.enable_san,   true);
+      MATCH("-O0", ura.flags, PASSES_O0);   
+      MATCH("-O1", ura.flags, PASSES_O1);
+      MATCH("-O2", ura.flags, PASSES_O2);   
+      MATCH("-O3", ura.flags, PASSES_O3);
+      MATCH("-Os", ura.flags, PASSES_Os);   
+      MATCH("-Oz", ura.flags, PASSES_Oz);
+#undef MATCH
+      if (strcmp(arg, "-o") == 0) {
+         if (i + 1 >= argc) { parse_error(NULL, "'-o' requires an argument"); return; }
+         ura.output = argv[++i];
+      } else if (arg[0] == '-') {
+         parse_error(NULL, "unknown flag '%s'", arg);
+      } else {
+         size_t n = strlen(arg);
+         if (n <= 4 || strcmp(arg + n - 4, ".ura") != 0) parse_error(NULL, "invalid file '%s'", arg);
+         else new_source(arg);
+      }
    }
-   if(ura.error_count) return;
-   // TODO: error if there is no input
+   if (ura.error_count) return;
 }
 
 void tokenize(int default_indent) {
@@ -56,10 +72,12 @@ Node *prime_node() {
    case INT: return new_node(token);
    case FDEC: {
       Node *node = new_node(token);
-      // if(!peek(0))
-   	Token *fname = find(ID, 0);
-	   // TODO: check if name does not exists
-	   set_name(node->token, fname->name);
+      Token *fname = find(ID, 0);
+      if (!fname) {
+         parse_error(token, "expected a function name after 'fn'");
+         return syntax_error();
+      }
+      set_name(node->token, fname->name);
       return fdec_node(node);
    }
    case ID: {
@@ -91,7 +109,7 @@ Node *prime_node() {
 Node *expr_node(int min_op) {
    Node *left = prime_node();
 
-   while(true)
+   while (true)
    {
       int op = get_operation_precedence(ura.tokens[ura.exe_pos]->type);
       if(op <= min_op) break;
@@ -108,10 +126,17 @@ void generate_ast() {
    Node *head = new_node(new_token(ID, -TAB));
    ura.head = head;
    enter_scope(head);
-   while (!find(END, 0) && !ura.error_count) {
-      resize_array(head->children, Node *, head->children_size, head->children_count);
-      head->children[head->children_count++] = expr_node(0);
-      // TODO: only function declarations and 
+   while (!find(END, 0)) {
+      int before = ura.error_count;
+      Node *child = expr_node(0);
+      if (ura.error_count > before) {
+         parser_recover(0);
+         if (ura.error_count > ura.max_errors) break;
+         continue;
+      }
+      resize_array(head->children, Node *);
+      head->children[head->children_count++] = child;
+      // TODO: only function declarations and
       // struct declaration are allowed here
    }
    if (ura.error_count > 0) return;
@@ -123,7 +148,7 @@ void generate_ast() {
 }
 
 void resolve(Node *node) {
-   if (!node || ura.error_count) return;
+   if (!node) return;
    Token *token = node->token;
    switch (token->type) {
       case FDEC: {
@@ -143,14 +168,16 @@ void resolve(Node *node) {
          bool   captured = false;
          Token *decl     = find_variable(token->name, &captured);
          if (decl) {
-            if (CHECK(captured, "cannot use '%s' from an enclosing function - pass it as a parameter", token->name))
+            if (captured) {
+               parse_error(token, "cannot use '%s' from an enclosing function - pass it as a parameter", token->name);
                return;
+            }
             token->ret_type = decl->ret_type;
             if (decl->ret_type == FN_TYPE) token->Fn = decl->Fn;
             break;
          }
          Node *fn = find_function(token->name);
-         if (CHECK(!fn, "undeclared variable '%s'", token->name)) return;
+         if (!fn) { parse_error(token, "undeclared variable '%s'", token->name); return; }
          token->type             = FN_TYPE;
          token->ret_type         = FN_TYPE;
          token->Fcall.ptr        = fn;
@@ -175,23 +202,26 @@ void resolve(Node *node) {
             break;
          }
          Node *fn = find_function(token->name);
-         if (CHECK(!fn, "undeclared function '%s'", token->name)) return;
+         if (!fn) { parse_error(token, "undeclared function '%s'", token->name); return; }
          token->Fcall.ptr = fn;
          for (int i = 0; i < node->children_count; i++)
             resolve(node->children[i]);
          token->ret_type = fn->token->ret_type;
          break;
       }
-      default: {
+      case ASSIGN: case ADD: case SUB: case MUL: case DIV: case MOD: {
          resolve(node->left);
          resolve(node->right);
          break;
       }
+      default:
+         CHECK(1, "resolve: unhandled node '%s'", to_string(token->type));
+         break;
    }
 }
 
 void typecheck(Node *node) {
-   if (!node || ura.error_count) return;
+   if (!node) return;
    Token *token = node->token;
    switch (token->type) {
       case FDEC: {
@@ -210,35 +240,44 @@ void typecheck(Node *node) {
          break;
       }
       case FCALL: {
-         bool   indirect = token->Fcall.var != NULL;
-         Token *fn       = indirect ? token->Fcall.var : token->Fcall.ptr->token;
+         bool indirect = token->Fcall.var != NULL;
+         if (!indirect && !token->Fcall.ptr) return;
+         Token *fn = indirect ? token->Fcall.var : token->Fcall.ptr->token;
          for (int i = 0; i < node->children_count; i++)
             typecheck(node->children[i]);
-         if (CHECK(node->children_count != fn->Fn.params_count,
-                   "wrong number of arguments to '%s'", token->name))
+         if (node->children_count != fn->Fn.params_count) {
+            parse_error(token, "wrong number of arguments to '%s'", token->name);
             return;
+         }
          for (int i = 0; i < node->children_count; i++) {
-            if (CHECK(node->children[i]->token->ret_type != fn->Fn.params[i]->ret_type,
-                      "argument %d type mismatch in call to '%s'", i + 1, token->name))
+            if (node->children[i]->token->ret_type &&
+                node->children[i]->token->ret_type != fn->Fn.params[i]->ret_type) {
+               parse_error(node->children[i]->token, "argument %d type mismatch in call to '%s'", i + 1, token->name);
                return;
-            if (fn->Fn.params[i]->is_ref &&
-                CHECK(node->children[i]->token->type != ID,
-                      "argument %d to '%s' must be a variable (ref parameter)", i + 1, token->name))
+            }
+            if (fn->Fn.params[i]->is_ref && node->children[i]->token->type != ID) {
+               parse_error(node->children[i]->token, "argument %d to '%s' must be a variable (ref parameter)", i + 1, token->name);
                return;
+            }
          }
          token->ret_type = indirect ? fn->Fn.ret->ret_type : fn->ret_type;
          break;
       }
-      default: {
+      case ASSIGN: case ADD: case SUB: case MUL: case DIV: case MOD: {
          typecheck(node->left);
          typecheck(node->right);
-         if (CHECK(
-            node->left->token->ret_type != node->right->token->ret_type,
-            "type mismatch between operands"))
+         Type lt = node->left->token->ret_type;
+         Type rt = node->right->token->ret_type;
+         if (lt && rt && lt != rt) {
+            parse_error(token, "type mismatch between operands");
             return;
-         token->ret_type = node->left->token->ret_type;
+         }
+         token->ret_type = lt;
          break;
       }
+      default:
+         CHECK(1, "typecheck: unhandled node '%s'", to_string(token->type));
+         break;
    }
 }
 
@@ -274,10 +313,9 @@ void codegen(Node *node) {
    Token *token = node->token;
    switch (token->type) {
       case FDEC: {
-         Block prev = LLVMGetInsertBlock(ura.builder);
          codegen_fn_signature(node);
-         Block entry = LLVMAppendBasicBlockInContext(ura.context, token->llvm.elem, "entry");
-         LLVMPositionBuilderAtEnd(ura.builder, entry);
+        
+         debug_enter_function(token);
          enter_scope(node);
          for (int i = 0; i < token->Fn.params_count; i++) {
             Token  *param = token->Fn.params[i];
@@ -286,12 +324,17 @@ void codegen(Node *node) {
             param->llvm.elem = LLVMBuildAlloca(ura.builder, pt, param->name);
             LLVMBuildStore(ura.builder, LLVMGetParam(token->llvm.elem, i), param->llvm.elem);
          }
-         for (int i = 0; i < node->children_count; i++)
+         for (int i = 0; i < node->children_count; i++) {
+            set_debug_location(node->children[i]->token);
             codegen(node->children[i]);
-         if (token->ret_type == VOID && !LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(ura.builder)))
-            LLVMBuildRetVoid(ura.builder);
+         }
+         if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(ura.builder))) {
+            if (token->ret_type == VOID) LLVMBuildRetVoid(ura.builder);
+            else LLVMBuildRet(ura.builder, default_value(token));
+         }
          exit_scope();
-         if (prev) LLVMPositionBuilderAtEnd(ura.builder, prev);
+
+         debug_exit_function(token);
          break;
       }
       case INT: {
@@ -302,7 +345,7 @@ void codegen(Node *node) {
          if (token->is_dec) {
             TypeRef t        = llvm_type_of(token);
             token->llvm.elem = LLVMBuildAlloca(ura.builder, t, token->name);
-            LLVMBuildStore(ura.builder, LLVMConstNull(t), token->llvm.elem);
+            LLVMBuildStore(ura.builder, default_value(token), token->llvm.elem);
          }
          else {
             Token  *decl = find_variable(token->name, NULL);
@@ -366,6 +409,7 @@ void codegen(Node *node) {
          codegen(node->right);
          Value left  = node->left->token->llvm.elem;
          Value right = node->right->token->llvm.elem;
+         if (token->type == DIV || token->type == MOD) guard_nonzero(token, right);
          switch (token->type) {
             case ADD: token->llvm.elem = LLVMBuildAdd(ura.builder, left, right, "add");  break;
             case SUB: token->llvm.elem = LLVMBuildSub(ura.builder, left, right, "sub");  break;
@@ -396,13 +440,15 @@ void generate_ir() {
 
 void generate_asm() {
    if(ura.error_count || !ura.head) return;
+   setup_paths(ura.sources[0]->filename);
    init_module(ura.output);
    for (int i = 0; i < ura.head->children_count; i++)
       codegen(ura.head->children[i]);
-   mkdir("build", 0755);
-   finalize_module("build/out.ll");
+   finalize_module(ura.ll_path);
    if (ura.error_count) return;
-   char *cmd = format("clang build/out.ll -o %s 2>/dev/null", ura.output);
+   char *cc  = ura.enable_san ? "/usr/bin/clang" : "clang";
+   char *san = ura.enable_san ? " -fsanitize=address,undefined -fno-omit-frame-pointer -g" : "";
+   char *cmd = format("%s%s %s -o %s 2>/dev/null", cc, san, ura.ll_path, ura.output);
    system(cmd);
    free(cmd);
    debug(GREEN("compiled -> %s\n"), ura.output);
@@ -410,7 +456,7 @@ void generate_asm() {
 
 int main(int argc, char**argv) {
    ura.max_errors = 20;
-   ura.enable_debug = true;
+   ura.enable_debug = false;
    parse_arguments(argc, argv);
    tokenize(0);
    generate_ast();

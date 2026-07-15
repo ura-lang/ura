@@ -57,38 +57,16 @@ typedef struct _IO_FILE *File;
 #define CHECK(cond, fmt, ...) _check(FILE, FUNC, LINE, cond, fmt, ##__VA_ARGS__)
 #define TODO(cond, fmt, ...) if (_check(FILE, FUNC, LINE, cond, fmt, ##__VA_ARGS__)) exit(1);
 #define debug(fmt, ...) if (ura.enable_debug) _debug(fmt, ##__VA_ARGS__)
-
-#define EXPECT_TOKEN(anchor, type, fmt, ...) \
-	{ \
-		Token *find_token = find(type, 0); \
-		if (!find_token) { \
-			parse_error(anchor, fmt, ##__VA_ARGS__); \
-			parser_recover((anchor)->space); \
-			return syntax_error(); \
-		} \
-	}
-
-#define EXPECT_TOKEN_VOID(anchor, type, fmt, ...) \
-	{ \
-		Token *find_token = find(type, 0); \
-		if (!find_token) { \
-			parse_error(anchor, fmt, ##__VA_ARGS__); \
-			parser_recover((anchor)->space); \
-			syntax_error(); \
-			return; \
-		} \
-	}
-
 #define EXPAND(type, name) type name; int  name##_count; int  name##_size;
 
-#define resize_array(array, type, size, count) \
+#define resize_array(array, type) \
 	{ \
 		if (array == NULL) { \
-			size  = 10; \
-			array = allocate(size, sizeof(type)); \
-		} else if (count + 5 >= size) { \
-			type *tmp = allocate(size *= 2, sizeof(type)); \
-			memcpy(tmp, array, count * sizeof(type)); \
+			array##_size = 10; \
+			array = allocate(array##_size, sizeof(type)); \
+		} else if (array##_count + 5 >= array##_size) { \
+			type *tmp = allocate(array##_size *= 2, sizeof(type)); \
+			memcpy(tmp, array, array##_count * sizeof(type)); \
 			free(array); \
 			array = tmp; \
 		} \
@@ -128,6 +106,8 @@ typedef LLVMTargetDataRef TargetData;
 typedef LLVMTypeKind      TypeKind;
 typedef LLVMAttributeRef  AttributeRef;
 typedef LLVMMetadataRef   MetadataRef;
+typedef LLVMErrorRef      Error;
+typedef LLVMPassBuilderOptionsRef PassBuilderOptions;
 
 #define PointerType  LLVMPointerTypeKind
 #define IntegerType  LLVMIntegerTypeKind
@@ -195,6 +175,9 @@ struct LLVM {
 	Block   start;
 	Block   then;
 	Block   end;
+	Block       prev_block;
+	MetadataRef prev_scope;
+	MetadataRef prev_loc;
 };
 
 // struct AutoClean {
@@ -264,16 +247,17 @@ struct Node {
 };
 
 struct UraGlobal {
-    // bool             found_error;
+    bool             found_error;
 	//  char 				*input;
 	 char 				*output;
     int              error_count;
     int              max_errors;
     // Node            *syntax_error_node;
     bool             enable_debug;
-    // bool             enable_san;
+   //  bool             enable_exec;
+    bool             enable_san;
     // bool             enable_prep;
-    // char            *flags;
+    char            *flags;
     char            *lib;
     // const char      *ura_target_os;
     
@@ -290,19 +274,19 @@ struct UraGlobal {
     // Node            *ura_scope;
     // char            *current_gen_module;
     
-    // char            *dir;
-    // char            *base;
-    // char            *build_dir;
-    // char            *ll_path;
+    char            *dir;
+    char            *base;
+    char            *build_dir;
+    char            *ll_path;
     
     // Context          context;
     // Module           module;
     // Builder          builder;
     // TypeRef          vd, f32, i1, i2, i4, i8, i16, i32, i64, p8, p32;
-    // LLVMDIBuilderRef debug_builder;
-    // LLVMMetadataRef  debug_compile_unit;
-    // LLVMMetadataRef  debug_file;
-    // LLVMMetadataRef  debug_scope;
+    LLVMDIBuilderRef debug_builder;
+    MetadataRef      debug_compile_unit;
+    MetadataRef      debug_file;
+    MetadataRef      debug_scope;
 	 EXPAND(Node**, scopes);
 	 EXPAND(Token **, tokens);
 	 EXPAND(Source **, sources);
@@ -313,7 +297,7 @@ struct UraGlobal {
 	 int					exe_pos;
 
 	 Context				context;
-	 Module				module;
+	 Module				    module;
 	 Builder				builder;
 	 TypeRef				vd, i1, i8, i16, i32, i64;
 };
@@ -326,6 +310,8 @@ bool _check(char *filename, char *funcname, int line, bool cond, char *fmt, ...)
 void *allocate(int len, int size);
 void new_source(char *file_name);
 void exit_source();
+void parse_error(Token *token, const char *fmt, ...);
+void parser_recover(int indent);
 void tokenize_error(int line, int s, int e, const char *fmt, ...);
 Token *parse_token(int line, int s, int e, Type type, int space);
 bool includes(Type to_find, ...);
@@ -371,8 +357,15 @@ bool is_data_type(Token *token);
 
 TypeRef to_llvm_type(Type type);
 TypeRef llvm_type_of(Token *token);
+Value default_value(Token *token);
+void setup_paths(char *path_name);
 void init_module(char *name);
 void finalize_module(char *ll_path);
+void debug_enter_function(Token *token);
+void debug_exit_function(Token *token);
+void set_debug_location(Token *token);
+Value get_or_declare(char *name, TypeRef fn_type);
+void guard_nonzero(Token *op, Value divisor);
 
 void free_token(Token *token);
 void free_node(Node *node);

@@ -213,10 +213,10 @@ void pnode(Node *node, char *indent) {
 	int    subs_count    = 0;
 	int    subs_size = 0;
 
-#define push(n)                                                                                    \
-	do {                                                                                            \
-		resize_array(subs, Node *, subs_size, subs_count);                                           \
-		subs[subs_count++] = (n);                                                                    \
+#define push(n)                                                             \
+	do {                                                                     \
+		resize_array(subs, Node *);                                           \
+		subs[subs_count++] = (n);                                             \
 	} while (0)
 
 	debug("%k\n", node->token);
@@ -269,6 +269,7 @@ bool _check(char *filename, char *funcname, int line, bool cond, char *fmt, ...)
 
 void parse_error(Token *token, const char *fmt, ...) {
 	ura.error_count++;
+	ura.found_error = true;
 	if (ura.error_count > ura.max_errors) {
 		fprintf(stderr, RED("error: ") "too many errors, stopping\n");
 		return;
@@ -372,7 +373,7 @@ void new_source(char *file_name) {
 	fclose(file);
 	free(file_name);
 
-	resize_array(ura.sources, Source *, ura.sources_size, ura.sources_count);
+	resize_array(ura.sources, Source *);
 	ura.sources[ura.sources_count++] = src;
 	ura.sources_pos++;
 }
@@ -708,7 +709,7 @@ Token *new_token(Type type, int indent) {
 	Token *token = allocate(1, sizeof(Token));
 	token->type  = type;
 	token->indent = ((indent + TAB / 2) / TAB) * TAB;
-	resize_array(ura.tokens, Token *, ura.tokens_size, ura.tokens_count);
+	resize_array(ura.tokens, Token *);
 	ura.tokens[ura.tokens_count++] = token;
 	return token;
 }
@@ -828,7 +829,6 @@ Token *next() { return ura.tokens[ura.exe_pos++]; }
 Token *peek(int index) { return ura.tokens[ura.exe_pos + index];}
 
 Token *find(Type type, ...) {
-	if (ura.error_count) return NULL;
 	va_list ap;
 	va_start(ap, type);
 	while (type && ura.tokens[ura.exe_pos]) {
@@ -855,7 +855,6 @@ int get_operation_precedence(Type type)
 }
 
 bool includes(Type to_find, ...) {
-	if (ura.error_count) return false;
 	va_list ap;
 	Type    current;
 	va_start(ap, to_find);
@@ -866,7 +865,17 @@ bool includes(Type to_find, ...) {
 
 bool within(int indent) {
 	Token *curr = ura.tokens[ura.exe_pos];
-	return !ura.error_count && curr->indent > indent && curr->type != END;
+	return !ura.found_error && curr->indent > indent && curr->type != END;
+}
+
+void parser_recover(int indent) {
+	int start_line = ura.exe_pos < ura.tokens_count ? ura.tokens[ura.exe_pos]->line : -1;
+	while (ura.exe_pos < ura.tokens_count && ura.tokens[ura.exe_pos]->type != END) {
+		Token *t = ura.tokens[ura.exe_pos];
+		if (t->indent <= indent && t->line != start_line) break;
+		ura.exe_pos++;
+	}
+	ura.found_error = false;
 }
 
 Node *new_node(Token *token) {
@@ -883,7 +892,7 @@ Node *syntax_error() {
 void enter_scope(Node *node) {
 	ura.scopes_count++;
 	debug(CYAN("Enter Scope: %k index %d\n"), node->token, ura.scopes_count);
-	resize_array(ura.scopes, Node *, ura.scopes_size, ura.scopes_count);
+	resize_array(ura.scopes, Node *);
 	ura.scopes[ura.scopes_count] = node;
 	ura.scope                = ura.scopes[ura.scopes_count];
 }
@@ -898,11 +907,11 @@ void exit_scope() {
 
 void declare_variable(Token *token) {
 	for (int v = 0; v < ura.scope->variables_count; v++)
-		if (CHECK(strcmp(ura.scope->variables[v]->name, token->name) == 0,
-		          "redeclaration of variable '%s'", token->name))
+		if (strcmp(ura.scope->variables[v]->name, token->name) == 0) {
+			parse_error(token, "redeclaration of variable '%s'", token->name);
 			return;
-	resize_array(ura.scope->variables, Token *, ura.scope->variables_size,
-	             ura.scope->variables_count);
+		}
+	resize_array(ura.scope->variables, Token *);
 	ura.scope->variables[ura.scope->variables_count++] = token;
 }
 
@@ -924,11 +933,11 @@ Token *find_variable(char *name, bool *captured) {
 
 void declare_function(Node *fn) {
 	for (int f = 0; f < ura.scope->functions_count; f++)
-		if (CHECK(strcmp(ura.scope->functions[f]->token->name, fn->token->name) == 0,
-		          "redeclaration of function '%s'", fn->token->name))
+		if (strcmp(ura.scope->functions[f]->token->name, fn->token->name) == 0) {
+			parse_error(fn->token, "redeclaration of function '%s'", fn->token->name);
 			return;
-	resize_array(ura.scope->functions, Node *, ura.scope->functions_size,
-	             ura.scope->functions_count);
+		}
+	resize_array(ura.scope->functions, Node *);
 	ura.scope->functions[ura.scope->functions_count++] = fn;
 }
 
@@ -951,11 +960,10 @@ void parse_type(Token *target) {
 			parse_error(peek(0), "expected '(' in function type");
 			return;
 		}
-		while (!ura.error_count && peek(0)->type != RPAR) {
+		while (!ura.found_error && peek(0)->type != RPAR) {
 			Token *param = new_token(ID, 0);
 			parse_type(param);
-			resize_array(target->Fn.params, Token *, target->Fn.params_size,
-			             target->Fn.params_count);
+			resize_array(target->Fn.params, Token *);
 			target->Fn.params[target->Fn.params_count++] = param;
 			while (find(COMA, 0));
 		}
@@ -975,7 +983,7 @@ Node *fdec_node(Node *node) {
 	enter_scope(node);
 	if (!find(LPAR, 0))
 		parse_error(node->token, "expected '(' after function %s", node->token->name);
-	while (!ura.error_count && peek(0)->type != RPAR) {
+	while (!ura.found_error && peek(0)->type != RPAR) {
 		bool   is_ref = find(REF, 0) != NULL;
 		Token *param  = find(ID, 0);
 		if (!param) {
@@ -986,8 +994,7 @@ Node *fdec_node(Node *node) {
 		param->is_param = true;
 		param->is_dec   = true;
 		param->is_ref   = is_ref;
-		resize_array(node->token->Fn.params, Token *, node->token->Fn.params_size,
-		             node->token->Fn.params_count);
+		resize_array(node->token->Fn.params, Token *);
 		node->token->Fn.params[node->token->Fn.params_count++] = param;
 		while (find(COMA, 0));
 	}
@@ -997,7 +1004,6 @@ Node *fdec_node(Node *node) {
 	if(strcmp(node->token->name, "main") == 0) {
 		node->token->ret_type = INT;
 	}
-	// TODO: expect data type
 	else if(is_data_type(peek(0))) {
 		node->token->ret_type = next()->type;
 	}
@@ -1007,7 +1013,7 @@ Node *fdec_node(Node *node) {
 		parse_error(node->token, "expected ':' after function %s", node->token->name);
 
 	while(within(node->token->indent)) {
-		resize_array(node->children, Node*, node->children_size, node->children_count);
+		resize_array(node->children, Node*);
 		node->children[node->children_count++] = expr_node(0);
 	}
 
@@ -1019,8 +1025,8 @@ Node *fcall_node(Node *node) {
 	node->token->type = FCALL;
 	if (!find(LPAR, 0))
 		parse_error(node->token, "expected '(' after %s", node->token->name);
-	while (!ura.error_count && peek(0)->type != RPAR) {
-		resize_array(node->children, Node *, node->children_size, node->children_count);
+	while (!ura.found_error && peek(0)->type != RPAR) {
+		resize_array(node->children, Node *);
 		node->children[node->children_count++] = expr_node(0);
 		while (find(COMA, 0));
 	}
@@ -1055,6 +1061,29 @@ TypeRef llvm_type_of(Token *token) {
    return LLVMPointerType(ft, 0);
 }
 
+Value default_value(Token *token) {
+   if (includes(token->ret_type, NUMERIC_TYPES, 0)) return LLVMConstInt(llvm_type_of(token), 0, false);
+   if (token->ret_type == FLOAT)                    return LLVMConstReal(llvm_type_of(token), 0.0);
+   return LLVMConstNull(llvm_type_of(token));
+}
+
+void setup_paths(char *path_name) {
+   char *slash = strrchr(path_name, '/');
+   if (slash) {
+      ura.dir = strdup(path_name);
+      ura.dir[slash - path_name] = '\0';
+      ura.base = strdup(slash + 1);
+   } else {
+      ura.dir = strdup(".");
+      ura.base = strdup(path_name);
+   }
+   char *dot = strrchr(ura.base, '.');
+   if (dot) *dot = '\0';
+   ura.build_dir = format("%s/build", ura.dir);
+   mkdir(ura.build_dir, 0755);
+   ura.ll_path = format("%s/%s.ll", ura.build_dir, ura.base);
+}
+
 void init_module(char *name) {
    ura.context = LLVMContextCreate();
    ura.module  = LLVMModuleCreateWithNameInContext(name, ura.context);
@@ -1065,14 +1094,123 @@ void init_module(char *name) {
    ura.i16 = LLVMInt16TypeInContext(ura.context);
    ura.i32 = LLVMInt32TypeInContext(ura.context);
    ura.i64 = LLVMInt64TypeInContext(ura.context);
+   LLVMInitializeNativeTarget();
+   LLVMInitializeNativeAsmPrinter();
+   LLVMInitializeNativeAsmParser();
+   char *triple = LLVMGetDefaultTargetTriple();
+   LLVMSetTarget(ura.module, triple);
+   LLVMDisposeMessage(triple);
+
+   if (!ura.enable_san) return;
+   LLVMAddModuleFlag(ura.module, LLVMModuleFlagBehaviorWarning, "Debug Info Version", 18,
+                     LLVMValueAsMetadata(LLVMConstInt(ura.i32, 3, 0)));
+   LLVMAddModuleFlag(ura.module, LLVMModuleFlagBehaviorWarning, "Dwarf Version", 13,
+                     LLVMValueAsMetadata(LLVMConstInt(ura.i32, 4, 0)));
+   ura.debug_builder = LLVMCreateDIBuilder(ura.module);
+   char *src   = ura.sources[0]->filename;
+   char *slash = strrchr(src, '/');
+   char *file  = slash ? slash + 1 : src;
+   ura.debug_file = LLVMDIBuilderCreateFile(ura.debug_builder, file, strlen(file),
+                                            ura.dir, strlen(ura.dir));
+   ura.debug_compile_unit = LLVMDIBuilderCreateCompileUnit(
+       ura.debug_builder, LLVMDWARFSourceLanguageC, ura.debug_file, "ura", 3, 0, "", 0, 0, "", 0,
+       LLVMDWARFEmissionFull, 0, 0, 0, "", 0, "", 0);
+   ura.debug_scope = ura.debug_compile_unit;
 }
 
 void finalize_module(char *ll_path) {
    char *error = NULL;
+   PassBuilderOptions opts = LLVMCreatePassBuilderOptions();
+   if (ura.flags) {
+      Error err = LLVMRunPasses(ura.module, ura.flags, NULL, opts);
+      if (err) {
+         char *msg = LLVMGetErrorMessage(err);
+         CHECK(1, "optimizer error: %s", msg);
+         LLVMDisposeErrorMessage(msg);
+      }
+   }
+   if (ura.debug_builder) {
+      LLVMDIBuilderFinalize(ura.debug_builder);
+      LLVMDisposeDIBuilder(ura.debug_builder);
+      ura.debug_builder = NULL;
+   }
    if (LLVMVerifyModule(ura.module, LLVMReturnStatusAction, &error))
       CHECK(1, "module verification failed:\n%s", error);
    LLVMDisposeMessage(error);
+   LLVMDisposePassBuilderOptions(opts);
    LLVMPrintModuleToFile(ura.module, ll_path, NULL);
+}
+
+void debug_enter_function(Token *token) {
+   token->llvm.prev_block = LLVMGetInsertBlock(ura.builder);
+   token->llvm.prev_scope = ura.debug_scope;
+   token->llvm.prev_loc   = ura.debug_builder ? LLVMGetCurrentDebugLocation2(ura.builder) : NULL;
+   Block entry = LLVMAppendBasicBlockInContext(ura.context, token->llvm.elem, "entry");
+   LLVMPositionBuilderAtEnd(ura.builder, entry);
+   if (ura.enable_san) {
+      unsigned kind = LLVMGetEnumAttributeKindForName("sanitize_address", 16);
+      LLVMAddAttributeAtIndex(token->llvm.elem, LLVMAttributeFunctionIndex,
+                              LLVMCreateEnumAttribute(ura.context, kind, 0));
+   }
+   if (!ura.debug_builder) return;
+   MetadataRef di_type = LLVMDIBuilderCreateSubroutineType(
+       ura.debug_builder, ura.debug_file, NULL, 0, LLVMDIFlagZero);
+   MetadataRef di_func = LLVMDIBuilderCreateFunction(
+       ura.debug_builder, ura.debug_compile_unit, token->name, strlen(token->name),
+       token->name, strlen(token->name), ura.debug_file, token->line, di_type, 0, 1,
+       token->line, LLVMDIFlagZero, 0);
+   LLVMSetSubprogram(token->llvm.elem, di_func);
+   ura.debug_scope = di_func;
+   MetadataRef loc = LLVMDIBuilderCreateDebugLocation(ura.context, token->line, 0, di_func, NULL);
+   LLVMSetCurrentDebugLocation2(ura.builder, loc);
+}
+
+void debug_exit_function(Token *token) {
+   if (token->llvm.prev_block) LLVMPositionBuilderAtEnd(ura.builder, token->llvm.prev_block);
+   if (!ura.debug_builder) return;
+   ura.debug_scope = token->llvm.prev_scope;
+   LLVMSetCurrentDebugLocation2(ura.builder, token->llvm.prev_loc);
+}
+
+void set_debug_location(Token *token) {
+   if (!ura.debug_builder || !ura.debug_scope) return;
+   MetadataRef loc = LLVMDIBuilderCreateDebugLocation(ura.context, token->line, 0, ura.debug_scope, NULL);
+   LLVMSetCurrentDebugLocation2(ura.builder, loc);
+}
+
+Value get_or_declare(char *name, TypeRef fn_type) {
+   Value fn = LLVMGetNamedFunction(ura.module, name);
+   if (!fn) fn = LLVMAddFunction(ura.module, name, fn_type);
+   return fn;
+}
+
+void guard_nonzero(Token *op, Value divisor) {
+   Value fn     = LLVMGetBasicBlockParent(LLVMGetInsertBlock(ura.builder));
+   Block trap   = LLVMAppendBasicBlockInContext(ura.context, fn, "divzero");
+   Block cont   = LLVMAppendBasicBlockInContext(ura.context, fn, "cont");
+   Value zero   = LLVMConstInt(LLVMTypeOf(divisor), 0, 0);
+   Value iszero = LLVMBuildICmp(ura.builder, LLVMIntEQ, divisor, zero, "iszero");
+   LLVMBuildCondBr(ura.builder, iszero, trap, cont);
+
+   LLVMPositionBuilderAtEnd(ura.builder, trap);
+   char   *what = (op->type == MOD) ? "modulo" : "division";
+   char   *text = format("%s:%d: %s by zero\n", ura.sources[0]->filename, op->line, what);
+   Value   msg  = LLVMBuildGlobalStringPtr(ura.builder, text, "divzero_msg");
+   TypeRef i8p  = LLVMPointerType(ura.i8, 0);
+
+   TypeRef write_params[3] = { ura.i32, i8p, ura.i64 };
+   TypeRef write_ty        = LLVMFunctionType(ura.i64, write_params, 3, 0);
+   Value   write_fn        = get_or_declare("write", write_ty);
+   Value   write_args[3]   = { LLVMConstInt(ura.i32, 2, 0), msg, LLVMConstInt(ura.i64, strlen(text), 0) };
+   LLVMBuildCall2(ura.builder, write_ty, write_fn, write_args, 3, "");
+
+   TypeRef exit_ty      = LLVMFunctionType(ura.vd, (TypeRef[]){ ura.i32 }, 1, 0);
+   Value   exit_fn      = get_or_declare("exit", exit_ty);
+   Value   exit_args[1] = { LLVMConstInt(ura.i32, 1, 0) };
+   LLVMBuildCall2(ura.builder, exit_ty, exit_fn, exit_args, 1, "");
+
+   LLVMBuildUnreachable(ura.builder);
+   LLVMPositionBuilderAtEnd(ura.builder, cont);
 }
 
 void free_token(Token *token) {
