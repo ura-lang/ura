@@ -47,9 +47,9 @@ except ImportError:
 def _c(cls, s):  # raw ANSI wrap (fallback output)
     return f"{ANSI[cls]}{s}{ANSI['reset']}"
 
-def ok(m):   console.print(f"[ok]✓[/] {m}")   if RICH else print(_c("ok", "✓ " + m))
-def err(m):  console.print(f"[fail]✗[/] {m}")  if RICH else print(_c("fail", "✗ " + m))
-def warn(m): console.print(f"[warn]‼[/] {m}")  if RICH else print(_c("branch", "‼ " + m))
+def ok(m):   console.print(f"[ok]{m}[/]")   if RICH else print(_c("ok", m))
+def err(m):  console.print(f"[fail]{m}[/]")  if RICH else print(_c("fail", m))
+def warn(m): console.print(f"[warn]{m}[/]")  if RICH else print(_c("branch", m))
 
 def report(title, results):
     """results: list of (status, label) with status in {'pass','fail','skip'}."""
@@ -62,7 +62,7 @@ def report(title, results):
             t = Table(box=box.SIMPLE_HEAD, show_header=False, pad_edge=False)
             t.add_column(no_wrap=True); t.add_column(overflow="fold")
             for s, label in rows:
-                t.add_row("[ok]✓ PASS[/]" if s == "pass" else "[fail]✗ FAIL[/]", label)
+                t.add_row("[ok]PASS[/]" if s == "pass" else "[fail]FAIL[/]", label)
             console.print(t)
         summary = f"[env]{title}[/]  [ok]{p} passed[/] · " + (f"[fail]{f} failed[/]" if f else "[dim]0 failed[/]")
         if sk:
@@ -70,7 +70,7 @@ def report(title, results):
         console.print(summary)
     else:
         for s, label in rows:
-            print(_c("ok", "✓ PASS") + " " + label if s == "pass" else _c("fail", "✗ FAIL") + " " + label)
+            print(_c("ok", "PASS") + " " + label if s == "pass" else _c("fail", "FAIL") + " " + label)
         line = _c("env", title) + "  " + _c("ok", f"{p} passed") + " · " + \
                (_c("fail", f"{f} failed") if f else _c("dim", "0 failed"))
         if sk:
@@ -261,7 +261,9 @@ DESC = {
 }
 BUILTINS = {
     "cd": "change directory", "pwd": "print working directory", "help": "list commands",
-    "reload": "reload tasks.py", "clear": "clear the screen", "quit": "leave the ura shell",
+    "clear": "clear the visible screen (scrollback kept)",
+    "clean": "clear screen + scrollback (no scroll-back)",
+    "reload": "reload tasks.py", "quit": "leave the ura shell",
 }
 STATE = {"last_ok": True, "cwd": "", "branch": "", "fresh": False, "llvm": "?", "clang": False}
 
@@ -305,6 +307,9 @@ def run_line(line):
         show_help(); STATE["last_ok"] = True; return
     if cmd == "clear":
         os.system("cls" if os.name == "nt" else "clear"); return
+    if cmd == "clean":
+        # wipe screen AND scrollback (\033[3J), so there's nothing to scroll back to
+        sys.stdout.write("\033[3J\033[2J\033[H"); sys.stdout.flush(); return
     if cmd == "reload":
         os.execv(sys.executable, [sys.executable, SCRIPT])
     if cmd in TASKS:
@@ -321,7 +326,7 @@ def refresh_context():
     STATE["fresh"] = ura_fresh()
 
 def banner():
-    clang = "✓" if shutil.which("clang") else "✗"
+    clang = "yes" if shutil.which("clang") else "no"
     if RICH:
         body = (f"[dim]LLVM[/] {llvm_version()} · [dim]clang[/] {clang} · [dim]git[/] {git_branch() or '—'}\n\n"
                 f"[env]tasks[/]  " + " · ".join(TASKS) + "\n"
@@ -357,7 +362,12 @@ def _setup_readline():
     readline.set_completer_delims(" \t\n")
     def completer(text, state):
         buf = readline.get_line_buffer()
-        opts = sorted(glob.glob(text + "*")) if " " in buf else [n for n in list(TASKS) + list(BUILTINS) if n.startswith(text)]
+        first = " " not in buf
+        path_like = text.startswith((".", "/", "~")) or "/" in text
+        if first and not path_like:
+            opts = [n for n in list(TASKS) + list(BUILTINS) if n.startswith(text)]
+        else:
+            opts = sorted(glob.glob(os.path.expanduser(text) + "*"))
         return opts[state] if state < len(opts) else None
     readline.set_completer(completer)
     readline.parse_and_bind("bind ^I rl_complete" if "libedit" in (readline.__doc__ or "") else "tab: complete")
@@ -400,13 +410,14 @@ def ura_shell():
             self.paths = PathCompleter(expanduser=True)
         def get_completions(self, document, complete_event):
             text = document.text_before_cursor
-            if " " not in text.lstrip():
-                word = text.lstrip()
+            word = document.get_word_before_cursor(WORD=True)
+            first = " " not in text.lstrip()
+            path_like = word.startswith((".", "/", "~")) or "/" in word
+            if first and not path_like:
                 for name in list(TASKS) + list(BUILTINS):
                     if name.startswith(word):
                         yield Completion(name, -len(word), display_meta=DESC.get(name) or BUILTINS.get(name, ""))
             else:
-                word = document.get_word_before_cursor(WORD=True)
                 yield from self.paths.get_completions(Document(word, len(word)), complete_event)
 
     def prompt_text():
@@ -420,7 +431,7 @@ def ura_shell():
     def toolbar():
         s = STATE
         return (f" ura-lang · git:{s['branch'] or '—'} · build/ura {'fresh' if s['fresh'] else 'stale'} · "
-                f"LLVM {s['llvm']} · clang {'✓' if s['clang'] else '✗'}    Tab ⇥ · ↑ history · ^D exit ")
+                f"LLVM {s['llvm']} · clang {'yes' if s['clang'] else 'no'}    Tab ⇥ · ↑ history · ^D exit ")
 
     style = Style.from_dict({
         "env": "bold cyan", "path": "ansiblue", "branch": "ansiyellow",
@@ -457,7 +468,14 @@ def plain_loop():
         except _Quit:
             break
 
+def activate_env():
+    """Put build/ura's directory on PATH so `ura` runs like a command (venv-style)."""
+    bdir = str((Path(SCRIPT).parent / "build").resolve())
+    if bdir not in os.environ.get("PATH", "").split(os.pathsep):
+        os.environ["PATH"] = bdir + os.pathsep + os.environ.get("PATH", "")
+
 if __name__ == "__main__":
+    activate_env()
     if not RICH:
         print(_c("dim", "tip: run `uv run tasks.py` (not python3) for colors + the full shell"), file=sys.stderr)
     if len(sys.argv) > 1:

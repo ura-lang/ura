@@ -21,6 +21,8 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #if defined(__APPLE__)
@@ -254,11 +256,12 @@ struct UraGlobal {
     int              max_errors;
     // Node            *syntax_error_node;
     bool             enable_debug;
-   //  bool             enable_exec;
+    bool             enable_exec;
     bool             enable_san;
     // bool             enable_prep;
     char            *flags;
     char            *lib;
+    double           t_start;
     // const char      *ura_target_os;
     
     // Token          **tokens;
@@ -299,13 +302,15 @@ struct UraGlobal {
 	 Context				context;
 	 Module				    module;
 	 Builder				builder;
-	 TypeRef				vd, i1, i8, i16, i32, i64;
+	 TypeRef				vd, f32, i1, i8, i16, i32, i64;
 };
 
 extern UraGlobal ura;
 
 int _debug(char *conv, ...);
 char *format(const char *fmt, ...);
+double clock_now();
+char *signal_name(int sig);
 bool _check(char *filename, char *funcname, int line, bool cond, char *fmt, ...);
 void *allocate(int len, int size);
 void new_source(char *file_name);
@@ -316,8 +321,8 @@ void tokenize_error(int line, int s, int e, const char *fmt, ...);
 Token *parse_token(int line, int s, int e, Type type, int space);
 bool includes(Type to_find, ...);
 bool lex_spaces(char *content, int *i, int *line, int *indent, int default_indent);
-bool lex_multi_coment(char *content, int *i, int *line, int indent, int default_indent);
-bool lex_coment(char *content, int *i, int line, int indent, int default_indent);
+bool lex_multi_comment(char *content, int *i, int *line, int indent, int default_indent);
+bool lex_comment(char *content, int *i, int line, int indent, int default_indent);
 bool lex_chars(char *content, int *i, int line, int indent, int default_indent);
 bool lex_char(char *content, int *i, int line, int indent, int default_indent);
 bool lex_number(char *content, int *i, int line, int indent, int default_indent);
@@ -340,6 +345,7 @@ Node *syntax_error();
 void pnode(Node *node, char *indent);
 Node *fdec_node(Node *node);
 Node *fcall_node(Node *node);
+Node *output_node(Node *node);
 void parse_type(Token *target);
 
 
@@ -365,7 +371,27 @@ void debug_enter_function(Token *token);
 void debug_exit_function(Token *token);
 void set_debug_location(Token *token);
 Value get_or_declare(char *name, TypeRef fn_type);
+void guard(Token *op, Value is_bad, char *what);
 void guard_nonzero(Token *op, Value divisor);
+void guard_nonnull(Token *op, Value ptr);
+
+void analyze(Node *node);
+void analyze_fdec(Node *node);
+void analyze_id(Node *node);
+void analyze_fcall(Node *node);
+void type_check(Node *node);
+void type_check_fcall(Node *node);
+void type_check_binop(Node *node);
+void emit_signature(Node *fn);
+Value address_of(Node *node);
+void code_gen(Node *node);
+void code_gen_fdec(Node *node);
+void code_gen_id(Node *node);
+void code_gen_fcall(Node *node);
+void code_gen_assign(Node *node);
+void code_gen_binop(Node *node);
+void code_gen_output(Node *node);
+void code_gen_compound(Node *node);
 
 void free_token(Token *token);
 void free_node(Node *node);

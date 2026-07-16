@@ -193,6 +193,24 @@ int _debug(char *conv, ...) {
 	return res;
 }
 
+double clock_now() {
+   struct timespec ts;
+   clock_gettime(CLOCK_MONOTONIC, &ts);
+   return ts.tv_sec + ts.tv_nsec / 1e9;
+}
+
+char *signal_name(int sig) {
+   switch (sig) {
+      case SIGSEGV: return "SIGSEGV";
+      case SIGABRT: return "SIGABRT";
+      case SIGTRAP: return "SIGTRAP";
+      case SIGILL:  return "SIGILL";
+      case SIGFPE:  return "SIGFPE";
+      case SIGBUS:  return "SIGBUS";
+      default:      return "signal";
+   }
+}
+
 char *format(const char *fmt, ...) {
 	char  *buf  = NULL;
 	size_t size = 0;
@@ -258,7 +276,7 @@ void pnode(Node *node, char *indent) {
 bool _check(char *filename, char *funcname, int line, bool cond, char *fmt, ...) {
 	if (!cond) return cond;
 	ura.error_count++;
-	fprintf(stderr, RED("ura error: %s %s:%d "), funcname, filename, line);
+	fprintf(stderr, RED("ura error: %s:%s:%d "), filename, funcname, line);
 	va_list ap;
 	va_start(ap, fmt);
 	_vprint(stderr, fmt, ap);
@@ -271,7 +289,7 @@ void parse_error(Token *token, const char *fmt, ...) {
 	ura.error_count++;
 	ura.found_error = true;
 	if (ura.error_count > ura.max_errors) {
-		fprintf(stderr, RED("error: ") "too many errors, stopping\n");
+		fprintf(stderr, RED("error: ") "Too many errors, stopping\n");
 		return;
 	}
 
@@ -304,7 +322,7 @@ void parse_error(Token *token, const char *fmt, ...) {
 	for (int n = line_no; n >= 10; n /= 10)
 		gutter++;
 
-	fprintf(stderr, "%*s " BLUE("-->") " %s:%d:%d\n", gutter, "", token->source->filename, line_no,
+	fprintf(stderr, "%*s \033[2m%s:%d:%d\033[0m\n", gutter, "", token->source->filename, line_no,
 	        col);
 	fprintf(stderr, "%*s " BLUE("|") "\n", gutter, "");
 	fprintf(stderr, BLUE("%*d |") " %.*s\n", gutter, line_no, line_end - line_start,
@@ -356,12 +374,12 @@ void new_source(char *file_name) {
 
 	file_name = realpath(file_name, NULL);
 	if (!file_name) {
-		parse_error(NULL, "cannot find file '%s'", file_name);
+		parse_error(NULL, "Cannot find file '%s'", file_name);
 		return;
 	}
 	File file = fopen(file_name, "r");
 	if (!file) {
-		parse_error(NULL, "cannot open file '%s'", file_name);
+		parse_error(NULL, "Cannot open file '%s'", file_name);
 		free(file_name);
 		return;
 	}
@@ -500,7 +518,7 @@ bool lex_spaces(char *content, int *i, int *line, int *indent, int default_inden
 	return true;
 }
 
-bool lex_multi_coment(char *content, int *i, int *line, int indent, int default_indent)
+bool lex_multi_comment(char *content, int *i, int *line, int indent, int default_indent)
 {
 	(void)indent;
 	(void)default_indent;
@@ -514,14 +532,14 @@ bool lex_multi_coment(char *content, int *i, int *line, int indent, int default_
 		(*i)++;
 	}
 	if (strncmp(content + (*i), "*/", 2) != 0) {
-		tokenize_error((*line), s, s + 2, "unterminated block comment, expected '*/'");
+		tokenize_error((*line), s, s + 2, "Unterminated block comment, expected '*/'");
 		return true;
 	}
 	(*i) += 2;
 	return true;
 }
 
-bool lex_coment(char *content, int *i, int line, int indent, int default_indent)
+bool lex_comment(char *content, int *i, int line, int indent, int default_indent)
 {
 	(void)line;
 	(void)indent;
@@ -547,7 +565,7 @@ bool lex_chars(char *content, int *i, int line, int indent, int default_indent)
 		(*i)++;
 	}
 	if (content[(*i)] != '\"') {
-		tokenize_error(line, s, s + 1, "unterminated string literal, expected '\"'");
+		tokenize_error(line, s, s + 1, "Unterminated string literal, expected '\"'");
 		return true;
 	}
 	(*i)++;
@@ -566,7 +584,7 @@ bool lex_char(char *content, int *i, int line, int indent, int default_indent)
 	if (content[(*i)] == '\\' && content[(*i) + 1]) (*i)++;
 	if (content[(*i)] && content[(*i)] != '\'')     (*i)++;
 	if (content[(*i)] != '\'')                 {
-		tokenize_error(line, s, s + 1, "unterminated character literal, expected \"'\"");
+		tokenize_error(line, s, s + 1, "Unterminated character literal, expected \"'\"");
 		return true;
 	}
 	(*i)++;
@@ -599,7 +617,7 @@ bool lex_use(char *content, int *i, int s, int line, int indent, int default_ind
 	while (isspace(content[(*i)]))
 		(*i)++;
 	if (content[(*i)] != '\"') {
-		tokenize_error(line, (*i), (*i) + 1, "expected '\"' after `use`");
+		tokenize_error(line, (*i), (*i) + 1, "Expected '\"' after `use`");
 		return true;
 	}
 	(*i)++;
@@ -608,7 +626,7 @@ bool lex_use(char *content, int *i, int s, int line, int indent, int default_ind
 		while (content[(*i)] && content[(*i)] != '\"' && content[(*i)] != '\n')
 			(*i)++;
 		if (content[(*i)] != '\"') {
-			tokenize_error(line, start - 1, start, "unterminated `use` path, expected closing '\"'");
+			tokenize_error(line, start - 1, start, "Unterminated `use` path, expected closing '\"'");
 			return true;
 		}
 		(*i)++;
@@ -641,7 +659,7 @@ bool lex_link(char *content, int *i, int s, int line, int indent, int default_in
 	while (isspace(content[(*i)]))
 		(*i)++;
 	if (content[(*i)] != '\"') {
-		tokenize_error(line, (*i), (*i) + 1, "expected '\"' after `link`");
+		tokenize_error(line, (*i), (*i) + 1, "Expected '\"' after `link`");
 		return true;
 	}
 	(*i)++;
@@ -650,7 +668,7 @@ bool lex_link(char *content, int *i, int s, int line, int indent, int default_in
 		(*i)++;
 	if (content[(*i)] != '\"') {
 		tokenize_error(line, link_s - 1, link_s,
-							"unterminated `link` path, expected closing '\"'");
+							"Unterminated `link` path, expected closing '\"'");
 		return true;
 	}
 	(*i)++;
@@ -809,7 +827,7 @@ Token *parse_token(int line, int s, int e, Type type, int indent) {
 		} else {
 			parse_escape_seq(input, s, e, buf, &j);
 			if (buf[0] == '\\' && input[s + 1] != '\\')
-				tokenize_error(line, s, e, "unknown escape character: \\%c", input[s + 1]);
+				tokenize_error(line, s, e, "Unknown escape character: \\%c", input[s + 1]);
 		}
 		new->Char.value = buf[0];
 		break;
@@ -842,12 +860,31 @@ int get_operation_precedence(Type type)
 {
    switch(type)
    {
-   case ASSIGN: return 10;
-   case ADD:    return 20;
-   case SUB:    return 20;
-   case MUL:    return 30;
-   case DIV:    return 30;
-   case MOD:    return 30;
+   case ASSIGN:      return 1;
+   case ADD_ASSIGN:  return 1;
+   case SUB_ASSIGN:  return 1;
+   case MUL_ASSIGN:  return 1;
+   case DIV_ASSIGN:  return 1;
+   case MOD_ASSIGN:  return 1;
+   case OR:          return 2;
+   case AND:         return 3;
+   case BOR:         return 4;
+   case BXOR:        return 5;
+   case BAND:        return 6;
+   case EQUAL:       return 7;
+   case NOT_EQUAL:   return 7;
+   case LESS:        return 8;
+   case GREAT:       return 8;
+   case LESS_EQUAL:  return 8;
+   case GREAT_EQUAL: return 8;
+   case LSHIFT:      return 9;
+   case RSHIFT:      return 9;
+   case ADD:         return 10;
+   case SUB:         return 10;
+   case MUL:         return 11;
+   case DIV:         return 11;
+   case MOD:         return 11;
+   case AS:          return 12;
    default:
       break;
    }
@@ -908,7 +945,7 @@ void exit_scope() {
 void declare_variable(Token *token) {
 	for (int v = 0; v < ura.scope->variables_count; v++)
 		if (strcmp(ura.scope->variables[v]->name, token->name) == 0) {
-			parse_error(token, "redeclaration of variable '%s'", token->name);
+			parse_error(token, "Redeclaration of variable '%s'", token->name);
 			return;
 		}
 	resize_array(ura.scope->variables, Token *);
@@ -934,7 +971,7 @@ Token *find_variable(char *name, bool *captured) {
 void declare_function(Node *fn) {
 	for (int f = 0; f < ura.scope->functions_count; f++)
 		if (strcmp(ura.scope->functions[f]->token->name, fn->token->name) == 0) {
-			parse_error(fn->token, "redeclaration of function '%s'", fn->token->name);
+			parse_error(fn->token, "Redeclaration of function '%s'", fn->token->name);
 			return;
 		}
 	resize_array(ura.scope->functions, Node *);
@@ -957,7 +994,7 @@ void parse_type(Token *target) {
 		next();
 		target->ret_type = FN_TYPE;
 		if (!find(LPAR, 0)) {
-			parse_error(peek(0), "expected '(' in function type");
+			parse_error(peek(0), "Expected '(' in function type");
 			return;
 		}
 		while (!ura.found_error && peek(0)->type != RPAR) {
@@ -968,13 +1005,13 @@ void parse_type(Token *target) {
 			while (find(COMA, 0));
 		}
 		if (!find(RPAR, 0))
-			parse_error(peek(0), "expected ')' in function type");
+			parse_error(peek(0), "Expected ')' in function type");
 		target->Fn.ret = new_token(ID, 0);
 		parse_type(target->Fn.ret);
 	} else if (is_data_type(peek(0))) {
 		target->ret_type = next()->type;
 	} else {
-		parse_error(peek(0), "expected a type");
+		parse_error(peek(0), "Expected a type");
 	}
 }
 
@@ -982,12 +1019,16 @@ Node *fdec_node(Node *node) {
 	node->token->type = FDEC;
 	enter_scope(node);
 	if (!find(LPAR, 0))
-		parse_error(node->token, "expected '(' after function %s", node->token->name);
+		parse_error(node->token, "Expected '(' after function %s", node->token->name);
 	while (!ura.found_error && peek(0)->type != RPAR) {
+		if (find(VARIADIC, 0)) {
+			node->token->is_variadic = true;
+			break;
+		}
 		bool   is_ref = find(REF, 0) != NULL;
 		Token *param  = find(ID, 0);
 		if (!param) {
-			parse_error(node->token, "expected parameter name in function %s", node->token->name);
+			parse_error(node->token, "Expected parameter name in function %s", node->token->name);
 			break;
 		}
 		parse_type(param);
@@ -999,7 +1040,7 @@ Node *fdec_node(Node *node) {
 		while (find(COMA, 0));
 	}
 	if (!find(RPAR, 0))
-		parse_error(node->token, "expected ')' after function %s", node->token->name);
+		parse_error(node->token, "Expected ')' after function %s", node->token->name);
 
 	if(strcmp(node->token->name, "main") == 0) {
 		node->token->ret_type = INT;
@@ -1008,13 +1049,15 @@ Node *fdec_node(Node *node) {
 		node->token->ret_type = next()->type;
 	}
 	else
-		parse_error(node->token, "expected <data type> after function %s", node->token->name);
-	if (!find(DOTS, 0))
-		parse_error(node->token, "expected ':' after function %s", node->token->name);
+		parse_error(node->token, "Expected <data type> after function %s", node->token->name);
+	if (!node->token->is_proto) {
+		if (!find(DOTS, 0))
+			parse_error(node->token, "Expected ':' after function %s", node->token->name);
 
-	while(within(node->token->indent)) {
-		resize_array(node->children, Node*);
-		node->children[node->children_count++] = expr_node(0);
+		while(within(node->token->indent)) {
+			resize_array(node->children, Node*);
+			node->children[node->children_count++] = expr_node(0);
+		}
 	}
 
 	exit_scope();
@@ -1024,14 +1067,29 @@ Node *fdec_node(Node *node) {
 Node *fcall_node(Node *node) {
 	node->token->type = FCALL;
 	if (!find(LPAR, 0))
-		parse_error(node->token, "expected '(' after %s", node->token->name);
+		parse_error(node->token, "Expected '(' after %s", node->token->name);
 	while (!ura.found_error && peek(0)->type != RPAR) {
 		resize_array(node->children, Node *);
 		node->children[node->children_count++] = expr_node(0);
 		while (find(COMA, 0));
 	}
 	if (!find(RPAR, 0))
-		parse_error(node->token, "expected ')' after %s arguments", node->token->name);
+		parse_error(node->token, "Expected ')' after %s arguments", node->token->name);
+	return node;
+}
+
+Node *output_node(Node *node) {
+	node->token->type     = OUTPUT;
+	node->token->ret_type = VOID;
+	if (!find(LPAR, 0))
+		parse_error(node->token, "Expected '(' after output");
+	while (!ura.found_error && peek(0)->type != RPAR) {
+		resize_array(node->children, Node *);
+		node->children[node->children_count++] = expr_node(0);
+		while (find(COMA, 0));
+	}
+	if (!find(RPAR, 0))
+		parse_error(node->token, "Expected ')' after output arguments");
 	return node;
 }
 
@@ -1046,6 +1104,8 @@ TypeRef to_llvm_type(Type type) {
    case SHORT: return ura.i16;
    case CHAR:  return ura.i8;
    case BOOL:  return ura.i1;
+   case CHARS: return LLVMPointerType(ura.i8, 0);
+   case FLOAT: return ura.f32;
    case VOID:  return ura.vd;
    default: TODO(1, "to_llvm_type: unhandled type %t", type); return NULL;
    }
@@ -1094,6 +1154,7 @@ void init_module(char *name) {
    ura.i16 = LLVMInt16TypeInContext(ura.context);
    ura.i32 = LLVMInt32TypeInContext(ura.context);
    ura.i64 = LLVMInt64TypeInContext(ura.context);
+   ura.f32 = LLVMFloatTypeInContext(ura.context);
    LLVMInitializeNativeTarget();
    LLVMInitializeNativeAsmPrinter();
    LLVMInitializeNativeAsmParser();
@@ -1184,18 +1245,15 @@ Value get_or_declare(char *name, TypeRef fn_type) {
    return fn;
 }
 
-void guard_nonzero(Token *op, Value divisor) {
-   Value fn     = LLVMGetBasicBlockParent(LLVMGetInsertBlock(ura.builder));
-   Block trap   = LLVMAppendBasicBlockInContext(ura.context, fn, "divzero");
-   Block cont   = LLVMAppendBasicBlockInContext(ura.context, fn, "cont");
-   Value zero   = LLVMConstInt(LLVMTypeOf(divisor), 0, 0);
-   Value iszero = LLVMBuildICmp(ura.builder, LLVMIntEQ, divisor, zero, "iszero");
-   LLVMBuildCondBr(ura.builder, iszero, trap, cont);
+void guard(Token *op, Value is_bad, char *what) {
+   Value fn   = LLVMGetBasicBlockParent(LLVMGetInsertBlock(ura.builder));
+   Block trap = LLVMAppendBasicBlockInContext(ura.context, fn, "trap");
+   Block cont = LLVMAppendBasicBlockInContext(ura.context, fn, "cont");
+   LLVMBuildCondBr(ura.builder, is_bad, trap, cont);
 
    LLVMPositionBuilderAtEnd(ura.builder, trap);
-   char   *what = (op->type == MOD) ? "modulo" : "division";
-   char   *text = format("%s:%d: %s by zero\n", ura.sources[0]->filename, op->line, what);
-   Value   msg  = LLVMBuildGlobalStringPtr(ura.builder, text, "divzero_msg");
+   char   *text = format(RED("runtime error: ") "%s:%d: %s\n", ura.sources[0]->filename, op->line, what);
+   Value   msg  = LLVMBuildGlobalStringPtr(ura.builder, text, "trap_msg");
    TypeRef i8p  = LLVMPointerType(ura.i8, 0);
 
    TypeRef write_params[3] = { ura.i32, i8p, ura.i64 };
@@ -1211,6 +1269,322 @@ void guard_nonzero(Token *op, Value divisor) {
 
    LLVMBuildUnreachable(ura.builder);
    LLVMPositionBuilderAtEnd(ura.builder, cont);
+}
+
+void guard_nonzero(Token *op, Value divisor) {
+   Value zero   = LLVMConstInt(LLVMTypeOf(divisor), 0, 0);
+   Value iszero = LLVMBuildICmp(ura.builder, LLVMIntEQ, divisor, zero, "iszero");
+   guard(op, iszero, (op->type == MOD) ? "Modulo by zero" : "Division by zero");
+}
+
+void guard_nonnull(Token *op, Value ptr) {
+   Value null   = LLVMConstNull(LLVMTypeOf(ptr));
+   Value isnull = LLVMBuildICmp(ura.builder, LLVMIntEQ, ptr, null, "isnull");
+   guard(op, isnull, "Call to a null function value");
+}
+
+void analyze_fdec(Node *node) {
+   Token *token = node->token;
+   enter_scope(node);
+   for (int i = 0; i < token->Fn.params_count; i++)
+      declare_variable(token->Fn.params[i]);
+   for (int i = 0; i < node->children_count; i++)
+      if (node->children[i]->token->type == FDEC)
+         declare_function(node->children[i]);
+   for (int i = 0; i < node->children_count; i++)
+      analyze(node->children[i]);
+   exit_scope();
+}
+
+void analyze_id(Node *node) {
+   Token *token = node->token;
+   if (token->is_dec) { declare_variable(token); return; }
+   bool   captured = false;
+   Token *decl     = find_variable(token->name, &captured);
+   if (decl) {
+      if (captured) {
+         parse_error(token, "Cannot use '%s' from an enclosing function - pass it as a parameter", token->name);
+         return;
+      }
+      token->ret_type = decl->ret_type;
+      if (decl->ret_type == FN_TYPE) token->Fn = decl->Fn;
+      return;
+   }
+   Node *fn = find_function(token->name);
+   if (!fn) { parse_error(token, "Undeclared variable '%s'", token->name); return; }
+   token->type             = FN_TYPE;
+   token->ret_type         = FN_TYPE;
+   token->Fcall.ptr        = fn;
+   token->Fn.params        = fn->token->Fn.params;
+   token->Fn.params_count  = fn->token->Fn.params_count;
+   token->Fn.ret           = new_token(ID, 0);
+   token->Fn.ret->ret_type = fn->token->ret_type;
+}
+
+void analyze_fcall(Node *node) {
+   Token *token = node->token;
+   Token *var = find_variable(token->name, NULL);
+   if (var && var->ret_type == FN_TYPE) {
+      token->Fcall.var = var;
+      for (int i = 0; i < node->children_count; i++)
+         analyze(node->children[i]);
+      token->ret_type = var->Fn.ret->ret_type;
+      return;
+   }
+   Node *fn = find_function(token->name);
+   if (!fn) { parse_error(token, "Undeclared function '%s'", token->name); return; }
+   token->Fcall.ptr = fn;
+   for (int i = 0; i < node->children_count; i++)
+      analyze(node->children[i]);
+   token->ret_type = fn->token->ret_type;
+}
+
+void type_check_fcall(Node *node) {
+   Token *token = node->token;
+   bool indirect = token->Fcall.var != NULL;
+   if (!indirect && !token->Fcall.ptr) return;
+   Token *fn = indirect ? token->Fcall.var : token->Fcall.ptr->token;
+   for (int i = 0; i < node->children_count; i++)
+      type_check(node->children[i]);
+   bool bad_count = fn->is_variadic ? node->children_count < fn->Fn.params_count
+                                    : node->children_count != fn->Fn.params_count;
+   if (bad_count) {
+      parse_error(token, "Wrong number of arguments to '%s'", token->name);
+      return;
+   }
+   for (int i = 0; i < fn->Fn.params_count; i++) {
+      if (node->children[i]->token->ret_type &&
+         node->children[i]->token->ret_type != fn->Fn.params[i]->ret_type) {
+         parse_error(node->children[i]->token, "Argument %d type mismatch in call to '%s'", i + 1, token->name);
+         return;
+      }
+      if (fn->Fn.params[i]->is_ref && node->children[i]->token->type != ID) {
+         parse_error(node->children[i]->token, "Argument %d to '%s' must be a variable (ref parameter)", i + 1, token->name);
+         return;
+      }
+   }
+   token->ret_type = indirect ? fn->Fn.ret->ret_type : fn->ret_type;
+}
+
+void type_check_binop(Node *node) {
+   Token *token = node->token;
+   type_check(node->left);
+   type_check(node->right);
+   Type lt = node->left->token->ret_type;
+   Type rt = node->right->token->ret_type;
+   if (lt && rt && lt != rt) {
+      parse_error(token, "Type mismatch between operands");
+      return;
+   }
+   if (includes(token->type, LOGIC_TYPE, 0)) {
+      if (lt != BOOL || rt != BOOL) {
+         parse_error(token, "Operators 'and'/'or' need bool operands");
+         return;
+      }
+      token->ret_type = BOOL;
+   } else
+      token->ret_type = includes(token->type, COMPARISON_OPS, 0) ? BOOL : lt;
+}
+
+void emit_signature(Node *fn) {
+   Token *token = fn->token;
+   if (token->llvm.func_type) return;
+   int      n      = token->Fn.params_count;
+   TypeRef *params = NULL;
+   if (n > 0) {
+      params = allocate(n, sizeof(TypeRef));
+      for (int i = 0; i < n; i++) {
+         TypeRef pt = llvm_type_of(token->Fn.params[i]);
+         params[i] = token->Fn.params[i]->is_ref ? LLVMPointerType(pt, 0) : pt;
+      }
+   }
+   token->llvm.func_type = LLVMFunctionType(to_llvm_type(token->ret_type), params, n, token->is_variadic);
+   token->llvm.elem      = LLVMAddFunction(ura.module, token->name, token->llvm.func_type);
+   free(params);
+}
+
+Value address_of(Node *node) {
+   Token *token = node->token;
+   if (token->is_dec)
+      return token->llvm.elem = LLVMBuildAlloca(ura.builder, llvm_type_of(token), token->name);
+   Token *decl = find_variable(token->name, NULL);
+   if (decl->is_ref)
+      return LLVMBuildLoad2(ura.builder, LLVMPointerType(to_llvm_type(decl->ret_type), 0), decl->llvm.elem, "ref");
+   return decl->llvm.elem;
+}
+
+void code_gen_fdec(Node *node) {
+   Token *token = node->token;
+   emit_signature(node);
+   if (token->is_proto) return;
+   debug_enter_function(token);
+   enter_scope(node);
+   for (int i = 0; i < token->Fn.params_count; i++) {
+      Token  *param = token->Fn.params[i];
+      TypeRef pt    = llvm_type_of(param);
+      if (param->is_ref) pt = LLVMPointerType(pt, 0);
+      param->llvm.elem = LLVMBuildAlloca(ura.builder, pt, param->name);
+      LLVMBuildStore(ura.builder, LLVMGetParam(token->llvm.elem, i), param->llvm.elem);
+   }
+   for (int i = 0; i < node->children_count; i++) {
+      set_debug_location(node->children[i]->token);
+      code_gen(node->children[i]);
+   }
+   if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(ura.builder))) {
+      if (token->ret_type == VOID) LLVMBuildRetVoid(ura.builder);
+      else LLVMBuildRet(ura.builder, default_value(token));
+   }
+   exit_scope();
+   debug_exit_function(token);
+}
+
+void code_gen_id(Node *node) {
+   Token *token = node->token;
+   if (token->is_dec) {
+      TypeRef t        = llvm_type_of(token);
+      token->llvm.elem = LLVMBuildAlloca(ura.builder, t, token->name);
+      LLVMBuildStore(ura.builder, default_value(token), token->llvm.elem);
+   }
+   else {
+      Token  *decl = find_variable(token->name, NULL);
+      TypeRef t    = llvm_type_of(decl);
+      if (decl->is_ref) {
+         Value ptr = LLVMBuildLoad2(ura.builder, LLVMPointerType(t, 0), decl->llvm.elem, "ref");
+         token->llvm.elem = LLVMBuildLoad2(ura.builder, t, ptr, token->name);
+      } else
+         token->llvm.elem = LLVMBuildLoad2(ura.builder, t, decl->llvm.elem, token->name);
+   }
+}
+
+void code_gen_fcall(Node *node) {
+   Token *token    = node->token;
+   bool   indirect = token->Fcall.var != NULL;
+   Token *fn       = indirect ? token->Fcall.var : token->Fcall.ptr->token;
+   if (!indirect) emit_signature(token->Fcall.ptr);
+   int    n    = node->children_count;
+   Value *args = NULL;
+   if (n > 0) {
+      args = allocate(n, sizeof(Value));
+      for (int i = 0; i < n; i++) {
+         if (i < fn->Fn.params_count && fn->Fn.params[i]->is_ref)
+            args[i] = address_of(node->children[i]);
+         else {
+            code_gen(node->children[i]);
+            args[i] = node->children[i]->token->llvm.elem;
+         }
+      }
+   }
+   if (indirect) {
+      TypeRef ptr_type = llvm_type_of(fn);
+      Value   fn_ptr   = LLVMBuildLoad2(ura.builder, ptr_type, fn->llvm.elem, "fn");
+      guard_nonnull(token, fn_ptr);
+      char   *name     = fn->Fn.ret->ret_type == VOID ? "" : "call";
+      token->llvm.elem = LLVMBuildCall2(ura.builder, LLVMGetElementType(ptr_type), fn_ptr, args, n, name);
+   } else {
+      char *name       = fn->ret_type == VOID ? "" : "call";
+      token->llvm.elem = LLVMBuildCall2(ura.builder, fn->llvm.func_type, fn->llvm.elem, args, n, name);
+   }
+   free(args);
+}
+
+void code_gen_assign(Node *node) {
+   Token *token = node->token;
+   Value dest = address_of(node->left);
+   code_gen(node->right);
+   LLVMBuildStore(ura.builder, node->right->token->llvm.elem, dest);
+   token->llvm.elem = node->right->token->llvm.elem;
+}
+
+void code_gen_binop(Node *node) {
+   Token *token = node->token;
+   code_gen(node->left);
+   code_gen(node->right);
+   Value left  = node->left->token->llvm.elem;
+   Value right = node->right->token->llvm.elem;
+   if (token->type == DIV || token->type == MOD) guard_nonzero(token, right);
+   switch (token->type) {
+      case ADD: token->llvm.elem = LLVMBuildAdd(ura.builder, left, right, "add");  break;
+      case SUB: token->llvm.elem = LLVMBuildSub(ura.builder, left, right, "sub");  break;
+      case MUL: token->llvm.elem = LLVMBuildMul(ura.builder, left, right, "mul");  break;
+      case DIV: token->llvm.elem = LLVMBuildSDiv(ura.builder, left, right, "div"); break;
+      case MOD: token->llvm.elem = LLVMBuildSRem(ura.builder, left, right, "mod"); break;
+      case EQUAL:       token->llvm.elem = LLVMBuildICmp(ura.builder, LLVMIntEQ,  left, right, "eq"); break;
+      case NOT_EQUAL:   token->llvm.elem = LLVMBuildICmp(ura.builder, LLVMIntNE,  left, right, "ne"); break;
+      case LESS:        token->llvm.elem = LLVMBuildICmp(ura.builder, LLVMIntSLT, left, right, "lt"); break;
+      case GREAT:       token->llvm.elem = LLVMBuildICmp(ura.builder, LLVMIntSGT, left, right, "gt"); break;
+      case LESS_EQUAL:  token->llvm.elem = LLVMBuildICmp(ura.builder, LLVMIntSLE, left, right, "le"); break;
+      case GREAT_EQUAL: token->llvm.elem = LLVMBuildICmp(ura.builder, LLVMIntSGE, left, right, "ge"); break;
+      case AND: token->llvm.elem = LLVMBuildAnd(ura.builder, left, right, "and"); break;
+      case OR:  token->llvm.elem = LLVMBuildOr(ura.builder,  left, right, "or");  break;
+      case BAND:   token->llvm.elem = LLVMBuildAnd(ura.builder, left, right, "band"); break;
+      case BOR:    token->llvm.elem = LLVMBuildOr(ura.builder,  left, right, "bor");  break;
+      case BXOR:   token->llvm.elem = LLVMBuildXor(ura.builder, left, right, "bxor"); break;
+      case LSHIFT: token->llvm.elem = LLVMBuildShl(ura.builder, left, right, "shl");  break;
+      case RSHIFT: token->llvm.elem = LLVMBuildAShr(ura.builder, left, right, "shr"); break;
+      default: break;
+   }
+}
+
+void code_gen_compound(Node *node) {
+   Value   dest = address_of(node->left);
+   code_gen(node->right);
+   Value   r   = node->right->token->llvm.elem;
+   TypeRef t   = to_llvm_type(node->left->token->ret_type);
+   Value   cur = LLVMBuildLoad2(ura.builder, t, dest, "cur");
+   Value   res;
+   switch (node->token->type) {
+      case ADD_ASSIGN: res = LLVMBuildAdd(ura.builder, cur, r, "add"); break;
+      case SUB_ASSIGN: res = LLVMBuildSub(ura.builder, cur, r, "sub"); break;
+      case MUL_ASSIGN: res = LLVMBuildMul(ura.builder, cur, r, "mul"); break;
+      case DIV_ASSIGN: guard_nonzero(node->token, r); res = LLVMBuildSDiv(ura.builder, cur, r, "div"); break;
+      case MOD_ASSIGN: guard_nonzero(node->token, r); res = LLVMBuildSRem(ura.builder, cur, r, "mod"); break;
+      default: res = r; break;
+   }
+   LLVMBuildStore(ura.builder, res, dest);
+   node->token->llvm.elem = res;
+}
+
+void code_gen_output(Node *node) {
+   char  *fmt   = allocate(node->children_count * 4 + 8, 1);
+   int    fc    = 0;
+   Value *args  = allocate(node->children_count + 1, sizeof(Value));
+   int    nargs = 0;
+
+   for (int i = 0; i < node->children_count; i++) {
+      Node *arg = node->children[i];
+      code_gen(arg);
+      Value v = arg->token->llvm.elem;
+      switch (arg->token->ret_type) {
+         case INT: fmt[fc++] = '%'; fmt[fc++] = 'd'; args[nargs++] = v; break;
+         case SHORT: fmt[fc++] = '%'; fmt[fc++] = 'd'; args[nargs++] = LLVMBuildSExt(ura.builder, v, ura.i32, "s2i"); break;
+         case LONG: fmt[fc++] = '%'; fmt[fc++] = 'l'; fmt[fc++] = 'l'; fmt[fc++] = 'd'; args[nargs++] = v; break;
+         case CHAR: fmt[fc++] = '%'; fmt[fc++] = 'c'; args[nargs++] = LLVMBuildSExt(ura.builder, v, ura.i32, "c2i"); break;
+         case CHARS: fmt[fc++] = '%'; fmt[fc++] = 's'; args[nargs++] = v; break;
+         case BOOL: {
+            Value ts = LLVMBuildGlobalStringPtr(ura.builder, "True", "true_str");
+            Value fs = LLVMBuildGlobalStringPtr(ura.builder, "False", "false_str");
+            fmt[fc++] = '%'; fmt[fc++] = 's';
+            args[nargs++] = LLVMBuildSelect(ura.builder, v, ts, fs, "bool_str");
+            break;
+         }
+         case FLOAT:
+            fmt[fc++] = '%'; fmt[fc++] = 'f';
+            args[nargs++] = LLVMBuildFPExt(ura.builder, v, LLVMDoubleTypeInContext(ura.context), "f2d");
+            break;
+         default: fmt[fc++] = '?'; break;
+      }
+   }
+
+   TypeRef i8p       = LLVMPointerType(ura.i8, 0);
+   TypeRef printf_ty = LLVMFunctionType(ura.i32, (TypeRef[]){ i8p }, 1, 1);
+   Value   printf_fn = get_or_declare("printf", printf_ty);
+   Value  *call_args = allocate(nargs + 1, sizeof(Value));
+   call_args[0]      = LLVMBuildGlobalStringPtr(ura.builder, fmt, "fmt");
+   memcpy(call_args + 1, args, nargs * sizeof(Value));
+   node->token->llvm.elem = LLVMBuildCall2(ura.builder, printf_ty, printf_fn, call_args, nargs + 1, "");
+   free(fmt);
+   free(args);
+   free(call_args);
 }
 
 void free_token(Token *token) {
