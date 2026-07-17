@@ -22,7 +22,7 @@ char *to_string(Type type) {
 	    [OUTPUT] = "OUTPUT", [ARGS] = "ARGS", [CHILDREN] = "CHILDREN",
 	    [AS] = "AS", [STACK] = "STACK", [HEAP] = "HEAP",
 	    [ARRAY_TYPE] = "ARRAY_TYPE", [ARRAY_LIT] = "ARRAY_LIT",
-	    [NULLABLE] = "NULLABLE",
+	    [NULLABLE] = "NULLABLE", [OPTIONAL] = "OPTIONAL",
 	    //[TRY] = "TRY", [CATCH] = "CATCH", [THROW] = "THROW", [USE] = "USE",
 	    [STRUCT_DEF] = "STRUCT_DEF", [STRUCT_CALL] = "STRUCT_CALL",
 	    [ENUM_DEF] = "ENUM_DEF", [ENUM_CALL] = "ENUM_CALL", [TUPLE] = "TUPLE",
@@ -285,21 +285,20 @@ bool _check(char *filename, char *funcname, int line, bool cond, char *fmt, ...)
 	return cond;
 }
 
-void parse_error(Token *token, const char *fmt, ...) {
-	ura.error_count++;
-	ura.found_error = true;
-	if (ura.error_count > ura.max_errors) {
-		fprintf(stderr, RED("error: ") "Too many errors, stopping\n");
-		return;
+void decolor(char *s) {
+	int w = 0;
+	for (int i = 0; s[i]; ) {
+		if (s[i] == '\033' && s[i + 1] == '[') {
+			i += 2;
+			while (s[i] && s[i] != 'm') i++;
+			if (s[i] == 'm') i++;
+		} else
+			s[w++] = s[i++];
 	}
+	s[w] = '\0';
+}
 
-	fprintf(stderr, RED("error: "));
-	va_list ap;
-	va_start(ap, fmt);
-	vfprintf(stderr, fmt, ap);
-	va_end(ap);
-	fputc('\n', stderr);
-
+void render_caret(File out, Token *token) {
 	if (!token || !token->source || !token->source->content) return;
 
 	char *content = token->source->content;
@@ -318,22 +317,44 @@ void parse_error(Token *token, const char *fmt, ...) {
 	int span    = e - s;
 	int line_no = token->line;
 	int gutter  = 1;
-	// TODO: understand this logic
 	for (int n = line_no; n >= 10; n /= 10)
 		gutter++;
 
-	fprintf(stderr, "%*s \033[2m%s:%d:%d\033[0m\n", gutter, "", token->source->filename, line_no,
-	        col);
-	fprintf(stderr, "%*s " BLUE("|") "\n", gutter, "");
-	fprintf(stderr, BLUE("%*d |") " %.*s\n", gutter, line_no, line_end - line_start,
-	        content + line_start);
-	fprintf(stderr, "%*s " BLUE("|") " ", gutter, "");
+	fprintf(out, "%*s \033[2m%s:%d:%d\033[0m\n", gutter, "", token->source->filename, line_no, col);
+	fprintf(out, "%*s " BLUE("|") "\n", gutter, "");
+	fprintf(out, BLUE("%*d |") " %.*s\n", gutter, line_no, line_end - line_start, content + line_start);
+	fprintf(out, "%*s " BLUE("|") " ", gutter, "");
 	for (int i = 0; i < col - 1; i++)
-		fputc(content[line_start + i] == '\t' ? '\t' : ' ', stderr);
-	fprintf(stderr, "\033[1;31m");
+		fputc(content[line_start + i] == '\t' ? '\t' : ' ', out);
+	fprintf(out, "\033[1;31m");
 	for (int i = 0; i < span; i++)
-		fputc('^', stderr);
-	fprintf(stderr, RESET "\n");
+		fputc('^', out);
+	fprintf(out, RESET "\n");
+}
+
+void parse_error(Token *token, const char *fmt, ...) {
+	ura.error_count++;
+	ura.found_error = true;
+	if (ura.error_count > ura.max_errors) {
+		fprintf(stderr, RED("error: ") "Too many errors, stopping\n");
+		return;
+	}
+
+	char  *buf = NULL;
+	size_t len = 0;
+	File   ms  = open_memstream(&buf, &len);
+	fprintf(ms, RED("error: "));
+	va_list ap;
+	va_start(ap, fmt);
+	vfprintf(ms, fmt, ap);
+	va_end(ap);
+	fputc('\n', ms);
+	render_caret(ms, token);
+	fclose(ms);
+
+	if (ura.no_color) decolor(buf);
+	fputs(buf, stderr);
+	free(buf);
 }
 
 void tokenize_error(int line, int s, int e, const char *fmt, ...) {
@@ -374,7 +395,7 @@ void new_source(char *file_name) {
 
 	file_name = realpath(file_name, NULL);
 	if (!file_name) {
-		parse_error(NULL, "Cannot find file '%s'", file_name);
+		parse_error(NULL, "Cannot find file '%s'", src->filename);
 		return;
 	}
 	File file = fopen(file_name, "r");
@@ -710,6 +731,7 @@ bool lex_symbol(char *content, int *i, int line, int *indent, int default_indent
 		{"]", RBRA, 0, 0},         {",", COMA, 0, 0},        {"&&", AND, 0, 0},
 		{"||", OR, 0, 0},          {"&", BAND, 0, 0},        {"|", BOR, 0, 0},
 		{"^", BXOR, 0, 0},         {"~", BNOT, 0, 0},
+		{"?", OPTIONAL, 0, 0},
 	};
 	for (size_t j = 0; j < sizeof(specials) / sizeof(*specials); j++) {
 		size_t len = strlen(specials[j].name);
@@ -1252,7 +1274,13 @@ void guard(Token *op, Value is_bad, char *what) {
    LLVMBuildCondBr(ura.builder, is_bad, trap, cont);
 
    LLVMPositionBuilderAtEnd(ura.builder, trap);
-   char   *text = format(RED("runtime error: ") "%s:%d: %s\n", ura.sources[0]->filename, op->line, what);
+   char  *text = NULL;
+   size_t tlen = 0;
+   File   ms   = open_memstream(&text, &tlen);
+   fprintf(ms, RED("runtime error: ") "%s\n", what);
+   render_caret(ms, op);
+   fclose(ms);
+   if (ura.no_color) decolor(text);
    Value   msg  = LLVMBuildGlobalStringPtr(ura.builder, text, "trap_msg");
    TypeRef i8p  = LLVMPointerType(ura.i8, 0);
 
@@ -1261,6 +1289,7 @@ void guard(Token *op, Value is_bad, char *what) {
    Value   write_fn        = get_or_declare("write", write_ty);
    Value   write_args[3]   = { LLVMConstInt(ura.i32, 2, 0), msg, LLVMConstInt(ura.i64, strlen(text), 0) };
    LLVMBuildCall2(ura.builder, write_ty, write_fn, write_args, 3, "");
+   free(text);
 
    TypeRef exit_ty      = LLVMFunctionType(ura.vd, (TypeRef[]){ ura.i32 }, 1, 0);
    Value   exit_fn      = get_or_declare("exit", exit_ty);
@@ -1272,15 +1301,24 @@ void guard(Token *op, Value is_bad, char *what) {
 }
 
 void guard_nonzero(Token *op, Value divisor) {
-   Value zero   = LLVMConstInt(LLVMTypeOf(divisor), 0, 0);
-   Value iszero = LLVMBuildICmp(ura.builder, LLVMIntEQ, divisor, zero, "iszero");
-   guard(op, iszero, (op->type == MOD) ? "Modulo by zero" : "Division by zero");
+   TypeRef ty     = LLVMTypeOf(divisor);
+   bool    fp     = LLVMGetTypeKind(ty) == FloatType || LLVMGetTypeKind(ty) == DoubleType;
+   Value   iszero = fp
+      ? LLVMBuildFCmp(ura.builder, LLVMRealOEQ, divisor, LLVMConstReal(ty, 0.0), "iszero")
+      : LLVMBuildICmp(ura.builder, LLVMIntEQ,   divisor, LLVMConstInt(ty, 0, 0), "iszero");
+   guard(op, iszero, includes(op->type, MOD, MOD_ASSIGN, 0) ? "Modulo by zero" : "Division by zero");
 }
 
 void guard_nonnull(Token *op, Value ptr) {
    Value null   = LLVMConstNull(LLVMTypeOf(ptr));
    Value isnull = LLVMBuildICmp(ura.builder, LLVMIntEQ, ptr, null, "isnull");
    guard(op, isnull, "Call to a null function value");
+}
+
+void guard_bound(Token *op, Value ptr) {
+   Value null   = LLVMConstNull(LLVMTypeOf(ptr));
+   Value isnull = LLVMBuildICmp(ura.builder, LLVMIntEQ, ptr, null, "unbound");
+   guard(op, isnull, format("reference '%s' used before it was bound - assign '%s = ref <target>' first", op->name, op->name));
 }
 
 void analyze_fdec(Node *node) {
@@ -1358,8 +1396,12 @@ void type_check_fcall(Node *node) {
          parse_error(node->children[i]->token, "Argument %d type mismatch in call to '%s'", i + 1, token->name);
          return;
       }
-      if (fn->Fn.params[i]->is_ref && node->children[i]->token->type != ID) {
-         parse_error(node->children[i]->token, "Argument %d to '%s' must be a variable (ref parameter)", i + 1, token->name);
+      if (fn->Fn.params[i]->is_ref && node->children[i]->token->type != REF) {
+         parse_error(node->children[i]->token, "Argument %d to '%s' must be passed by reference (ref x)", i + 1, token->name);
+         return;
+      }
+      if (!fn->Fn.params[i]->is_ref && node->children[i]->token->type == REF) {
+         parse_error(node->children[i]->token, "Argument %d to '%s' does not take a reference", i + 1, token->name);
          return;
       }
    }
@@ -1372,8 +1414,20 @@ void type_check_binop(Node *node) {
    type_check(node->right);
    Type lt = node->left->token->ret_type;
    Type rt = node->right->token->ret_type;
+   if (node->left->token->is_dec && node->left->token->is_ref) {
+      if (node->right->token->type != REF)
+         parse_error(token, "A reference must be bound to a variable (ref x)");
+      else if (lt && rt && lt != rt)
+         parse_error(token, "Reference type mismatch: expected %s, got %s", to_string(lt), to_string(rt));
+      token->ret_type = lt;
+      return;
+   }
    if (lt && rt && lt != rt) {
       parse_error(token, "Type mismatch between operands");
+      return;
+   }
+   if (lt == FLOAT && includes(token->type, BITWISE_TYPE, 0)) {
+      parse_error(token, "Bitwise and shift operators require integer operands");
       return;
    }
    if (includes(token->type, LOGIC_TYPE, 0)) {
@@ -1405,11 +1459,17 @@ void emit_signature(Node *fn) {
 
 Value address_of(Node *node) {
    Token *token = node->token;
-   if (token->is_dec)
-      return token->llvm.elem = LLVMBuildAlloca(ura.builder, llvm_type_of(token), token->name);
+   if (token->is_dec) {
+      TypeRef t = llvm_type_of(token);
+      if (token->is_ref) t = LLVMPointerType(t, 0);
+      return token->llvm.elem = LLVMBuildAlloca(ura.builder, t, token->name);
+   }
    Token *decl = find_variable(token->name, NULL);
-   if (decl->is_ref)
-      return LLVMBuildLoad2(ura.builder, LLVMPointerType(to_llvm_type(decl->ret_type), 0), decl->llvm.elem, "ref");
+   if (decl->is_ref) {
+      Value ptr = LLVMBuildLoad2(ura.builder, LLVMPointerType(to_llvm_type(decl->ret_type), 0), decl->llvm.elem, "ref");
+      if (token->is_nullable) guard_bound(token, ptr);
+      return ptr;
+   }
    return decl->llvm.elem;
 }
 
@@ -1441,15 +1501,22 @@ void code_gen_fdec(Node *node) {
 void code_gen_id(Node *node) {
    Token *token = node->token;
    if (token->is_dec) {
-      TypeRef t        = llvm_type_of(token);
-      token->llvm.elem = LLVMBuildAlloca(ura.builder, t, token->name);
-      LLVMBuildStore(ura.builder, default_value(token), token->llvm.elem);
+      TypeRef t = llvm_type_of(token);
+      if (token->is_ref) {
+         t = LLVMPointerType(t, 0);
+         token->llvm.elem = LLVMBuildAlloca(ura.builder, t, token->name);
+         LLVMBuildStore(ura.builder, LLVMConstNull(t), token->llvm.elem);
+      } else {
+         token->llvm.elem = LLVMBuildAlloca(ura.builder, t, token->name);
+         LLVMBuildStore(ura.builder, default_value(token), token->llvm.elem);
+      }
    }
    else {
       Token  *decl = find_variable(token->name, NULL);
       TypeRef t    = llvm_type_of(decl);
       if (decl->is_ref) {
          Value ptr = LLVMBuildLoad2(ura.builder, LLVMPointerType(t, 0), decl->llvm.elem, "ref");
+         if (token->is_nullable) guard_bound(token, ptr);
          token->llvm.elem = LLVMBuildLoad2(ura.builder, t, ptr, token->name);
       } else
          token->llvm.elem = LLVMBuildLoad2(ura.builder, t, decl->llvm.elem, token->name);
@@ -1466,12 +1533,8 @@ void code_gen_fcall(Node *node) {
    if (n > 0) {
       args = allocate(n, sizeof(Value));
       for (int i = 0; i < n; i++) {
-         if (i < fn->Fn.params_count && fn->Fn.params[i]->is_ref)
-            args[i] = address_of(node->children[i]);
-         else {
-            code_gen(node->children[i]);
-            args[i] = node->children[i]->token->llvm.elem;
-         }
+         code_gen(node->children[i]);
+         args[i] = node->children[i]->token->llvm.elem;
       }
    }
    if (indirect) {
@@ -1501,28 +1564,31 @@ void code_gen_binop(Node *node) {
    code_gen(node->right);
    Value left  = node->left->token->llvm.elem;
    Value right = node->right->token->llvm.elem;
-   if (token->type == DIV || token->type == MOD) guard_nonzero(token, right);
+   Value res   = NULL;
+   bool  fp    = node->left->token->ret_type == FLOAT;
+   if (includes(token->type, DIV, MOD, 0)) guard_nonzero(token, right);
    switch (token->type) {
-      case ADD: token->llvm.elem = LLVMBuildAdd(ura.builder, left, right, "add");  break;
-      case SUB: token->llvm.elem = LLVMBuildSub(ura.builder, left, right, "sub");  break;
-      case MUL: token->llvm.elem = LLVMBuildMul(ura.builder, left, right, "mul");  break;
-      case DIV: token->llvm.elem = LLVMBuildSDiv(ura.builder, left, right, "div"); break;
-      case MOD: token->llvm.elem = LLVMBuildSRem(ura.builder, left, right, "mod"); break;
-      case EQUAL:       token->llvm.elem = LLVMBuildICmp(ura.builder, LLVMIntEQ,  left, right, "eq"); break;
-      case NOT_EQUAL:   token->llvm.elem = LLVMBuildICmp(ura.builder, LLVMIntNE,  left, right, "ne"); break;
-      case LESS:        token->llvm.elem = LLVMBuildICmp(ura.builder, LLVMIntSLT, left, right, "lt"); break;
-      case GREAT:       token->llvm.elem = LLVMBuildICmp(ura.builder, LLVMIntSGT, left, right, "gt"); break;
-      case LESS_EQUAL:  token->llvm.elem = LLVMBuildICmp(ura.builder, LLVMIntSLE, left, right, "le"); break;
-      case GREAT_EQUAL: token->llvm.elem = LLVMBuildICmp(ura.builder, LLVMIntSGE, left, right, "ge"); break;
-      case AND: token->llvm.elem = LLVMBuildAnd(ura.builder, left, right, "and"); break;
-      case OR:  token->llvm.elem = LLVMBuildOr(ura.builder,  left, right, "or");  break;
-      case BAND:   token->llvm.elem = LLVMBuildAnd(ura.builder, left, right, "band"); break;
-      case BOR:    token->llvm.elem = LLVMBuildOr(ura.builder,  left, right, "bor");  break;
-      case BXOR:   token->llvm.elem = LLVMBuildXor(ura.builder, left, right, "bxor"); break;
-      case LSHIFT: token->llvm.elem = LLVMBuildShl(ura.builder, left, right, "shl");  break;
-      case RSHIFT: token->llvm.elem = LLVMBuildAShr(ura.builder, left, right, "shr"); break;
+      case ADD: res = fp ? LLVMBuildFAdd(ura.builder, left, right, "fadd") : LLVMBuildAdd(ura.builder, left, right, "add"); break;
+      case SUB: res = fp ? LLVMBuildFSub(ura.builder, left, right, "fsub") : LLVMBuildSub(ura.builder, left, right, "sub"); break;
+      case MUL: res = fp ? LLVMBuildFMul(ura.builder, left, right, "fmul") : LLVMBuildMul(ura.builder, left, right, "mul"); break;
+      case DIV: res = fp ? LLVMBuildFDiv(ura.builder, left, right, "fdiv") : LLVMBuildSDiv(ura.builder, left, right, "div"); break;
+      case MOD: res = fp ? LLVMBuildFRem(ura.builder, left, right, "frem") : LLVMBuildSRem(ura.builder, left, right, "mod"); break;
+      case EQUAL:       res = fp ? LLVMBuildFCmp(ura.builder, LLVMRealOEQ, left, right, "feq") : LLVMBuildICmp(ura.builder, LLVMIntEQ,  left, right, "eq"); break;
+      case NOT_EQUAL:   res = fp ? LLVMBuildFCmp(ura.builder, LLVMRealUNE, left, right, "fne") : LLVMBuildICmp(ura.builder, LLVMIntNE,  left, right, "ne"); break;
+      case LESS:        res = fp ? LLVMBuildFCmp(ura.builder, LLVMRealOLT, left, right, "flt") : LLVMBuildICmp(ura.builder, LLVMIntSLT, left, right, "lt"); break;
+      case GREAT:       res = fp ? LLVMBuildFCmp(ura.builder, LLVMRealOGT, left, right, "fgt") : LLVMBuildICmp(ura.builder, LLVMIntSGT, left, right, "gt"); break;
+      case LESS_EQUAL:  res = fp ? LLVMBuildFCmp(ura.builder, LLVMRealOLE, left, right, "fle") : LLVMBuildICmp(ura.builder, LLVMIntSLE, left, right, "le"); break;
+      case GREAT_EQUAL: res = fp ? LLVMBuildFCmp(ura.builder, LLVMRealOGE, left, right, "fge") : LLVMBuildICmp(ura.builder, LLVMIntSGE, left, right, "ge"); break;
+      case AND: res = LLVMBuildAnd(ura.builder, left, right, "and"); break;
+      case OR:  res = LLVMBuildOr(ura.builder,  left, right, "or"); break;
+      case BAND:   res = LLVMBuildAnd(ura.builder, left, right, "band"); break;
+      case BOR:    res = LLVMBuildOr(ura.builder,  left, right, "bor"); break;
+      case BXOR:   res = LLVMBuildXor(ura.builder, left, right, "bxor"); break;
+      case LSHIFT: res = LLVMBuildShl(ura.builder, left, right, "shl"); break;
+      case RSHIFT: res = LLVMBuildAShr(ura.builder, left, right, "shr"); break;
       default: break;
    }
+   token->llvm.elem = res;
 }
 
 void code_gen_compound(Node *node) {
@@ -1532,12 +1598,13 @@ void code_gen_compound(Node *node) {
    TypeRef t   = to_llvm_type(node->left->token->ret_type);
    Value   cur = LLVMBuildLoad2(ura.builder, t, dest, "cur");
    Value   res;
+   bool    fp  = node->left->token->ret_type == FLOAT;
    switch (node->token->type) {
-      case ADD_ASSIGN: res = LLVMBuildAdd(ura.builder, cur, r, "add"); break;
-      case SUB_ASSIGN: res = LLVMBuildSub(ura.builder, cur, r, "sub"); break;
-      case MUL_ASSIGN: res = LLVMBuildMul(ura.builder, cur, r, "mul"); break;
-      case DIV_ASSIGN: guard_nonzero(node->token, r); res = LLVMBuildSDiv(ura.builder, cur, r, "div"); break;
-      case MOD_ASSIGN: guard_nonzero(node->token, r); res = LLVMBuildSRem(ura.builder, cur, r, "mod"); break;
+      case ADD_ASSIGN: res = fp ? LLVMBuildFAdd(ura.builder, cur, r, "fadd") : LLVMBuildAdd(ura.builder, cur, r, "add"); break;
+      case SUB_ASSIGN: res = fp ? LLVMBuildFSub(ura.builder, cur, r, "fsub") : LLVMBuildSub(ura.builder, cur, r, "sub"); break;
+      case MUL_ASSIGN: res = fp ? LLVMBuildFMul(ura.builder, cur, r, "fmul") : LLVMBuildMul(ura.builder, cur, r, "mul"); break;
+      case DIV_ASSIGN: guard_nonzero(node->token, r); res = fp ? LLVMBuildFDiv(ura.builder, cur, r, "fdiv") : LLVMBuildSDiv(ura.builder, cur, r, "div"); break;
+      case MOD_ASSIGN: guard_nonzero(node->token, r); res = fp ? LLVMBuildFRem(ura.builder, cur, r, "frem") : LLVMBuildSRem(ura.builder, cur, r, "mod"); break;
       default: res = r; break;
    }
    LLVMBuildStore(ura.builder, res, dest);

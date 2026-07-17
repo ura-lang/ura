@@ -77,6 +77,7 @@ typedef struct _IO_FILE *File;
 #define DATA_TYPES     INT, BOOL, CHARS, CHAR, FLOAT, VOID, LONG, PTR, SHORT, ARRAY_TYPE, LIST_TYPE, FN_TYPE
 #define LOGIC_TYPE     AND, OR
 #define MATH_TYPE      ADD, SUB, MUL, DIV, MOD, BAND, BOR, BXOR, LSHIFT, RSHIFT
+#define BITWISE_TYPE   BAND, BOR, BXOR, LSHIFT, RSHIFT
 #define COMPARISON_OPS EQUAL, NOT_EQUAL, LESS, GREAT, LESS_EQUAL, GREAT_EQUAL
 #define BINARY_OPS     MATH_TYPE, AND, OR, COMPARISON_OPS
 #define NUMERIC_TYPES  INT, LONG, SHORT, BOOL, CHAR
@@ -138,7 +139,7 @@ enum Type
 	FDEC, FCALL, PROTO, ARGS, CHILDREN, // Functions
 	STACK, HEAP, TYPEOF, SIZEOF, OUTPUT, SYNTAX_ERROR, // Built-ins
 	BAND, BOR, BXOR, BNOT, LSHIFT, RSHIFT, // Bitwise
-	NULLABLE, // Literals
+	NULLABLE, OPTIONAL, // Literals 
 	MODULE, // Modules
 	OPERATOR, // Operator overloading keyword
 	PUB, DOUBLE_DOTS, DELETE, // Static dispatch / pub
@@ -201,6 +202,7 @@ struct Token {
 	int     end_index; 
 
 	bool    is_ref;
+	bool    is_nullable;
 	bool    is_dec;
 	bool    is_global;
 	bool    is_param;
@@ -258,6 +260,7 @@ struct UraGlobal {
     bool             enable_debug;
     bool             enable_exec;
     bool             enable_san;
+    bool             no_color;
     // bool             enable_prep;
     char            *flags;
     char            *lib;
@@ -371,9 +374,12 @@ void debug_enter_function(Token *token);
 void debug_exit_function(Token *token);
 void set_debug_location(Token *token);
 Value get_or_declare(char *name, TypeRef fn_type);
+void render_caret(File out, Token *token);
+void decolor(char *s);
 void guard(Token *op, Value is_bad, char *what);
 void guard_nonzero(Token *op, Value divisor);
 void guard_nonnull(Token *op, Value ptr);
+void guard_bound(Token *op, Value ptr);
 
 void analyze(Node *node);
 void analyze_fdec(Node *node);
