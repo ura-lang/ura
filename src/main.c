@@ -15,6 +15,7 @@ void parse_arguments(int argc, char **argv)
       MATCH("-exec",  ura.enable_exec,  true);
       MATCH("-san",   ura.enable_san,   true);
       MATCH("-testing", ura.no_color,   true);
+      MATCH("-tree",  ura.enable_tree,  true);
       MATCH("-O0", ura.flags, PASSES_O0);   
       MATCH("-O1", ura.flags, PASSES_O1);
       MATCH("-O2", ura.flags, PASSES_O2);   
@@ -34,7 +35,7 @@ void parse_arguments(int argc, char **argv)
       }
    }
    if (ura.error_count) return;
-   if (!ura.sources) parse_error(NULL, "No input file (usage: ura <file.ura> [-o out] [-O0..-Oz] [-san] [-debug])");
+   if (!ura.sources) parse_error(NULL, "No input file (usage: ura <file.ura> [-o out] [-O0..-Oz] [-san] [-debug] [-tree])");
 }
 
 void tokenize(int default_indent) {
@@ -61,7 +62,7 @@ void tokenize(int default_indent) {
    if (!ura.calling_use)
    {
       parse_token(line, s, i, END, -1);
-      for(int i = 0; i < ura.tokens_count; i++)
+      for(int i = 0; i < ura.tokens_count && ura.enable_debug; i++)
          debug("token %k\n", ura.tokens[i]);
    }
    exit_source();
@@ -95,26 +96,7 @@ Node *prime_node() {
       set_name(node->token, fname->name);
       return fdec_node(node);
    }
-   case ID: {
-      if (peek(0)->type == LPAR)
-      {
-         if (strcmp(token->name, "main") == 0) // main func
-            return fdec_node(new_node(token));
-         if (strcmp(token->name, "output") == 0)
-            return output_node(new_node(token));
-         return fcall_node(new_node(token));
-      }
-      if (is_data_type(peek(0)) || (peek(0)->type == FDEC && peek(1)->type == LPAR))
-      {
-         token->is_dec = true;
-         parse_type(token);
-      }
-      if (!token->is_dec && peek(0)->type == OPTIONAL) {
-         find(OPTIONAL, 0);
-         token->is_nullable = true;
-      }
-      return new_node(token);
-   }
+   case ID: return id_node(new_node(token));
    case RETURN: {
       Node *node = new_node(token);
       node->left = expr_node(0);
@@ -131,30 +113,18 @@ Node *prime_node() {
       node->right = prime_node();
       return node;
    }
-   case REF: {
-      bool nullable = peek(0)->type == OPTIONAL;
-      if (nullable) find(OPTIONAL, 0);
-      Token *name = peek(0);
-      if (!name || name->type != ID) {
-         parse_error(token, "Expected a variable after 'ref'");
-         return syntax_error();
-      }
-      if (is_data_type(peek(1)) || (peek(1)->type == FDEC && peek(2)->type == LPAR)) {
-         find(ID, 0);
-         name->is_dec      = true;
-         name->is_ref      = true;
-         name->is_nullable = nullable;
-         parse_type(name);
-         if (!nullable && peek(0)->type != ASSIGN) {
-            parse_error(name, "A reference must be bound when declared (use 'ref?' for an optional reference)");
-            return syntax_error();
-         }
-         return new_node(name);
-      }
-      Node *node  = new_node(token);
-      node->left  = prime_node();
-      return node;
-   }
+   case REF: return ref_node(new_node(token));
+   case IF: return if_node(new_node(token));
+   case ELIF: case ELSE:
+      parse_error(token, "'%s' without a matching 'if'", token->name);
+      return syntax_error();
+   case MATCH: return match_node(new_node(token));
+   case CASE: case DEFAULT:
+      parse_error(token, "'%s' without a matching 'match'", token->name);
+      return syntax_error();
+   case WHILE: return while_node(new_node(token));
+   case BREAK: case CONTINUE:
+      return new_node(token);
    default:
       break;
    }
@@ -200,7 +170,7 @@ void generate_ast() {
       // TODO: only function declarations and
       // struct declaration are allowed here
    }
-   if (ura.error_count > 0) return;
+   if (ura.error_count > 0 || !ura.enable_debug) return;
 	debug(GREEN("===========================================\n"));
 	debug(GREEN("AFTER PARSING\n"));
 	debug(GREEN("===========================================\n"));
@@ -223,6 +193,20 @@ void analyze(Node *node) {
          analyze(node->left);
          if (node->left->token->type != ID)
             parse_error(node->token, "Cannot take a reference to a non-variable");
+         break;
+      case IF: case ELIF: case ELSE: case WHILE:
+         analyze_block(node);
+         break;
+      case MATCH: analyze_match(node); break;
+      case BREAK:
+         node->left = enclosing_break();
+         if (!node->left)
+            parse_error(node->token, "'break' outside a loop or match");
+         break;
+      case CONTINUE:
+         node->left = enclosing_continue();
+         if (!node->left)
+            parse_error(node->token, "'continue' outside a loop");
          break;
       case OUTPUT:
          for (int i = 0; i < node->children_count; i++)
@@ -283,6 +267,11 @@ void type_check(Node *node) {
          type_check(node->left);
          token->ret_type = node->left->token->ret_type;
          break;
+      case IF: case ELIF: case ELSE: case WHILE:
+         type_check_block(node);
+         break;
+      case MATCH: type_check_match(node); break;
+      case BREAK: case CONTINUE: break;
       case ASSIGN: case ADD: case SUB: case MUL: case DIV: case MOD:
       case ADD_ASSIGN: case SUB_ASSIGN: case MUL_ASSIGN: case DIV_ASSIGN: case MOD_ASSIGN:
       case EQUAL: case NOT_EQUAL: case LESS: case GREAT: case LESS_EQUAL: case GREAT_EQUAL:
@@ -326,6 +315,11 @@ void code_gen(Node *node) {
                                               to_llvm_type(token->ret_type), 1, "cast");
          break;
       case REF:    token->llvm.elem = address_of(node->left); break;
+      case IF:     code_gen_if(node); break;
+      case WHILE:  code_gen_while(node); break;
+      case MATCH:  code_gen_match(node); break;
+      case BREAK:    LLVMBuildBr(ura.builder, node->left->token->llvm.end);   break;
+      case CONTINUE: LLVMBuildBr(ura.builder, node->left->token->llvm.start); break;
       case ASSIGN: code_gen_assign(node); break;
       case ADD_ASSIGN: case SUB_ASSIGN: case MUL_ASSIGN: 
       case DIV_ASSIGN: case MOD_ASSIGN:
@@ -353,6 +347,8 @@ void generate_ir() {
       analyze(ura.head->children[i]);
    for (int i = 0; i < ura.head->children_count; i++)
       type_check(ura.head->children[i]);
+   if (!ura.enable_tree) return;
+   print_ast(ura.head);
 }
 
 void generate_asm() {

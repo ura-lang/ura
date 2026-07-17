@@ -134,7 +134,7 @@ enum Type
 	ADD, SUB, MUL, DIV, MOD, // Arithmetic
 	AND, OR, NOT, // Logical
 	LPAR, RPAR, LBRA, RBRA, COMA, DOT, DOTS, ACCESS, AS, // Punctuation and Syntax
-	RETURN, IF, ELIF, ELSE, WHILE, CONTINUE, BREAK, // Control Flow
+	RETURN, IF, ELIF, ELSE, WHILE, CONTINUE, BREAK, MATCH, CASE, DEFAULT, // Control Flow
 	FOR, TO, STEP, IN,
 	FDEC, FCALL, PROTO, ARGS, CHILDREN, // Functions
 	STACK, HEAP, TYPEOF, SIZEOF, OUTPUT, SYNTAX_ERROR, // Built-ins
@@ -260,6 +260,7 @@ struct UraGlobal {
     bool             enable_debug;
     bool             enable_exec;
     bool             enable_san;
+    bool             enable_tree;
     bool             no_color;
     // bool             enable_prep;
     char            *flags;
@@ -346,9 +347,19 @@ Token *new_token(Type type, int indent);
 Node *new_node(Token *token);
 Node *syntax_error();
 void pnode(Node *node, char *indent);
+void print_escaped(char c);
+void print_node_label(Node *node);
+void print_subtree(Node *node, char *prefix, bool is_last, char *role);
+void print_children(Node *node, char *prefix);
+void print_ast(Node *head);
 Node *fdec_node(Node *node);
 Node *fcall_node(Node *node);
 Node *output_node(Node *node);
+Node *match_node(Node *node);
+Node *if_node(Node *node);
+Node *while_node(Node *node);
+Node *ref_node(Node *node);
+Node *id_node(Node *node);
 void parse_type(Token *target);
 
 
@@ -376,6 +387,16 @@ void set_debug_location(Token *token);
 Value get_or_declare(char *name, TypeRef fn_type);
 void render_caret(File out, Token *token);
 void decolor(char *s);
+void parse_block(Node *node, int indent);
+Node *enclosing_continue();
+Node *enclosing_break();
+void analyze_block(Node *node);
+void analyze_match(Node *node);
+void type_check_block(Node *node);
+void type_check_match(Node *node);
+void code_gen_if(Node *node);
+void code_gen_while(Node *node);
+void code_gen_match(Node *node);
 void guard(Token *op, Value is_bad, char *what);
 void guard_nonzero(Token *op, Value divisor);
 void guard_nonnull(Token *op, Value ptr);

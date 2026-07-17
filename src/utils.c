@@ -8,6 +8,7 @@ char *to_string(Type type) {
 	    [RPAR] = "RPAR", [IF] = "IF", [ELIF] = "ELIF", [ELSE] = "ELSE",
 	    [WHILE] = "WHILE", [FOR] = "FOR", [TO] = "TO",
 	    [STEP] = "STEP", [IN] = "IN", [BREAK] = "BRK", [CONTINUE] = "CONT",
+	    [MATCH] = "MATCH", [CASE] = "CASE", [DEFAULT] = "DEFAULT",
 	    [SHORT] = "SHORT", [RETURN] = "RET", [BAND] = "BAND", [BOR] = "BOR",
 	    [BXOR] = "BXOR", [BNOT] = "BNOT", [LSHIFT] = "LSHIFT",
 	    [RSHIFT] = "RSHIFT", [ADD] = "ADD", [SUB] = "SUB", [MUL] = "MUL",
@@ -223,6 +224,165 @@ char *format(const char *fmt, ...) {
 	va_end(ap);
 	fclose(out);
 	return buf;
+}
+
+void print_escaped(char c) {
+	switch (c) {
+	case '\n': fputs("\\n", stdout); break;
+	case '\t': fputs("\\t", stdout); break;
+	case '\r': fputs("\\r", stdout); break;
+	case '\\': fputs("\\\\", stdout); break;
+	case '"':  fputs("\\\"", stdout); break;
+	default:   putchar(c);
+	}
+}
+
+void print_node_label(Node *node) {
+	char *spelling[END + 1] = {
+		[INT] = "int", [LONG] = "long", [SHORT] = "short", [BOOL] = "bool",
+		[CHAR] = "char", [CHARS] = "chars", [FLOAT] = "float", [VOID] = "void",
+		[ADD] = "+", [SUB] = "-", [MUL] = "*", [DIV] = "/", [MOD] = "%",
+		[EQUAL] = "==", [NOT_EQUAL] = "!=", [LESS] = "<", [GREAT] = ">", [LESS_EQUAL] = "<=", [GREAT_EQUAL] = ">=",
+		[AND] = "and", [OR] = "or", [NOT] = "not", [BAND] = "&", [BOR] = "|", [BXOR] = "^", [BNOT] = "~", [LSHIFT] = "<<", [RSHIFT] = ">>",
+		[ASSIGN] = "=", [ADD_ASSIGN] = "+=", [SUB_ASSIGN] = "-=", [MUL_ASSIGN] = "*=", [DIV_ASSIGN] = "/=", [MOD_ASSIGN] = "%=",
+		[IF] = "if", [ELIF] = "elif", [ELSE] = "else", [WHILE] = "while", [MATCH] = "match", [CASE] = "case", [DEFAULT] = "default",
+		[BREAK] = "break", [CONTINUE] = "continue", [RETURN] = "return", [OUTPUT] = "output", [REF] = "ref", [AS] = "cast",
+	};
+	Token *token = node->token;
+	switch (token->type) {
+	case INT:   printf("int %lld", (long long)token->Int.value); return;
+	case LONG:  printf("long %lld", token->Long.value); return;
+	case SHORT: printf("short %d", token->Short.value); return;
+	case FLOAT: printf("float %g", token->Float.value); return;
+	case BOOL:  printf("bool %s", token->Bool.value ? "True" : "False"); return;
+	case CHAR: {
+		printf("char '");
+		print_escaped(token->Char.value);
+		printf("'");
+		return;
+	}
+	case CHARS: {
+		printf("chars \"");
+		char *value = token->Chars.value;
+		for (int i = 0; value[i]; i++)
+			print_escaped(value[i]);
+		printf("\"");
+		return;
+	}
+	case ID:    printf("%s", token->name); break;
+	case FCALL: printf("call %s", token->name); break;
+	case FDEC: {
+		printf("fn %s(", token->name);
+		for (int i = 0; i < token->Fn.params_count; i++) {
+			Token *param = token->Fn.params[i];
+			printf("%s%s", i ? ", " : "", param->name);
+			if (param->ret_type)
+				printf(" : %s", spelling[param->ret_type] ? spelling[param->ret_type] : to_string(param->ret_type));
+		}
+		printf(")");
+		break;
+	}
+	default:    printf("%s", spelling[token->type] ? spelling[token->type] : to_string(token->type));
+	}
+	if (token->ret_type)
+		printf(" : %s", spelling[token->ret_type] ? spelling[token->ret_type] : to_string(token->ret_type));
+}
+
+void print_subtree(Node *node, char *prefix, bool is_last, char *role) {
+	printf("%s%s", prefix, is_last ? "└─ " : "├─ ");
+	if (role) printf("%s ", role);
+	print_node_label(node);
+	putchar('\n');
+	char *child_prefix = format("%s%s", prefix, is_last ? "   " : "│  ");
+	print_children(node, child_prefix);
+	free(child_prefix);
+}
+
+void print_children(Node *node, char *prefix) {
+	int    capacity = node->children_count + (node->left ? node->left->children_count : 0) + 2;
+	Node  *edge_node[capacity];
+	char  *edge_role[capacity];
+	int    count = 0;
+	Token *token = node->token;
+	switch (token->type) {
+	case IF:
+	case ELIF: {
+		edge_role[count] = "condition";
+		edge_node[count++] = node->left;
+		for (int i = 0; i < node->children_count; i++) {
+			edge_role[count] = NULL;
+			edge_node[count++] = node->children[i];
+		}
+		if (node->right) {
+			edge_role[count] = NULL;
+			edge_node[count++] = node->right;
+		}
+		break;
+	}
+	case WHILE: {
+		edge_role[count] = "condition";
+		edge_node[count++] = node->left;
+		for (int i = 0; i < node->children_count; i++) {
+			edge_role[count] = NULL;
+			edge_node[count++] = node->children[i];
+		}
+		break;
+	}
+	case MATCH: {
+		edge_role[count] = "subject";
+		edge_node[count++] = node->left;
+		for (int i = 0; i < node->children_count; i++) {
+			edge_role[count] = NULL;
+			edge_node[count++] = node->children[i];
+		}
+		break;
+	}
+	case CASE: {
+		for (int i = 0; node->left && i < node->left->children_count; i++) {
+			edge_role[count] = "value";
+			edge_node[count++] = node->left->children[i];
+		}
+		for (int i = 0; i < node->children_count; i++) {
+			edge_role[count] = NULL;
+			edge_node[count++] = node->children[i];
+		}
+		break;
+	}
+	case BREAK:
+	case CONTINUE:
+		break;
+	case AS: {
+		edge_role[count] = NULL;
+		edge_node[count++] = node->left;
+		break;
+	}
+	default: {
+		if (node->left) {
+			edge_role[count] = NULL;
+			edge_node[count++] = node->left;
+		}
+		if (node->right) {
+			edge_role[count] = NULL;
+			edge_node[count++] = node->right;
+		}
+		for (int i = 0; i < node->children_count; i++) {
+			edge_role[count] = NULL;
+			edge_node[count++] = node->children[i];
+		}
+	}
+	}
+	for (int i = 0; i < count; i++)
+		print_subtree(edge_node[i], prefix, i == count - 1, edge_role[i]);
+}
+
+void print_ast(Node *head) {
+	for (int i = 0; i < head->children_count; i++) {
+		print_node_label(head->children[i]);
+		putchar('\n');
+		print_children(head->children[i], "");
+		if (i < head->children_count - 1)
+			putchar('\n');
+	}
 }
 
 void pnode(Node *node, char *indent) {
@@ -638,7 +798,7 @@ bool lex_use(char *content, int *i, int s, int line, int indent, int default_ind
 	while (isspace(content[(*i)]))
 		(*i)++;
 	if (content[(*i)] != '\"') {
-		tokenize_error(line, (*i), (*i) + 1, "Expected '\"' after `use`");
+		tokenize_error(line, (*i), (*i) + 1, "Expected '\"' after 'use'");
 		return true;
 	}
 	(*i)++;
@@ -647,7 +807,7 @@ bool lex_use(char *content, int *i, int s, int line, int indent, int default_ind
 		while (content[(*i)] && content[(*i)] != '\"' && content[(*i)] != '\n')
 			(*i)++;
 		if (content[(*i)] != '\"') {
-			tokenize_error(line, start - 1, start, "Unterminated `use` path, expected closing '\"'");
+			tokenize_error(line, start - 1, start, "Unterminated 'use' path, expected closing '\"'");
 			return true;
 		}
 		(*i)++;
@@ -680,7 +840,7 @@ bool lex_link(char *content, int *i, int s, int line, int indent, int default_in
 	while (isspace(content[(*i)]))
 		(*i)++;
 	if (content[(*i)] != '\"') {
-		tokenize_error(line, (*i), (*i) + 1, "Expected '\"' after `link`");
+		tokenize_error(line, (*i), (*i) + 1, "Expected '\"' after 'link'");
 		return true;
 	}
 	(*i)++;
@@ -689,7 +849,7 @@ bool lex_link(char *content, int *i, int s, int line, int indent, int default_in
 		(*i)++;
 	if (content[(*i)] != '\"') {
 		tokenize_error(line, link_s - 1, link_s,
-							"Unterminated `link` path, expected closing '\"'");
+							"Unterminated 'link' path, expected closing '\"'");
 		return true;
 	}
 	(*i)++;
@@ -796,7 +956,8 @@ Token *parse_token(int line, int s, int e, Type type, int indent) {
 			{"if", IF, 0, 0},					{"elif", ELIF, 0, 0},         {"else", ELSE, 0, 0},
 			{"while", WHILE, 0, 0},       {"for", FOR, 0, 0},				{"to", TO, 0, 0},
 			{"step", STEP, 0, 0},			{"in", IN, 0, 0},             {"fn", FDEC, 0, 0},
-			{"return", RETURN, 0, 0},     {"break", BREAK, 0, 0},			{"continue", CONTINUE, 0, 0}, 
+			{"return", RETURN, 0, 0},     {"break", BREAK, 0, 0},			{"continue", CONTINUE, 0, 0},
+			{"match", MATCH, 0, 0},			{"case", CASE, 0, 0},         {"default", DEFAULT, 0, 0},
 			{"ref", REF, 0, 0},				{"struct", STRUCT_DEF, 0, 0}, {"enum", ENUM_DEF, 0, 0},
 			{"proto", PROTO, 0, 0},       {"mod", MODULE, 0, 0},			{"operator", OPERATOR, 0, 0}, 
 			{"as", AS, 0, 0},					{"pub", PUB, 0, 0},           {"delete", DELETE, 0, 0},
@@ -964,6 +1125,77 @@ void exit_scope() {
 	ura.scope = ura.scopes[ura.scopes_count];
 }
 
+Node *enclosing_continue() {
+	for (int i = ura.scopes_count; i >= 1; i--) {
+		if (!ura.scopes[i]) continue;
+		if (ura.scopes[i]->token->type == WHILE) return ura.scopes[i];
+		if (ura.scopes[i]->token->type == FDEC)  return NULL;
+	}
+	return NULL;
+}
+
+Node *enclosing_break() {
+	for (int i = ura.scopes_count; i >= 1; i--) {
+		if (!ura.scopes[i]) continue;
+		if (includes(ura.scopes[i]->token->type, WHILE, MATCH, 0)) return ura.scopes[i];
+		if (ura.scopes[i]->token->type == FDEC) return NULL;
+	}
+	return NULL;
+}
+
+void analyze_block(Node *node) {
+	analyze(node->left);
+	enter_scope(node);
+	for (int i = 0; i < node->children_count; i++)
+		analyze(node->children[i]);
+	exit_scope();
+	analyze(node->right);
+}
+
+void analyze_match(Node *node) {
+	analyze(node->left);
+	enter_scope(node);
+	for (int i = 0; i < node->children_count; i++) {
+		Node *branch = node->children[i];
+		if (branch->left)
+			for (int v = 0; v < branch->left->children_count; v++)
+				analyze(branch->left->children[v]);
+		enter_scope(branch);
+		for (int s = 0; s < branch->children_count; s++)
+			analyze(branch->children[s]);
+		exit_scope();
+	}
+	exit_scope();
+}
+
+void type_check_block(Node *node) {
+	type_check(node->left);
+	if (node->left && node->left->token->ret_type != BOOL)
+		parse_error(node->token, "The '%s' condition must be a bool, got %s",
+		            node->token->name, to_string(node->left->token->ret_type));
+	for (int i = 0; i < node->children_count; i++)
+		type_check(node->children[i]);
+	type_check(node->right);
+}
+
+void type_check_match(Node *node) {
+	type_check(node->left);
+	Type subject = node->left->token->ret_type;
+	for (int i = 0; i < node->children_count; i++) {
+		Node *branch = node->children[i];
+		if (branch->left)
+			for (int v = 0; v < branch->left->children_count; v++) {
+				Node *value = branch->left->children[v];
+				type_check(value);
+				if (subject && value->token->ret_type && value->token->ret_type != subject)
+					parse_error(value->token, "This case value is %s but the subject is %s; they must be the same type",
+					            to_string(value->token->ret_type), to_string(subject));
+			}
+		for (int s = 0; s < branch->children_count; s++)
+			type_check(branch->children[s]);
+	}
+}
+
 void declare_variable(Token *token) {
 	for (int v = 0; v < ura.scope->variables_count; v++)
 		if (strcmp(ura.scope->variables[v]->name, token->name) == 0) {
@@ -1037,6 +1269,119 @@ void parse_type(Token *target) {
 	}
 }
 
+void parse_block(Node *node, int indent) {
+	while (within(indent)) {
+		resize_array(node->children, Node*);
+		node->children[node->children_count++] = expr_node(0);
+	}
+}
+
+Node *match_node(Node *node) {
+	Token *token = node->token;
+	node->left = expr_node(0);
+	if (!find(DOTS, 0))
+		parse_error(token, "Expected ':' to open the 'match' body");
+	while (within(token->indent) && includes(peek(0)->type, CASE, DEFAULT, 0)) {
+		Token *keyword = next();
+		Node  *branch  = new_node(keyword);
+		if (keyword->type == CASE) {
+			Node *values = new_node(keyword);
+			while (!ura.found_error && peek(0)->type != DOTS) {
+				resize_array(values->children, Node *);
+				values->children[values->children_count++] = expr_node(0);
+				if (!find(COMA, 0)) break;
+			}
+			if (values->children_count == 0)
+				parse_error(keyword, "Expected an expression after 'case'");
+			branch->left = values;
+		}
+		if (!find(DOTS, 0))
+			parse_error(keyword, "Expected ':' to open the '%s' body", keyword->name);
+		parse_block(branch, keyword->indent);
+		resize_array(node->children, Node *);
+		node->children[node->children_count++] = branch;
+		if (keyword->type == DEFAULT) break;
+	}
+	return node;
+}
+
+Node *if_node(Node *node) {
+	Token *token = node->token;
+	node->left = expr_node(0);
+	if (!find(DOTS, 0))
+		parse_error(token, "Expected ':' to open the 'if' body");
+	parse_block(node, token->indent);
+	Node *tail = node;
+	while (includes(peek(0)->type, ELIF, ELSE, 0) && peek(0)->indent == token->indent) {
+		Token *keyword = next();
+		Node  *branch  = new_node(keyword);
+		if (keyword->type == ELIF)
+			branch->left = expr_node(0);
+		if (!find(DOTS, 0))
+			parse_error(keyword, "Expected ':' to open the '%s' body", keyword->name);
+		parse_block(branch, keyword->indent);
+		tail->right = branch;
+		tail        = branch;
+		if (keyword->type == ELSE) break;
+	}
+	return node;
+}
+
+Node *while_node(Node *node) {
+	Token *token = node->token;
+	node->left = expr_node(0);
+	if (!find(DOTS, 0))
+		parse_error(token, "Expected ':' to open the 'while' body");
+	parse_block(node, token->indent);
+	return node;
+}
+
+Node *ref_node(Node *node) {
+	Token *token = node->token;
+	bool nullable = peek(0)->type == OPTIONAL;
+	if (nullable) find(OPTIONAL, 0);
+	Token *name = peek(0);
+	if (!name || name->type != ID) {
+		parse_error(token, "Expected a variable after 'ref'");
+		return syntax_error();
+	}
+	if (is_data_type(peek(1)) || (peek(1)->type == FDEC && peek(2)->type == LPAR)) {
+		find(ID, 0);
+		name->is_dec      = true;
+		name->is_ref      = true;
+		name->is_nullable = nullable;
+		parse_type(name);
+		if (!nullable && peek(0)->type != ASSIGN) {
+			parse_error(name, "A reference must be bound when declared (use 'ref?' for an optional reference)");
+			return syntax_error();
+		}
+		node->token = name;
+		return node;
+	}
+	node->left = prime_node();
+	return node;
+}
+
+Node *id_node(Node *node) {
+	Token *token = node->token;
+	if (peek(0)->type == LPAR) {
+		if (strcmp(token->name, "main") == 0)
+			return fdec_node(node);
+		if (strcmp(token->name, "output") == 0)
+			return output_node(node);
+		return fcall_node(node);
+	}
+	if (is_data_type(peek(0)) || (peek(0)->type == FDEC && peek(1)->type == LPAR)) {
+		token->is_dec = true;
+		parse_type(token);
+	}
+	if (!token->is_dec && peek(0)->type == OPTIONAL) {
+		find(OPTIONAL, 0);
+		token->is_nullable = true;
+	}
+	return node;
+}
+
 Node *fdec_node(Node *node) {
 	node->token->type = FDEC;
 	enter_scope(node);
@@ -1076,10 +1421,7 @@ Node *fdec_node(Node *node) {
 		if (!find(DOTS, 0))
 			parse_error(node->token, "Expected ':' after function %s", node->token->name);
 
-		while(within(node->token->indent)) {
-			resize_array(node->children, Node*);
-			node->children[node->children_count++] = expr_node(0);
-		}
+		parse_block(node, node->token->indent);
 	}
 
 	exit_scope();
@@ -1550,6 +1892,98 @@ void code_gen_fcall(Node *node) {
    free(args);
 }
 
+void code_gen_body(Node *node) {
+   for (int i = 0; i < node->children_count; i++) {
+      code_gen(node->children[i]);
+      if (LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(ura.builder))) break;
+   }
+}
+
+void code_gen_while(Node *node) {
+   Value fn   = LLVMGetBasicBlockParent(LLVMGetInsertBlock(ura.builder));
+   Block cond = LLVMAppendBasicBlockInContext(ura.context, fn, "while.cond");
+   Block body = LLVMAppendBasicBlockInContext(ura.context, fn, "while.body");
+   Block end  = LLVMAppendBasicBlockInContext(ura.context, fn, "while.end");
+   node->token->llvm.start = cond;   
+   node->token->llvm.end   = end;    
+   LLVMBuildBr(ura.builder, cond);
+   LLVMPositionBuilderAtEnd(ura.builder, cond);
+   code_gen(node->left);
+   LLVMBuildCondBr(ura.builder, node->left->token->llvm.elem, body, end);
+   LLVMPositionBuilderAtEnd(ura.builder, body);
+   enter_scope(node);
+   code_gen_body(node);
+   exit_scope();
+   if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(ura.builder)))
+      LLVMBuildBr(ura.builder, cond);
+   LLVMPositionBuilderAtEnd(ura.builder, end);
+}
+
+void code_gen_match(Node *node) {
+   Value fn   = LLVMGetBasicBlockParent(LLVMGetInsertBlock(ura.builder));
+   Block end  = LLVMAppendBasicBlockInContext(ura.context, fn, "match.end");
+   node->token->llvm.end = end;                       // break target
+   code_gen(node->left);                              
+   Value subject = node->left->token->llvm.elem;
+   bool  fp      = node->left->token->ret_type == FLOAT;
+   enter_scope(node);
+   for (int i = 0; i < node->children_count; i++) {
+      Node *branch = node->children[i];
+      if (branch->token->type == DEFAULT) {
+         enter_scope(branch); code_gen_body(branch); exit_scope();
+         if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(ura.builder)))
+            LLVMBuildBr(ura.builder, end);
+         break;
+      }
+      Block body = LLVMAppendBasicBlockInContext(ura.context, fn, "case.body");
+      Block next = i + 1 < node->children_count ? LLVMAppendBasicBlockInContext(ura.context, fn, "case.next") : end;
+      Value cond = NULL;
+      for (int j = 0; j < branch->left->children_count; j++) {
+         code_gen(branch->left->children[j]);
+         Value val = branch->left->children[j]->token->llvm.elem;
+         Value eq  = fp ? LLVMBuildFCmp(ura.builder, LLVMRealOEQ, subject, val, "feq")
+                        : LLVMBuildICmp(ura.builder, LLVMIntEQ, subject, val, "eq");
+         cond = cond ? LLVMBuildOr(ura.builder, cond, eq, "case.or") : eq;
+      }
+      LLVMBuildCondBr(ura.builder, cond, body, next);
+      LLVMPositionBuilderAtEnd(ura.builder, body);
+      enter_scope(branch); code_gen_body(branch); exit_scope();
+      if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(ura.builder)))
+         LLVMBuildBr(ura.builder, end);
+      LLVMPositionBuilderAtEnd(ura.builder, next);
+   }
+   exit_scope();
+   LLVMPositionBuilderAtEnd(ura.builder, end);
+}
+
+void code_gen_if(Node *node) {
+   Value fn  = LLVMGetBasicBlockParent(LLVMGetInsertBlock(ura.builder));
+   Block end = LLVMAppendBasicBlockInContext(ura.context, fn, "endif");
+   for (Node *cur = node; cur; cur = cur->right) {
+      if (cur->token->type == ELSE) {
+         enter_scope(cur);
+         code_gen_body(cur);
+         exit_scope();
+         if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(ura.builder)))
+            LLVMBuildBr(ura.builder, end);
+         break;
+      }
+		// elif
+      Block body = LLVMAppendBasicBlockInContext(ura.context, fn, "then");
+      Block next = cur->right ? LLVMAppendBasicBlockInContext(ura.context, fn, "next") : end;
+      code_gen(cur->left);
+      LLVMBuildCondBr(ura.builder, cur->left->token->llvm.elem, body, next);
+      LLVMPositionBuilderAtEnd(ura.builder, body);
+      enter_scope(cur);
+      code_gen_body(cur);
+      exit_scope();
+      if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(ura.builder)))
+         LLVMBuildBr(ura.builder, end);
+      LLVMPositionBuilderAtEnd(ura.builder, next);
+   }
+   LLVMPositionBuilderAtEnd(ura.builder, end);
+}
+
 void code_gen_assign(Node *node) {
    Token *token = node->token;
    Value dest = address_of(node->left);
@@ -1664,7 +2098,8 @@ void free_token(Token *token) {
 
 void free_node(Node *node) {
    if (!node) return;
-   free_node(node->left);
+   if (!includes(node->token->type, BREAK, CONTINUE, 0))
+      free_node(node->left);
    free_node(node->right);
    for (int i = 0; i < node->children_count; i++)
       free_node(node->children[i]);
