@@ -45,7 +45,8 @@ void tokenize(int default_indent) {
    int line = 1;
    int indent = default_indent;
    
-   int s, i = 0;
+   int s = 0;
+   int i = 0;
    while (content && content[i] && !ura.error_count) {
       s = i;
       char c = content[i];
@@ -72,7 +73,12 @@ Node *prime_node() {
    Token *token = next();
    switch(token->type)
    {
-   case INT: case BOOL: case CHARS: case CHAR: case FLOAT: return new_node(token);
+   case INT: case BOOL: case CHARS: case CHAR: case FLOAT:
+   case LONG: case SHORT:
+      if (token->is_dec && peek(0)->type == LBRA)
+         return array_ctor_node(new_node(token));
+      return new_node(token);
+   case LBRA: return array_lit_node(new_node(token));
    case LPAR: {
       Node *node = expr_node(0);
       if (!find(RPAR, 0))
@@ -97,6 +103,31 @@ Node *prime_node() {
       return fdec_node(node);
    }
    case ID: return id_node(new_node(token));
+   case NEW: {
+      Token *type = next();
+      if (!is_data_type(type) || peek(0)->type != LBRA) {
+         parse_error(token, "Expected an array type after 'new' (e.g. new int[n])");
+         return syntax_error();
+      }
+      Node *arr = array_ctor_node(new_node(type));
+      arr->token->is_heap = true;
+      return arr;
+   }
+   case CLEAN: {
+      Node *clean = new_node(token);
+      clean->left = expr_node(0);
+      return clean;
+   }
+   case TYPEOF: case SIZEOF: {
+      char *kw   = token->type == TYPEOF ? "typeof" : "sizeof";
+      Node *node = new_node(token);
+      if (!find(LPAR, 0))
+         parse_error(token, "Expected '(' after '%s'", kw);
+      node->left = expr_node(0);
+      if (!find(RPAR, 0))
+         parse_error(token, "Expected ')' to close '%s'", kw);
+      return node;
+   }
    case RETURN: {
       Node *node = new_node(token);
       node->left = expr_node(0);
@@ -123,6 +154,14 @@ Node *prime_node() {
       parse_error(token, "'%s' without a matching 'match'", token->name);
       return syntax_error();
    case WHILE: return while_node(new_node(token));
+   case LOOP: {
+      Node *node = new_node(token);
+      if (!find(DOTS, 0))
+         parse_error(token, "Expected ':' to open the 'loop' body");
+      parse_block(node, token->indent);
+      return node;
+   }
+   case FOR: return for_node(new_node(token));
    case BREAK: case CONTINUE:
       return new_node(token);
    default:
@@ -194,9 +233,10 @@ void analyze(Node *node) {
          if (node->left->token->type != ID)
             parse_error(node->token, "Cannot take a reference to a non-variable");
          break;
-      case IF: case ELIF: case ELSE: case WHILE:
+      case IF: case ELIF: case ELSE: case WHILE: case LOOP:
          analyze_block(node);
          break;
+      case FOR: analyze_for(node); break;
       case MATCH: analyze_match(node); break;
       case BREAK:
          node->left = enclosing_break();
@@ -212,13 +252,25 @@ void analyze(Node *node) {
          for (int i = 0; i < node->children_count; i++)
             analyze(node->children[i]);
          break;
+      case ARRAY_LIT:
+         for (int i = 0; i < node->children_count; i++)
+            analyze(node->children[i]);
+         break;
+      case ACCESS: analyze_binop(node); break;
+      case RANGE:  analyze_binop(node); break;
+      case DOT:    analyze(node->left); break;
+      case TYPEOF: case SIZEOF: analyze(node->left); break;
+      case ARRAY:
+         for (int i = 0; i < node->children_count; i++)
+            analyze(node->children[i]);
+         break;
+      case CLEAN: analyze(node->left); break;
       case ASSIGN: case ADD: case SUB: case MUL: case DIV: case MOD:
       case ADD_ASSIGN: case SUB_ASSIGN: case MUL_ASSIGN: case DIV_ASSIGN: case MOD_ASSIGN:
       case EQUAL: case NOT_EQUAL: case LESS: case GREAT: case LESS_EQUAL: case GREAT_EQUAL:
       case AND: case OR:
       case BAND: case BOR: case BXOR: case LSHIFT: case RSHIFT:
-         analyze(node->left);
-         analyze(node->right);
+         analyze_binop(node);
          break;
       default:
          CHECK(1, "analyze: unhandled node '%s'", to_string(token->type));
@@ -230,10 +282,7 @@ void type_check(Node *node) {
    if (!node) return;
    Token *token = node->token;
    switch (token->type) {
-      case FDEC:
-         for (int i = 0; i < node->children_count; i++)
-            type_check(node->children[i]);
-         break;
+      case FDEC:   type_check_fdec(node); break;
       case INT:     token->ret_type = INT; break;
       case BOOL:    token->ret_type = BOOL; break;
       case CHARS:   token->ret_type = CHARS; break;
@@ -259,7 +308,7 @@ void type_check(Node *node) {
          Type src = node->left->token->ret_type;
          Type dst = node->right->token->ret_type;
          if ((src && !includes(src, NUMERIC_TYPES, 0)) || !includes(dst, NUMERIC_TYPES, 0))
-            parse_error(token, "Cannot cast %s to %s", to_string(src), to_string(dst));
+            parse_error(token, "Cannot cast %s to %s", type_name(src), type_name(dst));
          token->ret_type = dst;
          break;
       }
@@ -267,10 +316,41 @@ void type_check(Node *node) {
          type_check(node->left);
          token->ret_type = node->left->token->ret_type;
          break;
-      case IF: case ELIF: case ELSE: case WHILE:
+      case IF: case ELIF: case ELSE: case WHILE: case LOOP:
          type_check_block(node);
          break;
+      case FOR: type_check_for(node); break;
       case MATCH: type_check_match(node); break;
+      case ARRAY_LIT: type_check_array_lit(node); break;
+      case ACCESS:    type_check_access(node); break;
+      case DOT:
+         type_check(node->left);
+         if (strcmp(node->token->name, "len") != 0)
+            parse_error(node->token, "Unknown member '.%s'", node->token->name);
+         else if (node->left->token->ret_type != ARRAY_TYPE)
+            parse_error(node->token, "'.len' is only valid on an array, not %s", type_name(node->left->token->ret_type));
+         else
+            node->token->ret_type = INT;
+         break;
+      case RANGE:
+         type_check(node->left);
+         type_check(node->right);
+         if (!includes(node->left->token->ret_type, NUMERIC_TYPES, 0) ||
+             !includes(node->right->token->ret_type, NUMERIC_TYPES, 0))
+            parse_error(node->token, "Range bounds must be integers");
+         node->token->ret_type = INT;
+         break;
+      case ARRAY:     type_check_array_ctor(node); break;
+      case TYPEOF: case SIZEOF:
+         type_check(node->left);
+         node->token->ret_type = token->type == TYPEOF ? CHARS : INT;
+         break;
+      case CLEAN:
+         type_check(node->left);
+         if (node->left->token->ret_type != ARRAY_TYPE)
+            parse_error(node->token, "'clean' expects an array");
+         node->token->ret_type = VOID;
+         break;
       case BREAK: case CONTINUE: break;
       case ASSIGN: case ADD: case SUB: case MUL: case DIV: case MOD:
       case ADD_ASSIGN: case SUB_ASSIGN: case MUL_ASSIGN: case DIV_ASSIGN: case MOD_ASSIGN:
@@ -289,11 +369,7 @@ void code_gen(Node *node) {
    Token *token = node->token;
    switch (token->type) {
       case FDEC:   code_gen_fdec(node); break;
-      case INT:    token->llvm.elem = LLVMConstInt(to_llvm_type(token->ret_type), token->Int.value, 0); break;
-      case BOOL:   token->llvm.elem = LLVMConstInt(to_llvm_type(token->ret_type), token->Bool.value, 0); break;
-      case CHARS:  token->llvm.elem = LLVMBuildGlobalStringPtr(ura.builder, token->Chars.value, "str"); break;
-      case CHAR:   token->llvm.elem = LLVMConstInt(to_llvm_type(token->ret_type), token->Char.value, 0); break;
-      case FLOAT:  token->llvm.elem = LLVMConstReal(to_llvm_type(token->ret_type), token->Float.value); break;
+      case INT: case BOOL: case CHARS: case CHAR: case FLOAT: code_gen_literal(node); break;
       case ID:     code_gen_id(node); break;
       case FN_TYPE:
          emit_signature(token->Fcall.ptr);
@@ -305,6 +381,13 @@ void code_gen(Node *node) {
          break;
       case FCALL:  code_gen_fcall(node); break;
       case OUTPUT: code_gen_output(node); break;
+      case ARRAY_LIT: code_gen_array_lit(node); break;
+      case ACCESS:    code_gen_access(node); break;
+      case DOT:       code_gen_dot(node); break;
+      case ARRAY:     code_gen_array_ctor(node); break;
+      case TYPEOF:    code_gen_typeof(node); break;
+      case SIZEOF:    code_gen_sizeof(node); break;
+      case CLEAN:     code_gen_clean(node); break;
       case NOT: case BNOT:
          code_gen(node->left);
          token->llvm.elem = LLVMBuildNot(ura.builder, node->left->token->llvm.elem, "not");
@@ -317,6 +400,8 @@ void code_gen(Node *node) {
       case REF:    token->llvm.elem = address_of(node->left); break;
       case IF:     code_gen_if(node); break;
       case WHILE:  code_gen_while(node); break;
+      case LOOP:   code_gen_loop(node); break;
+      case FOR:    code_gen_for(node); break;
       case MATCH:  code_gen_match(node); break;
       case BREAK:    LLVMBuildBr(ura.builder, node->left->token->llvm.end);   break;
       case CONTINUE: LLVMBuildBr(ura.builder, node->left->token->llvm.start); break;
@@ -352,31 +437,36 @@ void generate_ir() {
 }
 
 void generate_asm() {
-   if(ura.error_count || !ura.head) return;
+   if (ura.error_count || !ura.head) return;
    setup_paths(ura.sources[0]->filename);
    init_module(ura.output);
    for (int i = 0; i < ura.head->children_count; i++)
       code_gen(ura.head->children[i]);
    finalize_module(ura.ll_path);
-   if (ura.error_count) return;
-   if (ura.enable_exec)
-      fprintf(stderr, CYAN("%-9s") " " BLUE("%s (%s)") "\n",
-              "Compiling", ura.base, ura.sources[0]->filename);
+}
+
+void compile_executable() {
+   if (ura.error_count || !ura.head) return;
+
+   fprintf(stderr, CYAN("%-9s") " " BLUE("%s (%s)") "\n", 
+         "Compiling", ura.base, ura.sources[0]->filename);
    char *cc  = ura.enable_san ? "/usr/bin/clang" : "clang";
    char *san = ura.enable_san ? " -fsanitize=address,undefined -fno-omit-frame-pointer -g" : "";
    char *cmd = format("%s%s %s -o %s 2>/dev/null", cc, san, ura.ll_path, ura.output);
    system(cmd);
    free(cmd);
    if (!ura.enable_exec) return;
-
    char *opt = ura.flags ? "optimized" : "unoptimized";
    char *tag = ura.enable_san ? " + sanitized" : "";
    fprintf(stderr, CYAN("%-9s") " \033[2m[%s%s]\033[0m in %.2fs\n",
-           "Finished", opt, tag, clock_now() - ura.t_start);
+           "Finished", opt, tag, clock_now() - ura.time_start);
+}
 
+void run_executable() {
+   if (!ura.enable_exec || ura.error_count || !ura.head) return;
    char  *run = strchr(ura.output, '/') ? ura.output : format("./%s", ura.output);
    fprintf(stderr, CYAN("%-9s") " " BLUE("%s") "\n", "Running", run);
-   double e0  = clock_now();
+   double start = clock_now();
    pid_t  pid = fork();
    if (pid == 0) {
       execl(run, run, NULL);
@@ -385,7 +475,7 @@ void generate_asm() {
    if (pid < 0) return;
    int status = 0;
    waitpid(pid, &status, 0);
-   double exec = clock_now() - e0;
+   double exec = clock_now() - start;
    if (WIFSIGNALED(status))
       fprintf(stderr, RED("%-9s") " %s (signal %d) in %.2fs\n",
               "Crashed", signal_name(WTERMSIG(status)), WTERMSIG(status), exec);
@@ -395,14 +485,24 @@ void generate_asm() {
 }
 
 int main(int argc, char**argv) {
-   ura.t_start = clock_now();
+   ura.time_start = clock_now();
    ura.max_errors = 20;
    ura.enable_debug = false;
    parse_arguments(argc, argv);
+#if TOKENIZE
    tokenize(0);
+#endif
+#if AST
    generate_ast();
+#endif
+#if IR
    generate_ir();
+#endif
+#if ASM
    generate_asm();
+   compile_executable();
+   run_executable();
+#endif
    free_memory();
    return ura.error_count != 0;
 }

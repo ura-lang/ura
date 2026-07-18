@@ -33,11 +33,11 @@ typedef struct _IO_FILE *File;
 
 #define SPLIT      "=================================================\n"
 #define RESET      "\033[0m"
-#define BOLD       "\e[1m"
+#define BOLD       "\033[1m"
 #define GREEN(fmt) BOLD "\033[0;32m" fmt RESET
 #define RED(fmt)   BOLD "\033[0;31m" fmt RESET
 #define CYAN(fmt)  BOLD "\033[0;36m" fmt RESET
-#define BLUE(fmt)  BOLD "\x1b[34m" fmt RESET
+#define BLUE(fmt)  BOLD "\033[34m" fmt RESET
 
 #define LINE __LINE__
 #define FUNC (char *)__func__
@@ -49,12 +49,13 @@ typedef struct _IO_FILE *File;
 #define LIST_STRUCT_PREFIX "__list_"
 #define OP_PREFIX          ".operator."
 
+#define TAB 3
+
 #define TOKENIZE 1
-#define TAB      3
-#define AST      1
-#define IR       1
-#define OPTIMIZE 1
-#define ASM      1
+#define AST      (TOKENIZE & 1)
+#define IR       (AST      & 1)
+#define OPTIMIZE (IR       & 1)
+#define ASM      (IR       & 1)
 
 #define CHECK(cond, fmt, ...) _check(FILE, FUNC, LINE, cond, fmt, ##__VA_ARGS__)
 #define TODO(cond, fmt, ...) if (_check(FILE, FUNC, LINE, cond, fmt, ##__VA_ARGS__)) exit(1);
@@ -94,7 +95,7 @@ typedef struct Token      Token;
 typedef struct Keyword    Keyword;
 typedef struct Node       Node;
 typedef struct LLVM       LLVM;
-typedef struct AutoClean  AutoClean;
+// typedef struct AutoClean  AutoClean;
 typedef enum Type         Type;
 typedef struct Source     Source;
 typedef struct UraGlobal UraGlobal;
@@ -133,16 +134,16 @@ enum Type
 	EQUAL, NOT_EQUAL, LESS_EQUAL, GREAT, GREAT_EQUAL, LESS, // Comparison
 	ADD, SUB, MUL, DIV, MOD, // Arithmetic
 	AND, OR, NOT, // Logical
-	LPAR, RPAR, LBRA, RBRA, COMA, DOT, DOTS, ACCESS, AS, // Punctuation and Syntax
+	LPAR, RPAR, LBRA, RBRA, COMA, DOT, DOTS, RANGE, ACCESS, AS, // Punctuation and Syntax
 	RETURN, IF, ELIF, ELSE, WHILE, CONTINUE, BREAK, MATCH, CASE, DEFAULT, // Control Flow
-	FOR, TO, STEP, IN,
+	FOR, TO, STEP, IN, LOOP,
 	FDEC, FCALL, PROTO, ARGS, CHILDREN, // Functions
 	STACK, HEAP, TYPEOF, SIZEOF, OUTPUT, SYNTAX_ERROR, // Built-ins
 	BAND, BOR, BXOR, BNOT, LSHIFT, RSHIFT, // Bitwise
 	NULLABLE, OPTIONAL, // Literals 
 	MODULE, // Modules
 	OPERATOR, // Operator overloading keyword
-	PUB, DOUBLE_DOTS, DELETE, // Static dispatch / pub
+	PUB, DOUBLE_DOTS, CLEAN, NEW, // Static dispatch / pub
 	END, // end
 };
 
@@ -212,6 +213,7 @@ struct Token {
 	bool    is_method_call;
 	bool    is_pub;
 	bool    is_static_call;
+	bool    is_heap;
 
 	int     line;
 
@@ -251,62 +253,60 @@ struct Node {
 };
 
 struct UraGlobal {
-    bool             found_error;
-	//  char 				*input;
-	 char 				*output;
-    int              error_count;
-    int              max_errors;
-    // Node            *syntax_error_node;
-    bool             enable_debug;
-    bool             enable_exec;
-    bool             enable_san;
-    bool             enable_tree;
-    bool             no_color;
-    // bool             enable_prep;
-    char            *flags;
-    char            *lib;
-    double           t_start;
-    // const char      *ura_target_os;
-    
-    // Token          **tokens;
-    // int              tokens_count;
-    // int              tokens_size;
-    // int              exe_count;
-    // // char            *synth_list_paths[];
-    // // int              synth_list_count;
-    // Node           **scopes;
-    // int              scopes_count;
-    // int              scopes_size;
-    // Node            *scope;
-    // Node            *ura_scope;
-    // char            *current_gen_module;
-    
-    char            *dir;
-    char            *base;
-    char            *build_dir;
-    char            *ll_path;
-    
-    // Context          context;
-    // Module           module;
-    // Builder          builder;
-    // TypeRef          vd, f32, i1, i2, i4, i8, i16, i32, i64, p8, p32;
-    LLVMDIBuilderRef debug_builder;
-    MetadataRef      debug_compile_unit;
-    MetadataRef      debug_file;
-    MetadataRef      debug_scope;
-	 EXPAND(Node**, scopes);
-	 EXPAND(Token **, tokens);
-	 EXPAND(Source **, sources);
-	 int					sources_pos;
-	 int					calling_use;
-	 Node					*scope;
-	 Node					*head;
-	 int					exe_pos;
+	bool             found_error;
+	char            *output;
+	int              error_count;
+	int              max_errors;
+	bool             enable_debug;
+	bool             enable_exec;
+	bool             enable_san;
+	bool             enable_tree;
+	bool             no_color;
+	// bool             enable_prep;
+	char            *flags;
+	char            *lib;
+	double           time_start;
+	// const char      *ura_target_os;
 
-	 Context				context;
-	 Module				    module;
-	 Builder				builder;
-	 TypeRef				vd, f32, i1, i8, i16, i32, i64;
+	// Token          **tokens;
+	// int              tokens_count;
+	// int              tokens_size;
+	// int              exe_count;
+	// // char            *synth_list_paths[];
+	// // int              synth_list_count;
+	// Node           **scopes;
+	// int              scopes_count;
+	// int              scopes_size;
+	// Node            *scope;
+	// Node            *ura_scope;
+	// char            *current_gen_module;
+
+	char            *dir;
+	char            *base;
+	char            *build_dir;
+	char            *ll_path;
+
+	// Context          context;
+	// Module           module;
+	// Builder          builder;
+	// TypeRef          vd, f32, i1, i2, i4, i8, i16, i32, i64, p8, p32;
+	LLVMDIBuilderRef debug_builder;
+	MetadataRef      debug_compile_unit;
+	MetadataRef      debug_file;
+	MetadataRef      debug_scope;
+	EXPAND(Node **, scopes);
+	EXPAND(Token **, tokens);
+	EXPAND(Source **, sources);
+	int              sources_pos;
+	int              calling_use;
+	Node            *scope;
+	Node            *head;
+	int              exe_pos;
+
+	Context          context;
+	Module           module;
+	Builder          builder;
+	TypeRef          vd, f32, i1, i8, i16, i32, i64;
 };
 
 extern UraGlobal ura;
@@ -356,6 +356,18 @@ Node *fdec_node(Node *node);
 Node *fcall_node(Node *node);
 Node *output_node(Node *node);
 Node *match_node(Node *node);
+Node *access_node(Node *node);
+Node *array_lit_node(Node *node);
+Node *array_ctor_node(Node *node);
+void type_check_array_ctor(Node *node);
+void code_gen_array_ctor(Node *node);
+void free_array(Value slice, Type sub, int depth);
+void code_gen_typeof(Node *node);
+void code_gen_sizeof(Node *node);
+void code_gen_clean(Node *node);
+Value make_slice(Type sub, int depth, Value data, Value len);
+Value build_array(Type sub, Value *dims, int depth, bool heap);
+Value array_calloc(TypeRef elem, Value count, Value esz);
 Node *if_node(Node *node);
 Node *while_node(Node *node);
 Node *ref_node(Node *node);
@@ -370,12 +382,14 @@ Node *expr_node(int min_op);
 int get_operation_precedence(Type type);
 
 char *to_string(Type type);
+char *type_name(Type type);
 int _vprint(File out, const char *conv, va_list args);
 int parse_escape_seq(char *input, int s, int e, char *buf, int *ptr);
 bool within(int indent);
 bool is_data_type(Token *token);
 
 TypeRef to_llvm_type(Type type);
+TypeRef array_type(Type sub, int depth);
 TypeRef llvm_type_of(Token *token);
 Value default_value(Token *token);
 void setup_paths(char *path_name);
@@ -395,29 +409,47 @@ void analyze_match(Node *node);
 void type_check_block(Node *node);
 void type_check_match(Node *node);
 void code_gen_if(Node *node);
+void code_gen_loop(Node *node);
+Node *for_node(Node *node);
+void analyze_for(Node *node);
+void type_check_for(Node *node);
+void code_gen_for_array(Node *node);
+void code_gen_for(Node *node);
 void code_gen_while(Node *node);
 void code_gen_match(Node *node);
 void guard(Token *op, Value is_bad, char *what);
 void guard_nonzero(Token *op, Value divisor);
 void guard_nonnull(Token *op, Value ptr);
 void guard_bound(Token *op, Value ptr);
+void guard_index(Token *op, Value idx, Value slice);
+void guard_slice(Token *op, Value start, Value end, Value len);
 
 void analyze(Node *node);
 void analyze_fdec(Node *node);
 void analyze_id(Node *node);
 void analyze_fcall(Node *node);
+void analyze_binop(Node *node);
 void type_check(Node *node);
+void type_check_fdec(Node *node);
 void type_check_fcall(Node *node);
 void type_check_binop(Node *node);
 void emit_signature(Node *fn);
 Value address_of(Node *node);
 void code_gen(Node *node);
 void code_gen_fdec(Node *node);
+void code_gen_literal(Node *node);
 void code_gen_id(Node *node);
 void code_gen_fcall(Node *node);
 void code_gen_assign(Node *node);
 void code_gen_binop(Node *node);
 void code_gen_output(Node *node);
+Value access_ptr(Node *node);
+void code_gen_slice(Node *node);
+void code_gen_dot(Node *node);
+void code_gen_access(Node *node);
+void code_gen_array_lit(Node *node);
+void type_check_array_lit(Node *node);
+void type_check_access(Node *node);
 void code_gen_compound(Node *node);
 
 void free_token(Token *token);

@@ -1,9 +1,6 @@
-fn hello() int:
-    return 1
-
-fn hello() int:
-    return 1
-
 main():
-    a int = 1
-    return a
+    a int[] = [10, 20, 30]
+    i int = 6
+    output("a[i]?=", a[i]?, "\n")
+
+

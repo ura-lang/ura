@@ -6,7 +6,7 @@ char *to_string(Type type) {
 	    [INT] = "INT", [BOOL] = "BOOL", [LONG] = "LONG", [FLOAT] = "FLOAT",
 	    [FDEC] = "FDEC", [FCALL] = "CALL", [END] = "END", [LPAR] = "LPAR",
 	    [RPAR] = "RPAR", [IF] = "IF", [ELIF] = "ELIF", [ELSE] = "ELSE",
-	    [WHILE] = "WHILE", [FOR] = "FOR", [TO] = "TO",
+	    [WHILE] = "WHILE", [FOR] = "FOR", [TO] = "TO", [LOOP] = "LOOP",
 	    [STEP] = "STEP", [IN] = "IN", [BREAK] = "BRK", [CONTINUE] = "CONT",
 	    [MATCH] = "MATCH", [CASE] = "CASE", [DEFAULT] = "DEFAULT",
 	    [SHORT] = "SHORT", [RETURN] = "RET", [BAND] = "BAND", [BOR] = "BOR",
@@ -29,14 +29,30 @@ char *to_string(Type type) {
 	    [ENUM_DEF] = "ENUM_DEF", [ENUM_CALL] = "ENUM_CALL", [TUPLE] = "TUPLE",
 	    [TUPLE_UNPACK] = "TUPLE_UNPACK", [LBRA] = "LBRA", [RBRA] = "RBRA",
 	    [ARRAY] = "ARRAY", [LIST] = "LIST", [LIST_TYPE] = "LIST_TYPE",
-	    [FN_TYPE] = "FN_TYPE",
+	    [FN_TYPE] = "FN_TYPE", [RANGE] = "RANGE",
 	    [DOT] = "DOT", [SYNTAX_ERROR] = "SYNTAX_ERROR", [MODULE] = "MODULE",
 	    [OPERATOR] = "OPERATOR_KW", [PUB] = "PUB",
-	    [DOUBLE_DOTS] = "DOUBLE_DOTS", [DELETE] = "DELETE",
+	    [DOUBLE_DOTS] = "DOUBLE_DOTS", [CLEAN] = "CLEAN", [NEW] = "NEW",
 	};
 
 	TODO(!res[type], "handle this case %d\n", type);
 	return res[type];
+}
+
+char *type_name(Type type) {
+	switch (type) {
+	case INT:        return "int";
+	case LONG:       return "long";
+	case SHORT:      return "short";
+	case CHAR:       return "char";
+	case CHARS:      return "chars";
+	case BOOL:       return "bool";
+	case FLOAT:      return "float";
+	case VOID:       return "void";
+	case ARRAY_TYPE: return "array";
+	case FN_TYPE:    return "fn";
+	default:         return to_string(type);
+	}
 }
 
 int _vprint(File out, const char *conv, va_list args) {
@@ -237,6 +253,16 @@ void print_escaped(char c) {
 	}
 }
 
+char *array_type_label(Token *token) {
+	char *s = strdup(type_name(token->Array.sub_type));
+	for (int i = 0; i < token->Array.depth; i++) {
+		char *n = format("%s[]", s);
+		free(s);
+		s = n;
+	}
+	return s;
+}
+
 void print_node_label(Node *node) {
 	char *spelling[END + 1] = {
 		[INT] = "int", [LONG] = "long", [SHORT] = "short", [BOOL] = "bool",
@@ -247,6 +273,9 @@ void print_node_label(Node *node) {
 		[ASSIGN] = "=", [ADD_ASSIGN] = "+=", [SUB_ASSIGN] = "-=", [MUL_ASSIGN] = "*=", [DIV_ASSIGN] = "/=", [MOD_ASSIGN] = "%=",
 		[IF] = "if", [ELIF] = "elif", [ELSE] = "else", [WHILE] = "while", [MATCH] = "match", [CASE] = "case", [DEFAULT] = "default",
 		[BREAK] = "break", [CONTINUE] = "continue", [RETURN] = "return", [OUTPUT] = "output", [REF] = "ref", [AS] = "cast",
+		[FOR] = "for", [LOOP] = "loop", [RANGE] = "range", [ACCESS] = "index",
+		[ARRAY] = "array", [ARRAY_LIT] = "array", [ARRAY_TYPE] = "array",
+		[TYPEOF] = "typeof", [SIZEOF] = "sizeof", [NEW] = "new", [CLEAN] = "clean",
 	};
 	Token *token = node->token;
 	switch (token->type) {
@@ -282,9 +311,14 @@ void print_node_label(Node *node) {
 		printf(")");
 		break;
 	}
+	case DOT:   printf(".%s", token->name); break;
 	default:    printf("%s", spelling[token->type] ? spelling[token->type] : to_string(token->type));
 	}
-	if (token->ret_type)
+	if (token->ret_type == ARRAY_TYPE && token->Array.sub_type) {
+		char *t = array_type_label(token);
+		printf(" : %s", t);
+		free(t);
+	} else if (token->ret_type)
 		printf(" : %s", spelling[token->ret_type] ? spelling[token->ret_type] : to_string(token->ret_type));
 }
 
@@ -477,7 +511,7 @@ void render_caret(File out, Token *token) {
 	int span    = e - s;
 	int line_no = token->line;
 	int gutter  = 1;
-	for (int n = line_no; n >= 10; n /= 10)
+	for (int i = line_no; i >= 10; i /= 10)
 		gutter++;
 
 	fprintf(out, "%*s \033[2m%s:%d:%d\033[0m\n", gutter, "", token->source->filename, line_no, col);
@@ -879,18 +913,18 @@ bool lex_symbol(char *content, int *i, int line, int *indent, int default_indent
 	(void)default_indent;
 	int s = *i;
 	static const Keyword specials[] = {
-		{"...", VARIADIC, 0, 0},   {".", DOT, 0, 0},         {"::", DOUBLE_DOTS, 0, 0},
-		{":", DOTS, 0, 0},         {"+=", ADD_ASSIGN, 0, 0}, {"-=", SUB_ASSIGN, 0, 0},
-		{"*=", MUL_ASSIGN, 0, 0},  {"/=", DIV_ASSIGN, 0, 0}, {"%=", MOD_ASSIGN, 0, 0},
-		{"!=", NOT_EQUAL, 0, 0},   {"!", NOT, 0, 0},         {"==", EQUAL, 0, 0},
-		{"<<", LSHIFT, 0, 0},      {">>", RSHIFT, 0, 0},     {"<=", LESS_EQUAL, 0, 0},
-		{">=", GREAT_EQUAL, 0, 0}, {"<", LESS, 0, 0},        {">", GREAT, 0, 0},
-		{"=", ASSIGN, 0, 0},       {"+", ADD, 0, 0},         {"-", SUB, 0, 0},
-		{"*", MUL, 0, 0},          {"/", DIV, 0, 0},         {"%", MOD, 0, 0},
-		{"(", LPAR, 0, 0},         {")", RPAR, 0, 0},        {"[", LBRA, 0, 0},
-		{"]", RBRA, 0, 0},         {",", COMA, 0, 0},        {"&&", AND, 0, 0},
-		{"||", OR, 0, 0},          {"&", BAND, 0, 0},        {"|", BOR, 0, 0},
-		{"^", BXOR, 0, 0},         {"~", BNOT, 0, 0},
+		{"...", VARIADIC, 0, 0},   {"..", RANGE, 0, 0},       {".", DOT, 0, 0},
+		{"::", DOUBLE_DOTS, 0, 0}, {":", DOTS, 0, 0},         {"+=", ADD_ASSIGN, 0, 0},
+		{"-=", SUB_ASSIGN, 0, 0},  {"*=", MUL_ASSIGN, 0, 0},  {"/=", DIV_ASSIGN, 0, 0},
+		{"%=", MOD_ASSIGN, 0, 0},  {"!=", NOT_EQUAL, 0, 0},   {"!", NOT, 0, 0},
+		{"==", EQUAL, 0, 0},       {"<<", LSHIFT, 0, 0},      {">>", RSHIFT, 0, 0},
+		{"<=", LESS_EQUAL, 0, 0},  {">=", GREAT_EQUAL, 0, 0}, {"<", LESS, 0, 0},
+		{">", GREAT, 0, 0},        {"=", ASSIGN, 0, 0},       {"+", ADD, 0, 0},
+		{"-", SUB, 0, 0},          {"*", MUL, 0, 0},          {"/", DIV, 0, 0},
+		{"%", MOD, 0, 0},          {"(", LPAR, 0, 0},         {")", RPAR, 0, 0},
+		{"[", LBRA, 0, 0},         {"]", RBRA, 0, 0},         {",", COMA, 0, 0},
+		{"&&", AND, 0, 0},         {"||", OR, 0, 0},          {"&", BAND, 0, 0},
+		{"|", BOR, 0, 0},          {"^", BXOR, 0, 0},         {"~", BNOT, 0, 0},
 		{"?", OPTIONAL, 0, 0},
 	};
 	for (size_t j = 0; j < sizeof(specials) / sizeof(*specials); j++) {
@@ -950,21 +984,24 @@ Token *parse_token(int line, int s, int e, Type type, int indent) {
 		}
 
 		static const Keyword keywords[] = {
-			{"int", INT, 1, 1},           {"bool", BOOL, 1, 1},			{"chars", CHARS, 1, 1},       
-			{"char", CHAR, 1, 1},			{"float", FLOAT, 1, 1},       {"void", VOID, 1, 1},
-			{"long", LONG, 1, 1},         {"pointer", CHARS, 1, 1},		{"short", SHORT, 1, 1},       
-			{"if", IF, 0, 0},					{"elif", ELIF, 0, 0},         {"else", ELSE, 0, 0},
-			{"while", WHILE, 0, 0},       {"for", FOR, 0, 0},				{"to", TO, 0, 0},
-			{"step", STEP, 0, 0},			{"in", IN, 0, 0},             {"fn", FDEC, 0, 0},
-			{"return", RETURN, 0, 0},     {"break", BREAK, 0, 0},			{"continue", CONTINUE, 0, 0},
-			{"match", MATCH, 0, 0},			{"case", CASE, 0, 0},         {"default", DEFAULT, 0, 0},
-			{"ref", REF, 0, 0},				{"struct", STRUCT_DEF, 0, 0}, {"enum", ENUM_DEF, 0, 0},
-			{"proto", PROTO, 0, 0},       {"mod", MODULE, 0, 0},			{"operator", OPERATOR, 0, 0}, 
-			{"as", AS, 0, 0},					{"pub", PUB, 0, 0},           {"delete", DELETE, 0, 0},
-			{"and", AND, 0, 1},           {"or", OR, 0, 1},					{"is", EQUAL, 0, 1},          
-			{"not", NOT, 0, 1},				{"typeof", TYPEOF, 0, 1},     {"sizeof", SIZEOF, 0, 1},
-			{"stack", STACK, 0, 1},       {"heap", HEAP, 0, 1},			{"array", ARRAY_TYPE, 0, 1},  
-			{"List", LIST_TYPE, 0, 1},		{"null", NULLABLE, 0, 1},
+			{"int", INT, 1, 1}, {"bool", BOOL, 1, 1}, {"chars", CHARS, 1, 1},
+			{"char", CHAR, 1, 1}, {"float", FLOAT, 1, 1}, {"void", VOID, 1, 1},
+			{"long", LONG, 1, 1}, {"pointer", CHARS, 1, 1}, {"short", SHORT, 1, 1},
+			{"if", IF, 0, 0}, {"elif", ELIF, 0, 0}, {"else", ELSE, 0, 0},
+			{"while", WHILE, 0, 0}, {"loop", LOOP, 0, 0}, {"for", FOR, 0, 0},
+			{"to", TO, 0, 0}, {"step", STEP, 0, 0}, {"in", IN, 0, 0},
+			{"fn", FDEC, 0, 0}, {"return", RETURN, 0, 0}, {"break", BREAK, 0, 0},
+			{"continue", CONTINUE, 0, 0}, {"match", MATCH, 0, 0},
+			{"case", CASE, 0, 0}, {"default", DEFAULT, 0, 0}, {"ref", REF, 0, 0},
+			{"struct", STRUCT_DEF, 0, 0}, {"enum", ENUM_DEF, 0, 0},
+			{"proto", PROTO, 0, 0}, {"mod", MODULE, 0, 0},
+			{"operator", OPERATOR, 0, 0}, {"as", AS, 0, 0}, {"pub", PUB, 0, 0},
+			{"clean", CLEAN, 0, 0}, {"new", NEW, 0, 0}, {"and", AND, 0, 1},
+			{"or", OR, 0, 1}, {"is", EQUAL, 0, 1}, {"not", NOT, 0, 1},
+			{"typeof", TYPEOF, 0, 1}, {"sizeof", SIZEOF, 0, 1},
+			{"stack", STACK, 0, 1}, {"heap", HEAP, 0, 1},
+			{"array", ARRAY_TYPE, 0, 1}, {"List", LIST_TYPE, 0, 1},
+			{"null", NULLABLE, 0, 1},
 		};
 
 		for (size_t i = 0; i < sizeof(keywords) / sizeof(*keywords); i++) {
@@ -1025,9 +1062,17 @@ void set_name(Token *token, char *name) {
 	token->name = name ? strdup(name) : NULL;
 }
 
-Token *next() { return ura.tokens[ura.exe_pos++]; }
+Token *next() {
+	Token *token = peek(0);
+	if (ura.exe_pos + 1 < ura.tokens_count) ura.exe_pos++;
+	return token;
+}
 
-Token *peek(int index) { return ura.tokens[ura.exe_pos + index];}
+Token *peek(int index) {
+	int pos = ura.exe_pos + index;
+	if (pos >= ura.tokens_count) pos = ura.tokens_count - 1;
+	return ura.tokens[pos];
+}
 
 Token *find(Type type, ...) {
 	va_list ap;
@@ -1050,6 +1095,7 @@ int get_operation_precedence(Type type)
    case DIV_ASSIGN:  return 1;
    case MOD_ASSIGN:  return 1;
    case OR:          return 2;
+   case RANGE:       return 2;
    case AND:         return 3;
    case BOR:         return 4;
    case BXOR:        return 5;
@@ -1128,7 +1174,7 @@ void exit_scope() {
 Node *enclosing_continue() {
 	for (int i = ura.scopes_count; i >= 1; i--) {
 		if (!ura.scopes[i]) continue;
-		if (ura.scopes[i]->token->type == WHILE) return ura.scopes[i];
+		if (includes(ura.scopes[i]->token->type, WHILE, LOOP, FOR, 0)) return ura.scopes[i];
 		if (ura.scopes[i]->token->type == FDEC)  return NULL;
 	}
 	return NULL;
@@ -1137,7 +1183,7 @@ Node *enclosing_continue() {
 Node *enclosing_break() {
 	for (int i = ura.scopes_count; i >= 1; i--) {
 		if (!ura.scopes[i]) continue;
-		if (includes(ura.scopes[i]->token->type, WHILE, MATCH, 0)) return ura.scopes[i];
+		if (includes(ura.scopes[i]->token->type, WHILE, LOOP, FOR, MATCH, 0)) return ura.scopes[i];
 		if (ura.scopes[i]->token->type == FDEC) return NULL;
 	}
 	return NULL;
@@ -1158,11 +1204,11 @@ void analyze_match(Node *node) {
 	for (int i = 0; i < node->children_count; i++) {
 		Node *branch = node->children[i];
 		if (branch->left)
-			for (int v = 0; v < branch->left->children_count; v++)
-				analyze(branch->left->children[v]);
+			for (int j = 0; j < branch->left->children_count; j++)
+				analyze(branch->left->children[j]);
 		enter_scope(branch);
-		for (int s = 0; s < branch->children_count; s++)
-			analyze(branch->children[s]);
+		for (int j = 0; j < branch->children_count; j++)
+			analyze(branch->children[j]);
 		exit_scope();
 	}
 	exit_scope();
@@ -1172,7 +1218,7 @@ void type_check_block(Node *node) {
 	type_check(node->left);
 	if (node->left && node->left->token->ret_type != BOOL)
 		parse_error(node->token, "The '%s' condition must be a bool, got %s",
-		            node->token->name, to_string(node->left->token->ret_type));
+		            node->token->name, type_name(node->left->token->ret_type));
 	for (int i = 0; i < node->children_count; i++)
 		type_check(node->children[i]);
 	type_check(node->right);
@@ -1184,21 +1230,21 @@ void type_check_match(Node *node) {
 	for (int i = 0; i < node->children_count; i++) {
 		Node *branch = node->children[i];
 		if (branch->left)
-			for (int v = 0; v < branch->left->children_count; v++) {
-				Node *value = branch->left->children[v];
+			for (int j = 0; j < branch->left->children_count; j++) {
+				Node *value = branch->left->children[j];
 				type_check(value);
 				if (subject && value->token->ret_type && value->token->ret_type != subject)
 					parse_error(value->token, "This case value is %s but the subject is %s; they must be the same type",
-					            to_string(value->token->ret_type), to_string(subject));
+					            type_name(value->token->ret_type), type_name(subject));
 			}
-		for (int s = 0; s < branch->children_count; s++)
-			type_check(branch->children[s]);
+		for (int j = 0; j < branch->children_count; j++)
+			type_check(branch->children[j]);
 	}
 }
 
 void declare_variable(Token *token) {
-	for (int v = 0; v < ura.scope->variables_count; v++)
-		if (strcmp(ura.scope->variables[v]->name, token->name) == 0) {
+	for (int i = 0; i < ura.scope->variables_count; i++)
+		if (strcmp(ura.scope->variables[i]->name, token->name) == 0) {
 			parse_error(token, "Redeclaration of variable '%s'", token->name);
 			return;
 		}
@@ -1208,13 +1254,13 @@ void declare_variable(Token *token) {
 
 Token *find_variable(char *name, bool *captured) {
 	bool passed_function = false;
-	for (int s = ura.scopes_count; s >= 0; s--) {
-		Node *scope = ura.scopes[s];
+	for (int i = ura.scopes_count; i >= 0; i--) {
+		Node *scope = ura.scopes[i];
 		if (!scope) continue;
-		for (int v = 0; v < scope->variables_count; v++)
-			if (scope->variables[v]->name && strcmp(scope->variables[v]->name, name) == 0) {
+		for (int j = 0; j < scope->variables_count; j++)
+			if (scope->variables[j]->name && strcmp(scope->variables[j]->name, name) == 0) {
 				if (captured) *captured = passed_function && scope->token->type == FDEC;
-				return scope->variables[v];
+				return scope->variables[j];
 			}
 		if (scope->token->type == FDEC) passed_function = true;
 	}
@@ -1223,8 +1269,8 @@ Token *find_variable(char *name, bool *captured) {
 }
 
 void declare_function(Node *fn) {
-	for (int f = 0; f < ura.scope->functions_count; f++)
-		if (strcmp(ura.scope->functions[f]->token->name, fn->token->name) == 0) {
+	for (int i = 0; i < ura.scope->functions_count; i++)
+		if (strcmp(ura.scope->functions[i]->token->name, fn->token->name) == 0) {
 			parse_error(fn->token, "Redeclaration of function '%s'", fn->token->name);
 			return;
 		}
@@ -1233,12 +1279,12 @@ void declare_function(Node *fn) {
 }
 
 Node *find_function(char *name) {
-	for (int s = ura.scopes_count; s >= 0; s--) {
-		Node *scope = ura.scopes[s];
+	for (int i = ura.scopes_count; i >= 0; i--) {
+		Node *scope = ura.scopes[i];
 		if (!scope) continue;
-		for (int f = 0; f < scope->functions_count; f++)
-			if (scope->functions[f]->token->name && strcmp(scope->functions[f]->token->name, name) == 0)
-				return scope->functions[f];
+		for (int j = 0; j < scope->functions_count; j++)
+			if (scope->functions[j]->token->name && strcmp(scope->functions[j]->token->name, name) == 0)
+				return scope->functions[j];
 	}
 	return NULL;
 }
@@ -1264,6 +1310,17 @@ void parse_type(Token *target) {
 		parse_type(target->Fn.ret);
 	} else if (is_data_type(peek(0))) {
 		target->ret_type = next()->type;
+		int depth = 0;
+		while (peek(0)->type == LBRA && peek(1)->type == RBRA) {
+			find(LBRA, 0);
+			find(RBRA, 0);
+			depth++;
+		}
+		if (depth > 0) {
+			target->Array.sub_type = target->ret_type;
+			target->Array.depth    = depth;
+			target->ret_type       = ARRAY_TYPE;
+		}
 	} else {
 		parse_error(peek(0), "Expected a type");
 	}
@@ -1336,6 +1393,26 @@ Node *while_node(Node *node) {
 	return node;
 }
 
+Node *for_node(Node *node) {
+	Token *token = node->token;
+	bool   ref   = find(REF, 0) != NULL;
+	Token *iter  = find(ID, 0);
+	if (!iter) {
+		parse_error(token, "Expected a loop variable after 'for'");
+		return syntax_error();
+	}
+	iter->is_dec  = true;
+	token->is_ref = ref;
+	node->left    = new_node(iter);
+	if (!find(IN, 0))
+		parse_error(token, "Expected 'in' after 'for %s'", iter->name);
+	node->right = expr_node(0);
+	if (!find(DOTS, 0))
+		parse_error(token, "Expected ':' to open the 'for' body");
+	parse_block(node, token->indent);
+	return node;
+}
+
 Node *ref_node(Node *node) {
 	Token *token = node->token;
 	bool nullable = peek(0)->type == OPTIONAL;
@@ -1371,6 +1448,8 @@ Node *id_node(Node *node) {
 			return output_node(node);
 		return fcall_node(node);
 	}
+	if (peek(0)->type == LBRA || peek(0)->type == DOT)
+		return access_node(node);
 	if (is_data_type(peek(0)) || (peek(0)->type == FDEC && peek(1)->type == LPAR)) {
 		token->is_dec = true;
 		parse_type(token);
@@ -1457,6 +1536,66 @@ Node *output_node(Node *node) {
 	return node;
 }
 
+Node *access_node(Node *node) {
+	while (peek(0)->type == LBRA || peek(0)->type == DOT) {
+		if (peek(0)->type == DOT) {
+			Token *dot    = next();
+			Token *member = find(ID, 0);
+			if (!member) {
+				parse_error(dot, "Expected a member name after '.'");
+				return syntax_error();
+			}
+			Node *dnode = new_node(dot);
+			dnode->left = node;
+			set_name(dnode->token, member->name);
+			node = dnode;
+			continue;
+		}
+		Token *bracket = next();
+		bracket->type  = ACCESS;
+		Node  *access  = new_node(bracket);
+		access->left   = node;
+		access->right  = expr_node(0);
+		if (!find(RBRA, 0))
+			parse_error(bracket, "Expected ']' after array index");
+		if (find(OPTIONAL, 0))
+			bracket->is_nullable = true;
+		node = access;
+	}
+	return node;
+}
+
+Node *array_lit_node(Node *node) {
+	node->token->type = ARRAY_LIT;
+	while (!ura.found_error && peek(0)->type != RBRA) {
+		resize_array(node->children, Node *);
+		node->children[node->children_count++] = expr_node(0);
+		while (find(COMA, 0));
+	}
+	if (!find(RBRA, 0))
+		parse_error(node->token, "Expected ']' to close array literal");
+	return node;
+}
+
+Node *array_ctor_node(Node *node) {
+	Type sub = node->token->type;
+	node->token->type           = ARRAY;
+	node->token->is_dec         = false;
+	node->token->ret_type       = ARRAY_TYPE;
+	node->token->Array.sub_type = sub;
+	int depth = 0;
+	while (peek(0)->type == LBRA) {
+		find(LBRA, 0);
+		resize_array(node->children, Node *);
+		node->children[node->children_count++] = expr_node(0);
+		if (!find(RBRA, 0))
+			parse_error(node->token, "Expected ']' after array size");
+		depth++;
+	}
+	node->token->Array.depth = depth;
+	return node;
+}
+
 bool is_data_type(Token *token) {
 	return token->is_dec && includes(token->type, DATA_TYPES, 0); 
 }
@@ -1475,7 +1614,14 @@ TypeRef to_llvm_type(Type type) {
    }
 }
 
+TypeRef array_type(Type sub, int depth) {
+   TypeRef elem      = depth <= 1 ? to_llvm_type(sub) : array_type(sub, depth - 1);
+   TypeRef fields[2] = { LLVMPointerType(elem, 0), ura.i64 };
+   return LLVMStructTypeInContext(ura.context, fields, 2, 0);
+}
+
 TypeRef llvm_type_of(Token *token) {
+   if (token->ret_type == ARRAY_TYPE) return array_type(token->Array.sub_type, token->Array.depth);
    if (token->ret_type != FN_TYPE) return to_llvm_type(token->ret_type);
    int      n      = token->Fn.params_count;
    TypeRef *params = n ? allocate(n, sizeof(TypeRef)) : NULL;
@@ -1660,7 +1806,30 @@ void guard_nonnull(Token *op, Value ptr) {
 void guard_bound(Token *op, Value ptr) {
    Value null   = LLVMConstNull(LLVMTypeOf(ptr));
    Value isnull = LLVMBuildICmp(ura.builder, LLVMIntEQ, ptr, null, "unbound");
-   guard(op, isnull, format("reference '%s' used before it was bound - assign '%s = ref <target>' first", op->name, op->name));
+   char *msg    = format("reference '%s' used before it was bound - assign '%s = ref <target>' first", op->name, op->name);
+   guard(op, isnull, msg);
+   free(msg);
+}
+
+void guard_index(Token *op, Value idx, Value slice) {
+   Value len   = LLVMBuildExtractValue(ura.builder, slice, 1, "arr.len");
+   Value idx64 = LLVMBuildIntCast2(ura.builder, idx, ura.i64, 1, "idx");
+   Value low   = LLVMBuildICmp(ura.builder, LLVMIntSLT, idx64, LLVMConstInt(ura.i64, 0, 0), "oob.low");
+   Value high  = LLVMBuildICmp(ura.builder, LLVMIntSGE, idx64, len, "oob.high");
+   guard(op, LLVMBuildOr(ura.builder, low, high, "oob"), "array index out of bounds");
+}
+
+void guard_slice(Token *op, Value start, Value end, Value len) {
+   Value lo  = LLVMBuildICmp(ura.builder, LLVMIntSLT, start, LLVMConstInt(ura.i64, 0, 0), "s.lo");
+   Value hi  = LLVMBuildICmp(ura.builder, LLVMIntSGT, end, len, "e.hi");
+   Value ord = LLVMBuildICmp(ura.builder, LLVMIntSGT, start, end, "s.gt");
+   Value bad = LLVMBuildOr(ura.builder, LLVMBuildOr(ura.builder, lo, hi, "b"), ord, "bad");
+   guard(op, bad, "slice range out of bounds");
+}
+
+void analyze_binop(Node *node) {
+   analyze(node->left);
+   analyze(node->right);
 }
 
 void analyze_fdec(Node *node) {
@@ -1688,6 +1857,7 @@ void analyze_id(Node *node) {
       }
       token->ret_type = decl->ret_type;
       if (decl->ret_type == FN_TYPE) token->Fn = decl->Fn;
+      if (decl->ret_type == ARRAY_TYPE) token->Array = decl->Array;
       return;
    }
    Node *fn = find_function(token->name);
@@ -1750,6 +1920,11 @@ void type_check_fcall(Node *node) {
    token->ret_type = indirect ? fn->Fn.ret->ret_type : fn->ret_type;
 }
 
+void type_check_fdec(Node *node) {
+   for (int i = 0; i < node->children_count; i++)
+      type_check(node->children[i]);
+}
+
 void type_check_binop(Node *node) {
    Token *token = node->token;
    type_check(node->left);
@@ -1760,7 +1935,7 @@ void type_check_binop(Node *node) {
       if (node->right->token->type != REF)
          parse_error(token, "A reference must be bound to a variable (ref x)");
       else if (lt && rt && lt != rt)
-         parse_error(token, "Reference type mismatch: expected %s, got %s", to_string(lt), to_string(rt));
+         parse_error(token, "Reference type mismatch: expected %s, got %s", type_name(lt), type_name(rt));
       token->ret_type = lt;
       return;
    }
@@ -1801,6 +1976,7 @@ void emit_signature(Node *fn) {
 
 Value address_of(Node *node) {
    Token *token = node->token;
+   if (token->type == ACCESS) return access_ptr(node);
    if (token->is_dec) {
       TypeRef t = llvm_type_of(token);
       if (token->is_ref) t = LLVMPointerType(t, 0);
@@ -1813,6 +1989,248 @@ Value address_of(Node *node) {
       return ptr;
    }
    return decl->llvm.elem;
+}
+
+Value access_ptr(Node *node) {
+   code_gen(node->left);
+   Value   slice = node->left->token->llvm.elem;
+   Value   data  = LLVMBuildExtractValue(ura.builder, slice, 0, "arr.data");
+   code_gen(node->right);
+   Value   idx   = node->right->token->llvm.elem;
+   if (node->token->is_nullable) guard_index(node->token, idx, slice);
+   Token  *arr   = node->left->token;
+   TypeRef elem  = arr->Array.depth > 1 ? array_type(arr->Array.sub_type, arr->Array.depth - 1)
+                                        : to_llvm_type(arr->Array.sub_type);
+   return LLVMBuildGEP2(ura.builder, elem, data, &idx, 1, "arr.at");
+}
+
+void code_gen_slice(Node *node) {
+   Token *arr   = node->left->token;
+   Node  *range = node->right;
+   code_gen(node->left);
+   Value   slice = node->left->token->llvm.elem;
+   Value   data  = LLVMBuildExtractValue(ura.builder, slice, 0, "arr.data");
+   code_gen(range->left);
+   code_gen(range->right);
+   Value   start = LLVMBuildIntCast2(ura.builder, range->left->token->llvm.elem, ura.i64, 1, "start");
+   Value   end   = LLVMBuildIntCast2(ura.builder, range->right->token->llvm.elem, ura.i64, 1, "end");
+   if (node->token->is_nullable)
+      guard_slice(node->token, start, end, LLVMBuildExtractValue(ura.builder, slice, 1, "arr.len"));
+   TypeRef elem  = arr->Array.depth > 1 ? array_type(arr->Array.sub_type, arr->Array.depth - 1)
+                                        : to_llvm_type(arr->Array.sub_type);
+   Value   ptr   = LLVMBuildGEP2(ura.builder, elem, data, &start, 1, "slice.data");
+   Value   len   = LLVMBuildSub(ura.builder, end, start, "slice.len");
+   node->token->llvm.elem = make_slice(arr->Array.sub_type, arr->Array.depth, ptr, len);
+}
+
+void code_gen_dot(Node *node) {
+   code_gen(node->left);
+   Value len = LLVMBuildExtractValue(ura.builder, node->left->token->llvm.elem, 1, "len");
+   node->token->llvm.elem = LLVMBuildIntCast2(ura.builder, len, ura.i32, 1, "len");
+}
+
+void code_gen_access(Node *node) {
+   if (node->right->token->type == RANGE) { code_gen_slice(node); return; }
+   Value   ptr  = access_ptr(node);
+   TypeRef elem = node->token->ret_type == ARRAY_TYPE
+                  ? array_type(node->token->Array.sub_type, node->token->Array.depth)
+                  : to_llvm_type(node->token->ret_type);
+   node->token->llvm.elem = LLVMBuildLoad2(ura.builder, elem, ptr, "idx");
+}
+
+void code_gen_array_lit(Node *node) {
+   Token  *token = node->token;
+   int     n     = node->children_count;
+   int     depth = token->Array.depth;
+   TypeRef elem  = depth > 1 ? array_type(token->Array.sub_type, depth - 1)
+                             : to_llvm_type(token->Array.sub_type);
+   Value   len   = LLVMConstInt(ura.i64, n, 0);
+   Value   data  = LLVMBuildArrayAlloca(ura.builder, elem, len, "arr");
+   for (int i = 0; i < n; i++) {
+      code_gen(node->children[i]);
+      Value idx = LLVMConstInt(ura.i64, i, 0);
+      Value gep = LLVMBuildGEP2(ura.builder, elem, data, &idx, 1, "arr.init");
+      LLVMBuildStore(ura.builder, node->children[i]->token->llvm.elem, gep);
+   }
+   TypeRef slice = array_type(token->Array.sub_type, depth);
+   Value   agg   = LLVMGetUndef(slice);
+   agg = LLVMBuildInsertValue(ura.builder, agg, data, 0, "arr.ptr");
+   agg = LLVMBuildInsertValue(ura.builder, agg, len,  1, "arr.len");
+   token->llvm.elem = agg;
+}
+
+void type_check_array_lit(Node *node) {
+   if (node->children_count == 0) {
+      parse_error(node->token, "Empty array literal has no element type");
+      return;
+   }
+   for (int i = 0; i < node->children_count; i++)
+      type_check(node->children[i]);
+   Token *first = node->children[0]->token;
+   for (int i = 1; i < node->children_count; i++) {
+      Token *e = node->children[i]->token;
+      if (e->ret_type != first->ret_type ||
+          (first->ret_type == ARRAY_TYPE &&
+           (e->Array.sub_type != first->Array.sub_type || e->Array.depth != first->Array.depth)))
+         parse_error(e, "Array elements must all be the same type");
+   }
+   node->token->ret_type = ARRAY_TYPE;
+   if (first->ret_type == ARRAY_TYPE) {
+      node->token->Array.sub_type = first->Array.sub_type;
+      node->token->Array.depth    = first->Array.depth + 1;
+   } else {
+      node->token->Array.sub_type = first->ret_type;
+      node->token->Array.depth    = 1;
+   }
+}
+
+void type_check_access(Node *node) {
+   type_check(node->left);
+   type_check(node->right);
+   Token *arr = node->left->token;
+   if (arr->ret_type != ARRAY_TYPE) {
+      parse_error(node->token, "Cannot index '%s', it is not an array", type_name(arr->ret_type));
+      return;
+   }
+   if (node->right->token->type == RANGE) {
+      node->token->ret_type       = ARRAY_TYPE;
+      node->token->Array.sub_type = arr->Array.sub_type;
+      node->token->Array.depth    = arr->Array.depth;
+      return;
+   }
+   if (!includes(node->right->token->ret_type, NUMERIC_TYPES, 0))
+      parse_error(node->token, "Array index must be an integer, got %s", type_name(node->right->token->ret_type));
+   node->token->Array.sub_type = arr->Array.sub_type;
+   node->token->Array.depth    = arr->Array.depth - 1;
+   node->token->ret_type       = node->token->Array.depth > 0 ? ARRAY_TYPE : arr->Array.sub_type;
+}
+
+void type_check_array_ctor(Node *node) {
+   for (int i = 0; i < node->children_count; i++) {
+      type_check(node->children[i]);
+      if (!includes(node->children[i]->token->ret_type, NUMERIC_TYPES, 0))
+         parse_error(node->children[i]->token, "Array size must be an integer");
+   }
+}
+
+Value make_slice(Type sub, int depth, Value data, Value len) {
+   Value agg = LLVMGetUndef(array_type(sub, depth));
+   agg = LLVMBuildInsertValue(ura.builder, agg, data, 0, "arr.ptr");
+   agg = LLVMBuildInsertValue(ura.builder, agg, len,  1, "arr.len");
+   return agg;
+}
+
+Value array_calloc(TypeRef elem, Value count, Value esz) {
+   TypeRef i8p = LLVMPointerType(ura.i8, 0);
+   TypeRef cty = LLVMFunctionType(i8p, (TypeRef[]){ ura.i64, ura.i64 }, 2, 0);
+   Value   mem = LLVMBuildCall2(ura.builder, cty, get_or_declare("calloc", cty), (Value[]){ count, esz }, 2, "heap");
+   return LLVMBuildBitCast(ura.builder, mem, LLVMPointerType(elem, 0), "arr");
+}
+
+Value build_array(Type sub, Value *dims, int depth, bool heap) {
+   Value   n    = dims[0];
+   TypeRef elem = depth == 1 ? to_llvm_type(sub) : array_type(sub, depth - 1);
+   Value   esz  = LLVMConstInt(ura.i64, LLVMABISizeOfType(LLVMGetModuleDataLayout(ura.module), elem), 0);
+   if (depth == 1) {
+      if (heap) return make_slice(sub, 1, array_calloc(elem, n, esz), n);
+      Value data  = LLVMBuildArrayAlloca(ura.builder, elem, n, "arr");
+      Value bytes = LLVMBuildMul(ura.builder, n, esz, "bytes");
+      LLVMBuildMemSet(ura.builder, data, LLVMConstInt(ura.i8, 0, 0), bytes, 0);
+      return make_slice(sub, 1, data, n);
+   }
+   TypeRef inner = elem;
+   Value   data  = heap ? array_calloc(inner, n, esz)
+                        : LLVMBuildArrayAlloca(ura.builder, inner, n, "arr");
+   Value   fn    = LLVMGetBasicBlockParent(LLVMGetInsertBlock(ura.builder));
+   Value   slot  = LLVMBuildAlloca(ura.builder, ura.i64, "i");
+   LLVMBuildStore(ura.builder, LLVMConstInt(ura.i64, 0, 0), slot);
+   Block   cond  = LLVMAppendBasicBlockInContext(ura.context, fn, "arr.cond");
+   Block   body  = LLVMAppendBasicBlockInContext(ura.context, fn, "arr.body");
+   Block   end   = LLVMAppendBasicBlockInContext(ura.context, fn, "arr.end");
+   LLVMBuildBr(ura.builder, cond);
+   LLVMPositionBuilderAtEnd(ura.builder, cond);
+   Value   i     = LLVMBuildLoad2(ura.builder, ura.i64, slot, "i");
+   LLVMBuildCondBr(ura.builder, LLVMBuildICmp(ura.builder, LLVMIntSLT, i, n, "more"), body, end);
+   LLVMPositionBuilderAtEnd(ura.builder, body);
+   Value   sub_arr = build_array(sub, dims + 1, depth - 1, heap);
+   i = LLVMBuildLoad2(ura.builder, ura.i64, slot, "i");
+   Value   gep = LLVMBuildGEP2(ura.builder, inner, data, &i, 1, "arr.slot");
+   LLVMBuildStore(ura.builder, sub_arr, gep);
+   LLVMBuildStore(ura.builder, LLVMBuildAdd(ura.builder, i, LLVMConstInt(ura.i64, 1, 0), "next"), slot);
+   LLVMBuildBr(ura.builder, cond);
+   LLVMPositionBuilderAtEnd(ura.builder, end);
+   return make_slice(sub, depth, data, n);
+}
+
+void code_gen_array_ctor(Node *node) {
+   Token *token = node->token;
+   int    depth = token->Array.depth;
+   Value *dims  = allocate(depth, sizeof(Value));
+   for (int i = 0; i < depth; i++) {
+      code_gen(node->children[i]);
+      dims[i] = LLVMBuildIntCast2(ura.builder, node->children[i]->token->llvm.elem, ura.i64, 1, "n");
+   }
+   token->llvm.elem = build_array(token->Array.sub_type, dims, depth, token->is_heap);
+   free(dims);
+}
+
+void free_array(Value slice, Type sub, int depth) {
+   Value data = LLVMBuildExtractValue(ura.builder, slice, 0, "arr.data");
+   if (depth > 1) {
+      Value   len   = LLVMBuildExtractValue(ura.builder, slice, 1, "arr.len");
+      TypeRef inner = array_type(sub, depth - 1);
+      Value   fn    = LLVMGetBasicBlockParent(LLVMGetInsertBlock(ura.builder));
+      Value   slot  = LLVMBuildAlloca(ura.builder, ura.i64, "i");
+      LLVMBuildStore(ura.builder, LLVMConstInt(ura.i64, 0, 0), slot);
+      Block   cond  = LLVMAppendBasicBlockInContext(ura.context, fn, "free.cond");
+      Block   body  = LLVMAppendBasicBlockInContext(ura.context, fn, "free.body");
+      Block   end   = LLVMAppendBasicBlockInContext(ura.context, fn, "free.end");
+      LLVMBuildBr(ura.builder, cond);
+      LLVMPositionBuilderAtEnd(ura.builder, cond);
+      Value   i     = LLVMBuildLoad2(ura.builder, ura.i64, slot, "i");
+      LLVMBuildCondBr(ura.builder, LLVMBuildICmp(ura.builder, LLVMIntSLT, i, len, "more"), body, end);
+      LLVMPositionBuilderAtEnd(ura.builder, body);
+      Value   gep   = LLVMBuildGEP2(ura.builder, inner, data, &i, 1, "free.slot");
+      free_array(LLVMBuildLoad2(ura.builder, inner, gep, "inner"), sub, depth - 1);
+      i = LLVMBuildLoad2(ura.builder, ura.i64, slot, "i");
+      LLVMBuildStore(ura.builder, LLVMBuildAdd(ura.builder, i, LLVMConstInt(ura.i64, 1, 0), "next"), slot);
+      LLVMBuildBr(ura.builder, cond);
+      LLVMPositionBuilderAtEnd(ura.builder, end);
+   }
+   Value   ptr = LLVMBuildBitCast(ura.builder, data, LLVMPointerType(ura.i8, 0), "free.ptr");
+   TypeRef fty = LLVMFunctionType(ura.vd, (TypeRef[]){ LLVMPointerType(ura.i8, 0) }, 1, 0);
+   LLVMBuildCall2(ura.builder, fty, get_or_declare("free", fty), (Value[]){ ptr }, 1, "");
+}
+
+void code_gen_typeof(Node *node) {
+   char *name = type_name(node->left->token->ret_type);
+   node->token->llvm.elem = LLVMBuildGlobalStringPtr(ura.builder, name, "typeof");
+}
+
+void code_gen_sizeof(Node *node) {
+   TypeRef t = llvm_type_of(node->left->token);
+   unsigned long long sz = LLVMABISizeOfType(LLVMGetModuleDataLayout(ura.module), t);
+   node->token->llvm.elem = LLVMConstInt(ura.i32, sz, 0);
+}
+
+void code_gen_clean(Node *node) {
+   Token  *arr   = node->left->token;
+   Value   slot  = address_of(node->left);
+   TypeRef sty   = array_type(arr->Array.sub_type, arr->Array.depth);
+   Value   slice = LLVMBuildLoad2(ura.builder, sty, slot, "arr");
+   free_array(slice, arr->Array.sub_type, arr->Array.depth);
+   LLVMBuildStore(ura.builder, LLVMConstNull(sty), slot);
+}
+
+void code_gen_literal(Node *node) {
+   Token *token = node->token;
+   switch (token->type) {
+      case INT:   token->llvm.elem = LLVMConstInt(to_llvm_type(token->ret_type), token->Int.value, 0); break;
+      case BOOL:  token->llvm.elem = LLVMConstInt(to_llvm_type(token->ret_type), token->Bool.value, 0); break;
+      case CHARS: token->llvm.elem = LLVMBuildGlobalStringPtr(ura.builder, token->Chars.value, "str"); break;
+      case CHAR:  token->llvm.elem = LLVMConstInt(to_llvm_type(token->ret_type), token->Char.value, 0); break;
+      case FLOAT: token->llvm.elem = LLVMConstReal(to_llvm_type(token->ret_type), token->Float.value); break;
+   }
 }
 
 void code_gen_fdec(Node *node) {
@@ -1844,25 +2262,21 @@ void code_gen_id(Node *node) {
    Token *token = node->token;
    if (token->is_dec) {
       TypeRef t = llvm_type_of(token);
-      if (token->is_ref) {
-         t = LLVMPointerType(t, 0);
-         token->llvm.elem = LLVMBuildAlloca(ura.builder, t, token->name);
-         LLVMBuildStore(ura.builder, LLVMConstNull(t), token->llvm.elem);
-      } else {
-         token->llvm.elem = LLVMBuildAlloca(ura.builder, t, token->name);
-         LLVMBuildStore(ura.builder, default_value(token), token->llvm.elem);
-      }
+      if (token->is_ref) t = LLVMPointerType(t, 0);
+      token->llvm.elem = LLVMBuildAlloca(ura.builder, t, token->name);
+      Value init = token->is_ref ? LLVMConstNull(t) : default_value(token);
+      LLVMBuildStore(ura.builder, init, token->llvm.elem);
+      return;
    }
-   else {
-      Token  *decl = find_variable(token->name, NULL);
-      TypeRef t    = llvm_type_of(decl);
-      if (decl->is_ref) {
-         Value ptr = LLVMBuildLoad2(ura.builder, LLVMPointerType(t, 0), decl->llvm.elem, "ref");
-         if (token->is_nullable) guard_bound(token, ptr);
-         token->llvm.elem = LLVMBuildLoad2(ura.builder, t, ptr, token->name);
-      } else
-         token->llvm.elem = LLVMBuildLoad2(ura.builder, t, decl->llvm.elem, token->name);
+   Token  *decl = find_variable(token->name, NULL);
+   TypeRef t    = llvm_type_of(decl);
+   if (!decl->is_ref) {
+      token->llvm.elem = LLVMBuildLoad2(ura.builder, t, decl->llvm.elem, token->name);
+      return;
    }
+   Value ptr = LLVMBuildLoad2(ura.builder, LLVMPointerType(t, 0), decl->llvm.elem, "ref");
+   if (token->is_nullable) guard_bound(token, ptr);
+   token->llvm.elem = LLVMBuildLoad2(ura.builder, t, ptr, token->name);
 }
 
 void code_gen_fcall(Node *node) {
@@ -1897,6 +2311,129 @@ void code_gen_body(Node *node) {
       code_gen(node->children[i]);
       if (LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(ura.builder))) break;
    }
+}
+
+void code_gen_loop(Node *node) {
+   Value fn   = LLVMGetBasicBlockParent(LLVMGetInsertBlock(ura.builder));
+   Block body = LLVMAppendBasicBlockInContext(ura.context, fn, "loop.body");
+   Block end  = LLVMAppendBasicBlockInContext(ura.context, fn, "loop.end");
+   node->token->llvm.start = body;
+   node->token->llvm.end   = end;
+   LLVMBuildBr(ura.builder, body);
+   LLVMPositionBuilderAtEnd(ura.builder, body);
+   enter_scope(node);
+   code_gen_body(node);
+   exit_scope();
+   if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(ura.builder)))
+      LLVMBuildBr(ura.builder, body);
+   LLVMPositionBuilderAtEnd(ura.builder, end);
+}
+
+void analyze_for(Node *node) {
+   enter_scope(node);
+   analyze(node->right);
+   Token *var = node->left->token;
+   Token *it  = node->right->token;
+   if (it->type == RANGE)
+      var->ret_type = INT;
+   else if (it->ret_type == ARRAY_TYPE) {
+      var->Array       = it->Array;
+      var->Array.depth = it->Array.depth - 1;
+      var->ret_type    = it->Array.depth > 1 ? ARRAY_TYPE : it->Array.sub_type;
+   }
+   declare_variable(var);
+   for (int i = 0; i < node->children_count; i++)
+      analyze(node->children[i]);
+   exit_scope();
+}
+
+void type_check_for(Node *node) {
+   type_check(node->right);
+   Token *iter = node->right->token;
+   if (iter->type != RANGE && iter->ret_type != ARRAY_TYPE)
+      parse_error(node->token, "'for %s in ...' expects a range (a..b) or an array", node->left->token->name);
+   if (node->token->is_ref && iter->type == RANGE)
+      parse_error(node->token, "'for ref' needs an array; a range yields values, not storage");
+   for (int i = 0; i < node->children_count; i++)
+      type_check(node->children[i]);
+}
+
+void code_gen_for_array(Node *node) {
+   Token  *var  = node->left->token;
+   bool    ref  = node->token->is_ref;
+   Token  *arr  = node->right->token;
+   code_gen(node->right);
+   Value   slice = arr->llvm.elem;
+   Value   data  = LLVMBuildExtractValue(ura.builder, slice, 0, "arr.data");
+   Value   len   = LLVMBuildExtractValue(ura.builder, slice, 1, "arr.len");
+   TypeRef elem  = arr->Array.depth > 1 ? array_type(arr->Array.sub_type, arr->Array.depth - 1)
+                                        : to_llvm_type(arr->Array.sub_type);
+   Value   fn    = LLVMGetBasicBlockParent(LLVMGetInsertBlock(ura.builder));
+   Value   idx   = LLVMBuildAlloca(ura.builder, ura.i64, "idx");
+   LLVMBuildStore(ura.builder, LLVMConstInt(ura.i64, 0, 0), idx);
+   Value   xslot = ref ? NULL : LLVMBuildAlloca(ura.builder, elem, var->name);
+   if (!ref) var->llvm.elem = xslot;
+   Block   cond  = LLVMAppendBasicBlockInContext(ura.context, fn, "for.cond");
+   Block   body  = LLVMAppendBasicBlockInContext(ura.context, fn, "for.body");
+   Block   inc   = LLVMAppendBasicBlockInContext(ura.context, fn, "for.inc");
+   Block   end   = LLVMAppendBasicBlockInContext(ura.context, fn, "for.end");
+   node->token->llvm.start = inc;
+   node->token->llvm.end   = end;
+   LLVMBuildBr(ura.builder, cond);
+   LLVMPositionBuilderAtEnd(ura.builder, cond);
+   Value   i = LLVMBuildLoad2(ura.builder, ura.i64, idx, "i");
+   LLVMBuildCondBr(ura.builder, LLVMBuildICmp(ura.builder, LLVMIntSLT, i, len, "more"), body, end);
+   LLVMPositionBuilderAtEnd(ura.builder, body);
+   Value   gep = LLVMBuildGEP2(ura.builder, elem, data, &i, 1, "elem");
+   if (ref) var->llvm.elem = gep;
+   else     LLVMBuildStore(ura.builder, LLVMBuildLoad2(ura.builder, elem, gep, "x"), xslot);
+   enter_scope(node);
+   code_gen_body(node);
+   exit_scope();
+   if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(ura.builder)))
+      LLVMBuildBr(ura.builder, inc);
+   LLVMPositionBuilderAtEnd(ura.builder, inc);
+   Value   iv = LLVMBuildLoad2(ura.builder, ura.i64, idx, "i");
+   LLVMBuildStore(ura.builder, LLVMBuildAdd(ura.builder, iv, LLVMConstInt(ura.i64, 1, 0), "next"), idx);
+   LLVMBuildBr(ura.builder, cond);
+   LLVMPositionBuilderAtEnd(ura.builder, end);
+}
+
+void code_gen_for(Node *node) {
+   if (node->right->token->type != RANGE) { code_gen_for_array(node); return; }
+   Token *var   = node->left->token;
+   Node  *range = node->right;
+   code_gen(range->left);
+   code_gen(range->right);
+   Value a    = LLVMBuildIntCast2(ura.builder, range->left->token->llvm.elem, ura.i32, 1, "a");
+   Value b    = LLVMBuildIntCast2(ura.builder, range->right->token->llvm.elem, ura.i32, 1, "b");
+   Value asc  = LLVMBuildICmp(ura.builder, LLVMIntSLT, a, b, "asc");
+   Value step = LLVMBuildSelect(ura.builder, asc, LLVMConstInt(ura.i32, 1, 0), LLVMConstInt(ura.i32, -1, 1), "step");
+   Value fn   = LLVMGetBasicBlockParent(LLVMGetInsertBlock(ura.builder));
+   Value slot = LLVMBuildAlloca(ura.builder, ura.i32, var->name);
+   LLVMBuildStore(ura.builder, a, slot);
+   var->llvm.elem = slot;
+   Block cond = LLVMAppendBasicBlockInContext(ura.context, fn, "for.cond");
+   Block body = LLVMAppendBasicBlockInContext(ura.context, fn, "for.body");
+   Block inc  = LLVMAppendBasicBlockInContext(ura.context, fn, "for.inc");
+   Block end  = LLVMAppendBasicBlockInContext(ura.context, fn, "for.end");
+   node->token->llvm.start = inc;
+   node->token->llvm.end   = end;
+   LLVMBuildBr(ura.builder, cond);
+   LLVMPositionBuilderAtEnd(ura.builder, cond);
+   Value i = LLVMBuildLoad2(ura.builder, ura.i32, slot, var->name);
+   LLVMBuildCondBr(ura.builder, LLVMBuildICmp(ura.builder, LLVMIntNE, i, b, "more"), body, end);
+   LLVMPositionBuilderAtEnd(ura.builder, body);
+   enter_scope(node);
+   code_gen_body(node);
+   exit_scope();
+   if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(ura.builder)))
+      LLVMBuildBr(ura.builder, inc);
+   LLVMPositionBuilderAtEnd(ura.builder, inc);
+   Value iv = LLVMBuildLoad2(ura.builder, ura.i32, slot, var->name);
+   LLVMBuildStore(ura.builder, LLVMBuildAdd(ura.builder, iv, step, "next"), slot);
+   LLVMBuildBr(ura.builder, cond);
+   LLVMPositionBuilderAtEnd(ura.builder, end);
 }
 
 void code_gen_while(Node *node) {
@@ -2113,19 +2650,15 @@ void free_node(Node *node) {
 
 void free_memory() {
    free_node(ura.head);
-
    for (int i = 0; i < ura.tokens_count; i++)
       free_token(ura.tokens[i]);
    free(ura.tokens);
-
    for (int i = 0; i < ura.sources_count; i++) {
       free(ura.sources[i]->content);
       free(ura.sources[i]);
    }
    free(ura.sources);
-
    free(ura.scopes);
-
    if (ura.context) {
       LLVMDisposeBuilder(ura.builder);
       LLVMDisposeModule(ura.module);
