@@ -34,9 +34,16 @@ Node *enclosing_break() {
 	return NULL;
 }
 
+void declare_structs(Node *node) {
+	for (int i = 0; i < node->children_count; i++)
+		if (node->children[i]->token->type == STRUCT_DEF)
+			declare_struct(node->children[i]);
+}
+
 void analyze_block(Node *node) {
 	analyze(node->left);
 	enter_scope(node);
+	declare_structs(node);
 	for (int i = 0; i < node->children_count; i++)
 		analyze(node->children[i]);
 	exit_scope();
@@ -52,6 +59,7 @@ void analyze_match(Node *node) {
 			for (int j = 0; j < branch->left->children_count; j++)
 				analyze(branch->left->children[j]);
 		enter_scope(branch);
+		declare_structs(branch);
 		for (int j = 0; j < branch->children_count; j++)
 			analyze(branch->children[j]);
 		exit_scope();
@@ -60,13 +68,16 @@ void analyze_match(Node *node) {
 }
 
 void declare_variable(Token *token) {
-	for (int i = 0; i < ura.scope->variables_count; i++)
-		if (strcmp(ura.scope->variables[i]->name, token->name) == 0) {
-			parse_error(token, "Redeclaration of variable '%s'", token->name);
+	Node *scope     = ura.scope;
+	bool  in_struct = scope->token->type == STRUCT_DEF;
+	char *err = in_struct ? ERR_STRUCT_DUP_FIELD : ERR_REDECL_VARIABLE;
+	for (int i = 0; i < scope->variables_count; i++)
+		if (strcmp(scope->variables[i]->name, token->name) == 0) {
+			parse_error(token, err, token->name);
 			return;
 		}
-	resize_array(ura.scope->variables, Token *);
-	ura.scope->variables[ura.scope->variables_count++] = token;
+	resize_array(scope->variables, Token *);
+	scope->variables[scope->variables_count++] = token;
 }
 
 Token *find_variable(char *name, bool *captured) {
@@ -87,12 +98,26 @@ Token *find_variable(char *name, bool *captured) {
 	return NULL;
 }
 
+bool same_signature(Token *a, Token *b) {
+	if (a->ret_type != b->ret_type) return false;
+	if (a->is_variadic != b->is_variadic) return false;
+	if (a->Fn.params_count != b->Fn.params_count) return false;
+	for (int i = 0; i < a->Fn.params_count; i++)
+		if (a->Fn.params[i]->ret_type != b->Fn.params[i]->ret_type)
+			return false;
+	return true;
+}
+
 void declare_function(Node *fn) {
-	for (int i = 0; i < ura.scope->functions_count; i++)
-		if (strcmp(ura.scope->functions[i]->token->name, fn->token->name) == 0) {
-			parse_error(fn->token, ERR_REDECL_FUNCTION, fn->token->name);
+	Token *new = fn->token;
+	for (int i = 0; i < ura.scope->functions_count; i++) {
+		Token *old = ura.scope->functions[i]->token;
+		if (strcmp(old->name, new->name) != 0) continue;
+		if (old->is_proto && new->is_proto && same_signature(old, new))
 			return;
-		}
+		parse_error(new, ERR_REDECL_FUNCTION, new->name);
+		return;
+	}
 	resize_array(ura.scope->functions, Node *);
 	ura.scope->functions[ura.scope->functions_count++] = fn;
 }
@@ -141,27 +166,107 @@ void analyze_binop(Node *node) {
 
 void analyze_fdec(Node *node) {
    Token *token = node->token;
+   resolve_struct_type(token);
    enter_scope(node);
-   for (int i = 0; i < token->Fn.params_count; i++)
+   for (int i = 0; i < token->Fn.params_count; i++) {
       declare_variable(token->Fn.params[i]);
+      resolve_struct_type(token->Fn.params[i]);
+   }
    for (int i = 0; i < node->children_count; i++)
       if (node->children[i]->token->type == FDEC)
          declare_function(node->children[i]);
+   declare_structs(node);
    for (int i = 0; i < node->children_count; i++)
       analyze(node->children[i]);
    exit_scope();
 }
 
+void resolve_struct_type(Token *token) {
+   bool array = token->ret_type == ARRAY_TYPE;
+   Type type  = array ? token->Array.sub_type : token->ret_type;
+   if (type != STRUCT_CALL) return;
+   Node *def = find_struct(token->Struct.name);
+   if (!def) {
+      parse_error(token, ERR_UNKNOWN_TYPE, token->Struct.name);
+      return;
+   }
+   if (array) token->Array.struct_ptr = def;
+   else       token->Struct.ptr       = def;
+}
+
+bool has_assign(Node *def) {
+   char *prefix = format("%s.=", def->token->name);
+   size_t n     = strlen(prefix);
+   bool  found  = false;
+   for (int i = 0; i < def->children_count && !found; i++) {
+      Token *child = def->children[i]->token;
+      if (child->type != FDEC || !child->name) continue;
+      found = strncmp(child->name, prefix, n) == 0;
+   }
+   free(prefix);
+   return found;
+}
+
 void analyze_struct(Node *node) {
+   if (node->token->has_drop && !has_assign(node))
+      parse_warn(node->token, WARN_DROP_NEEDS_ASSIGN, node->token->name);
    enter_scope(node);
    for (int i = 0; i < node->children_count; i++)
-      analyze(node->children[i]);
+      if (node->children[i]->token->type == FDEC)
+         declare_function(node->children[i]);
+   for (int i = 0; i < node->children_count; i++) {
+      Node *field = node->children[i];
+      if (field->token->type == STRUCT_DEF) declare_struct(field);
+      analyze(field);
+   }
    exit_scope();
+}
+
+bool rewrite_struct_ctor(Node *node) {
+   Node *base  = node;
+   int   depth = 0;
+   while (base->token->type == ACCESS) { base = base->left; depth++; }
+   Token *name = base->token;
+   if (name->type != ID || name->is_dec) return false;
+   if (find_variable(name->name, NULL)) return false;
+   Node *def = find_struct(name->name);
+   if (!def) return false;
+   Node **dims = allocate(depth, sizeof(Node *));
+   Node  *cur  = node;
+   for (int i = depth - 1; i >= 0; i--) {
+      dims[i] = cur->right;
+      cur     = cur->left;
+   }
+   Token *token           = node->token;
+   token->type            = ARRAY;
+   token->ret_type        = ARRAY_TYPE;
+   token->Struct.name     = name->name;
+   token->Array.sub_type  = STRUCT_CALL;
+   token->Array.depth     = depth;
+   token->Array.struct_ptr = def;
+   node->left             = NULL;
+   node->right            = NULL;
+   node->children         = dims;
+   node->children_count   = depth;
+   node->children_size    = depth;
+   return true;
+}
+
+Token *global_decl(Node *child) {
+   Token *token = child->token;
+   if (token->type == ID && token->is_dec) return token;
+   if (token->type == ASSIGN && child->left->token->is_dec)
+      return child->left->token;
+   return NULL;
 }
 
 void analyze_id(Node *node) {
    Token *token = node->token;
-   if (token->is_dec) { declare_variable(token); return; }
+   if (token->is_dec) {
+      if (!token->is_global) declare_variable(token);
+      resolve_struct_type(token);
+      return;
+   }
    bool   captured = false;
    Token *decl     = find_variable(token->name, &captured);
    if (decl) {
@@ -169,9 +274,11 @@ void analyze_id(Node *node) {
          parse_error(token, ERR_CAPTURE_NOT_ALLOWED, token->name);
          return;
       }
+      token->Decl.ptr = decl;
       token->ret_type = decl->ret_type;
       if (decl->ret_type == FN_TYPE) token->Fn = decl->Fn;
       if (decl->ret_type == ARRAY_TYPE) token->Array = decl->Array;
+      if (decl->ret_type == STRUCT_CALL) token->Struct = decl->Struct;
       return;
    }
    Node *fn = find_function(token->name);
@@ -185,8 +292,32 @@ void analyze_id(Node *node) {
    token->Fn.ret->ret_type = fn->token->ret_type;
 }
 
+Node *find_method(Node *def, char *name) {
+   for (int i = 0; i < def->children_count; i++) {
+      Node *child = def->children[i];
+      if (child->token->type != FDEC) continue;
+      if (strcmp(child->token->name, name) == 0) return child;
+   }
+   return NULL;
+}
+
+void analyze_method_call(Node *node) {
+   analyze(node->left);
+   for (int i = 0; i < node->children_count; i++)
+      analyze(node->children[i]);
+}
+
 void analyze_fcall(Node *node) {
    Token *token = node->token;
+   if (token->is_method_call) {
+      analyze_method_call(node);
+      return;
+   }
+   if (token->is_static_call) {
+      for (int i = 0; i < node->children_count; i++)
+         analyze(node->children[i]);
+      return;
+   }
    Token *var = find_variable(token->name, NULL);
    if (var && var->ret_type == FN_TYPE) {
       token->Fcall.var = var;
@@ -204,6 +335,7 @@ void analyze_fcall(Node *node) {
    for (int i = 0; i < node->children_count; i++)
       analyze(node->children[i]);
    token->ret_type = fn->token->ret_type;
+   if (token->ret_type == STRUCT_CALL) token->Struct = fn->token->Struct;
 }
 
 void analyze_for(Node *node) {
@@ -211,14 +343,20 @@ void analyze_for(Node *node) {
    analyze(node->right);
    Token *var = node->left->token;
    Token *it  = node->right->token;
+   if (it->type != RANGE && !it->ret_type) type_check(node->right);
+   for (int i = 0; i < node->right->children_count; i++)
+      analyze(node->right->children[i]);
    if (it->type == RANGE)
       var->ret_type = INT;
    else if (it->ret_type == ARRAY_TYPE) {
       var->Array       = it->Array;
       var->Array.depth = it->Array.depth - 1;
       var->ret_type    = it->Array.depth > 1 ? ARRAY_TYPE : it->Array.sub_type;
+      if (var->ret_type == STRUCT_CALL)
+         var->Struct.ptr = it->Array.struct_ptr;
    }
    declare_variable(var);
+   declare_structs(node);
    for (int i = 0; i < node->children_count; i++)
       analyze(node->children[i]);
    exit_scope();
@@ -236,42 +374,54 @@ void analyze(Node *node) {
       case FCALL:  analyze_fcall(node); break;
       case NOT: case BNOT: analyze(node->left); break;
       case AS: analyze(node->left); break;
-      case REF:
+      case REF: {
          analyze(node->left);
          if (node->left->token->type != ID)
-            parse_error(node->token, ERR_REF_TO_NON_VARIABLE);
+         parse_error(node->token, ERR_REF_TO_NON_VARIABLE);
          break;
+      }
       case IF: case ELIF: case ELSE: case WHILE: case LOOP:
          analyze_block(node);
          break;
       case FOR: analyze_for(node); break;
       case MATCH: analyze_match(node); break;
-      case BREAK:
+      case BREAK: {
          node->left = enclosing_break();
          if (!node->left)
-            parse_error(node->token, "'break' outside a loop or match");
+         parse_error(node->token, "'break' outside a loop or match");
          break;
-      case CONTINUE:
+      }
+      case CONTINUE: {
          node->left = enclosing_continue();
          if (!node->left)
-            parse_error(node->token, "'continue' outside a loop");
+         parse_error(node->token, "'continue' outside a loop");
          break;
-      case OUTPUT:
+      }
+      case OUTPUT: {
          for (int i = 0; i < node->children_count; i++)
-            analyze(node->children[i]);
+         analyze(node->children[i]);
          break;
-      case ARRAY_LIT:
+      }
+      case ARRAY_LIT: {
          for (int i = 0; i < node->children_count; i++)
-            analyze(node->children[i]);
+         analyze(node->children[i]);
          break;
-      case ACCESS: analyze_binop(node); break;
+      }
+      case ACCESS: {
+         if (!rewrite_struct_ctor(node)) { analyze_binop(node); break; }
+         for (int i = 0; i < node->children_count; i++)
+         analyze(node->children[i]);
+         break;
+      }
       case RANGE:  analyze_binop(node); break;
       case DOT:    analyze(node->left); break;
       case TYPEOF: case SIZEOF: analyze(node->left); break;
-      case ARRAY:
+      case ARRAY: {
+         resolve_struct_type(token);
          for (int i = 0; i < node->children_count; i++)
-            analyze(node->children[i]);
+         analyze(node->children[i]);
          break;
+      }
       case CLEAN: analyze(node->left); break;
       case ASSIGN: case ADD: case SUB: case MUL: case DIV: case MOD:
       case ADD_ASSIGN: case SUB_ASSIGN: case MUL_ASSIGN: case DIV_ASSIGN: case MOD_ASSIGN:

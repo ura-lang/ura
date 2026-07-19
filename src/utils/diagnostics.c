@@ -8,7 +8,7 @@ char *to_string(Type type) {
 	    [END] = "END",            [LPAR] = "LPAR",             [FCALL] = "CALL",
 	    [IF] = "IF",              [RPAR] = "RPAR",             [ELIF] = "ELIF",
 	    [FOR] = "FOR",            [ELSE] = "ELSE",             [WHILE] = "WHILE",
-	    [TO] = "TO",              [LOOP] = "LOOP",             [STEP] = "STEP",
+	    [BY] = "BY",              [LOOP] = "LOOP",
 	    [IN] = "IN",              [BREAK] = "BRK",             [CONTINUE] = "CONT",
 	    [CASE] = "CASE",          [MATCH] = "MATCH",           [DEFAULT] = "DEFAULT",
 	    [BAND] = "BAND",          [RETURN] = "RET",            [SHORT] = "SHORT",
@@ -24,8 +24,8 @@ char *to_string(Type type) {
 	    [OR] = "OR",              [DOTS] = "DOTS",             [PROTO] = "PROT",
 	    [VARIADIC] = "VAR",       [TYPEOF] = "TYPEOF",         [SIZEOF] = "SIZEOF",
 	    [ARGS] = "ARGS",          [OUTPUT] = "OUTPUT",         [CHILDREN] = "CHILDREN",
-	    [AS] = "AS",              [HEAP] = "HEAP",             [STACK] = "STACK",
-	    [NULLABLE] = "NULLABLE",  [ARRAY_LIT] = "ARRAY_LIT",   [ARRAY_TYPE] = "ARRAY_TYPE",
+	    [AS] = "AS",              [NULLABLE] = "NULLABLE",     [ARRAY_LIT] = "ARRAY_LIT",
+	    [ARRAY_TYPE] = "ARRAY_TYPE",
 	    [OPTIONAL] = "OPTIONAL",  [STRUCT_DEF] = "STRUCT_DEF", [STRUCT_CALL] = "STRUCT_CALL",
 	    [TUPLE] = "TUPLE",        [ENUM_DEF] = "ENUM_DEF",     [ENUM_CALL] = "ENUM_CALL",
 	    [LBRA] = "LBRA",          [RBRA] = "RBRA",             [TUPLE_UNPACK] = "TUPLE_UNPACK",
@@ -53,7 +53,7 @@ char *type_name(Type type) {
 	case VOID:       return "void";
 	case ARRAY_TYPE: return "array";
 	case FN_TYPE:    return "fn";
-	default:         return to_string(type);
+	default:         return type ? to_string(type) : "unknown";
 	}
 }
 
@@ -290,13 +290,15 @@ void print_node_label(Node *node) {
 	case ID:    printf("%s", token->name); break;
 	case FCALL: printf("call %s", token->name); break;
 	case FDEC: {
-		printf("fn %s(", token->name);
+		printf("%sfn %s(", token->is_proto ? "proto " : "", token->name);
 		for (int i = 0; i < token->Fn.params_count; i++) {
 			Token *param = token->Fn.params[i];
 			printf("%s%s", i ? ", " : "", param->name);
 			if (param->ret_type)
 				printf(" : %s", spell(param->ret_type));
 		}
+		if (token->is_variadic)
+			printf("%s...", token->Fn.params_count ? ", " : "");
 		printf(")");
 		break;
 	}
@@ -484,7 +486,7 @@ void decolor(char *text) {
 	text[write] = '\0';
 }
 
-void render_caret(File out, Token *token) {
+void render_caret(File out, Token *token, const char *color) {
 	if (!token || !token->source || !token->source->content) return;
 
 	char *content = token->source->content;
@@ -512,7 +514,7 @@ void render_caret(File out, Token *token) {
 	fprintf(out, "%*s " BLUE("|") " ", gutter, "");
 	for (int i = 0; i < col - 1; i++)
 		fputc(content[line_start + i] == '\t' ? '\t' : ' ', out);
-	fprintf(out, "\033[1;31m");
+	fprintf(out, "%s", color);
 	for (int i = 0; i < span; i++)
 		fputc('^', out);
 	fprintf(out, RESET "\n");
@@ -535,7 +537,25 @@ void parse_error(Token *token, const char *fmt, ...) {
 	vfprintf(ms, fmt, ap);
 	va_end(ap);
 	fputc('\n', ms);
-	render_caret(ms, token);
+	render_caret(ms, token, CARET_ERR);
+	fclose(ms);
+
+	if (ura.no_color) decolor(buf);
+	fputs(buf, stderr);
+	free(buf);
+}
+
+void parse_warn(Token *token, const char *fmt, ...) {
+	char  *buf = NULL;
+	size_t len = 0;
+	File   ms  = open_memstream(&buf, &len);
+	fprintf(ms, YELLOW("warning: "));
+	va_list ap;
+	va_start(ap, fmt);
+	vfprintf(ms, fmt, ap);
+	va_end(ap);
+	fputc('\n', ms);
+	render_caret(ms, token, CARET_WARN);
 	fclose(ms);
 
 	if (ura.no_color) decolor(buf);
@@ -544,7 +564,7 @@ void parse_error(Token *token, const char *fmt, ...) {
 }
 
 void tokenize_error(int line, int s, int e, const char *fmt, ...) {
-	Source *src = ura.sources[ura.sources_pos];
+	Source *src = ura.current;
 	Token tok       = {0};
 	tok.source      = src;
 	tok.line        = line;

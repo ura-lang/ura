@@ -229,11 +229,16 @@ bool lex_use(char *src, int *i, int s, int line)
 		if (use[0] == '@') {
 			char *rest = use + 1;
 			if (*rest == '/') rest++;
+			if (!ura.lib) {
+				ura_lib_missing(line, start - 1, start);
+				free(use);
+				return true;
+			}
 			tmp = format("%s/%s", ura.lib, rest);
 			free(use);
 			use = tmp;
 		} else if (use[0] != '/') {
-			tmp            = format("%s/%s", ura.sources[ura.sources_pos]->dirname, use);
+			tmp            = format("%s/%s", ura.current->dirname, use);
 			free(use);
 			use = tmp;
 		}
@@ -273,8 +278,9 @@ bool lex_identifier(char *src, int *i, int line, int indent, int base)
 		return false;
 	while (src[*i] && (isalnum(src[*i]) || strchr("@$_", src[*i])))
 		(*i)++;
+	int loaded = ura.sources_count;
 	if (lex_use(src, i, s, line)) {
-		if (ura.error_count) return true;
+		if (ura.error_count || ura.sources_count == loaded) return true;
 		ura.calling_use++;
 		tokenize(indent);
 		ura.calling_use--;
@@ -324,7 +330,7 @@ Token *new_token(Type type, int indent) {
 }
 
 Token *parse_token(int line, int s, int e, Type type, int indent) {
-	Source *src = ura.sources[ura.sources_pos - 1];
+	Source *src = ura.current;
 	Token *new       = new_token(type, indent);
 	char *input      = src->content;
 	new->line        = line;
@@ -364,7 +370,7 @@ Token *parse_token(int line, int s, int e, Type type, int indent) {
 			{"long", LONG, 1, 1},     {"short", SHORT, 1, 1},     {"pointer", CHARS, 1, 1},
 			{"if", IF, 0, 0},         {"elif", ELIF, 0, 0},       {"else", ELSE, 0, 0},
 			{"for", FOR, 0, 0},       {"loop", LOOP, 0, 0},       {"while", WHILE, 0, 0},
-			{"to", TO, 0, 0},         {"in", IN, 0, 0},           {"step", STEP, 0, 0},
+			{"by", BY, 0, 0},         {"in", IN, 0, 0},
 			{"fn", FDEC, 0, 0},       {"break", BREAK, 0, 0},     {"return", RETURN, 0, 0},
 			{"case", CASE, 0, 0},     {"match", MATCH, 0, 0},     {"continue", CONTINUE, 0, 0},
 			{"ref", REF, 0, 0},       {"default", DEFAULT, 0, 0}, {"struct", STRUCT_DEF, 0, 0},
@@ -372,9 +378,8 @@ Token *parse_token(int line, int s, int e, Type type, int indent) {
 			{"as", AS, 0, 0},         {"pub", PUB, 0, 0},         {"operator", OPERATOR, 0, 0},
 			{"new", NEW, 0, 0},       {"and", AND, 0, 1},         {"clean", CLEAN, 0, 0},
 			{"or", OR, 0, 1},         {"not", NOT, 0, 1},         {"is", EQUAL, 0, 1},
-			{"stack", STACK, 0, 1},   {"typeof", TYPEOF, 0, 1},   {"sizeof", SIZEOF, 0, 1},
-			{"heap", HEAP, 0, 1},     {"List", LIST_TYPE, 0, 1},  {"array", ARRAY_TYPE, 0, 1},
-			{"null", NULLABLE, 0, 1},
+			{"typeof", TYPEOF, 0, 1}, {"sizeof", SIZEOF, 0, 1},   {"List", LIST_TYPE, 0, 1},
+			{"array", ARRAY_TYPE, 0, 1}, {"null", NULLABLE, 0, 1},
 		};
 
 		for (size_t i = 0; i < sizeof(keywords) / sizeof(*keywords); i++) {

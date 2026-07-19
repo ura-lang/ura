@@ -27,6 +27,7 @@
 #include "errors.h"
 
 #if defined(__APPLE__)
+#include <mach-o/dyld.h>
 typedef struct __sFILE *File;
 #elif defined(__linux__)
 typedef struct _IO_FILE *File;
@@ -39,6 +40,10 @@ typedef struct _IO_FILE *File;
 #define RED(fmt)   BOLD "\033[0;31m" fmt RESET
 #define CYAN(fmt)  BOLD "\033[0;36m" fmt RESET
 #define BLUE(fmt)  BOLD "\033[34m" fmt RESET
+#define YELLOW(fmt) BOLD "\033[0;33m" fmt RESET
+
+#define CARET_ERR  "\033[1;31m"
+#define CARET_WARN "\033[1;33m"
 
 #define LINE __LINE__
 #define FUNC (char *)__func__
@@ -96,7 +101,6 @@ typedef struct Token      Token;
 typedef struct Keyword    Keyword;
 typedef struct Node       Node;
 typedef struct LLVM       LLVM;
-// typedef struct AutoClean  AutoClean;
 typedef enum Type         Type;
 typedef struct Source     Source;
 typedef struct UraGlobal UraGlobal;
@@ -137,9 +141,9 @@ enum Type
 	AND, OR, NOT, // Logical
 	LPAR, RPAR, LBRA, RBRA, COMA, DOT, DOTS, RANGE, ACCESS, AS, // Punctuation and Syntax
 	RETURN, IF, ELIF, ELSE, WHILE, CONTINUE, BREAK, MATCH, CASE, DEFAULT, // Control Flow
-	FOR, TO, STEP, IN, LOOP,
+	FOR, BY, IN, LOOP,
 	FDEC, FCALL, PROTO, ARGS, CHILDREN, // Functions
-	STACK, HEAP, TYPEOF, SIZEOF, OUTPUT, SYNTAX_ERROR, // Built-ins
+	TYPEOF, SIZEOF, OUTPUT, SYNTAX_ERROR, // Built-ins
 	BAND, BOR, BXOR, BNOT, LSHIFT, RSHIFT, // Bitwise
 	NULLABLE, OPTIONAL, // Literals 
 	MODULE, // Modules
@@ -159,6 +163,8 @@ struct Source {
 	char *filename;
 	char *dirname;
 	char *content;
+	char *pathname;
+	bool  loading;
 };
 
 struct LLVM {
@@ -185,12 +191,6 @@ struct LLVM {
 	MetadataRef prev_loc;
 };
 
-// struct AutoClean {
-// 	Value value;
-// 	Node *type;
-// };
-
-
 struct Token {
 	Type    type;
 	Type    ret_type;
@@ -210,7 +210,7 @@ struct Token {
 	bool    is_param;
 	bool    is_variadic;
 	bool    is_proto;
-	bool    has_clean;
+	bool    has_drop;
 	bool    is_method_call;
 	bool    is_pub;
 	bool    is_static_call;
@@ -220,7 +220,6 @@ struct Token {
 
 	LLVM    llvm;
 
-	// clang-format off
 	struct {
 		struct { long value; } Int;
 		struct { int value; } Short;
@@ -233,11 +232,10 @@ struct Token {
 		struct { Type  sub_type; int   depth; Node *struct_ptr; } Array;
 		struct { EXPAND(Token**, types); } Tuple;
 		struct { Node *ptr; Token *var; } Fcall;
-		struct { Token *ptr; Token *start; Token *end; } Statement;
+		struct { Token *ptr; } Decl;
 		struct { Type  type; char *name; } Catch;
 		struct { EXPAND(Token**, params); Token *ret; } Fn;
 	};
-	// clang-format on
 };
 
 struct Node {
@@ -250,7 +248,6 @@ struct Node {
 	EXPAND(Node **, functions);
 	EXPAND(Node **, structs);
 	EXPAND(Node **, modules);
-	// EXPAND(AutoClean *, auto_cleans);
 };
 
 struct UraGlobal {
@@ -262,6 +259,7 @@ struct UraGlobal {
 	bool             enable_exec;
 	bool             enable_san;
 	bool             enable_tree;
+	bool             enable_ll;
 	bool             no_color;
 	// bool             enable_prep;
 	char            *flags;
@@ -269,27 +267,11 @@ struct UraGlobal {
 	double           time_start;
 	// const char      *ura_target_os;
 
-	// Token          **tokens;
-	// int              tokens_count;
-	// int              tokens_size;
-	// int              exe_count;
-	// // char            *synth_list_paths[];
-	// // int              synth_list_count;
-	// Node           **scopes;
-	// int              scopes_count;
-	// int              scopes_size;
-	// Node            *scope;
-	// Node            *ura_scope;
-	// char            *current_gen_module;
-
 	char            *dir;
 	char            *base;
 	char            *build_dir;
 	char            *ll_path;
 
-	// Context          context;
-	// Module           module;
-	// Builder          builder;
 	// TypeRef          vd, f32, i1, i2, i4, i8, i16, i32, i64, p8, p32;
 	LLVMDIBuilderRef debug_builder;
 	MetadataRef      debug_compile_unit;
@@ -297,8 +279,9 @@ struct UraGlobal {
 	MetadataRef      debug_scope;
 	EXPAND(Node **, scopes);
 	EXPAND(Token **, tokens);
+	EXPAND(Token **, temps);
 	EXPAND(Source **, sources);
-	int              sources_pos;
+	Source          *current;
 	int              calling_use;
 	Node            *scope;
 	Node            *head;

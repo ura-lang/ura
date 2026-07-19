@@ -8,10 +8,13 @@
 //
 // (`*errno` itself is not a function; the symbol is per-thread.)
 
-@if linux:
-    proto fn __errno_location() pointer
-@elif macos:
-    proto fn __error() pointer
+// BLOCKED: `@if` conditional compilation is not implemented (TODO.md M9).
+// `@` lexes as an ordinary identifier character, so `@if linux:` parses as
+// a bare identifier and then fails. Uncomment once @if lands.
+// @if linux:
+//     proto fn __errno_location() pointer
+// @elif macos:
+//     proto fn __error() pointer
 
 // strerror family — same on both
 proto fn strerror(errnum int) chars
@@ -54,44 +57,44 @@ EPIPE        int = 32
 EDOM         int = 33
 ERANGE       int = 34
 
-@if linux:
-    EAGAIN        int = 11       // also EWOULDBLOCK on Linux
-    EWOULDBLOCK   int = 11
-    ENOMEM        int = 12
-    EDEADLK       int = 35
-    ENAMETOOLONG  int = 36
-    ENOLCK        int = 37
-    ENOSYS        int = 38
-    ENOTEMPTY     int = 39
-    ELOOP         int = 40
-    ENOMSG        int = 42
-    EIDRM         int = 43
-    EOVERFLOW     int = 75
-    ECONNREFUSED  int = 111
-    EHOSTUNREACH  int = 113
-    EADDRINUSE    int = 98
-    EADDRNOTAVAIL int = 99
-    ENETUNREACH   int = 101
-    ECONNRESET    int = 104
-    ETIMEDOUT     int = 110
+// @if linux:
+//     EAGAIN        int = 11       // also EWOULDBLOCK on Linux
+//     EWOULDBLOCK   int = 11
+//     ENOMEM        int = 12
+//     EDEADLK       int = 35
+//     ENAMETOOLONG  int = 36
+//     ENOLCK        int = 37
+//     ENOSYS        int = 38
+//     ENOTEMPTY     int = 39
+//     ELOOP         int = 40
+//     ENOMSG        int = 42
+//     EIDRM         int = 43
+//     EOVERFLOW     int = 75
+//     ECONNREFUSED  int = 111
+//     EHOSTUNREACH  int = 113
+//     EADDRINUSE    int = 98
+//     EADDRNOTAVAIL int = 99
+//     ENETUNREACH   int = 101
+//     ECONNRESET    int = 104
+//     ETIMEDOUT     int = 110
 
-@elif macos:
-    EAGAIN        int = 35
-    EWOULDBLOCK   int = 35       // same as EAGAIN on Darwin
-    ENOMEM        int = 12
-    EDEADLK       int = 11
-    ENAMETOOLONG  int = 63
-    ENOLCK        int = 77
-    ENOSYS        int = 78
-    ENOTEMPTY     int = 66
-    ELOOP         int = 62
-    ENOMSG        int = 91
-    EIDRM         int = 90
-    EOVERFLOW     int = 84
-    ECONNREFUSED  int = 61
-    EHOSTUNREACH  int = 65
-    EADDRINUSE    int = 48
-    EADDRNOTAVAIL int = 49
-    ENETUNREACH   int = 51
-    ECONNRESET    int = 54
-    ETIMEDOUT     int = 60
+// @elif macos:
+//     EAGAIN        int = 35
+//     EWOULDBLOCK   int = 35       // same as EAGAIN on Darwin
+//     ENOMEM        int = 12
+//     EDEADLK       int = 11
+//     ENAMETOOLONG  int = 63
+//     ENOLCK        int = 77
+//     ENOSYS        int = 78
+//     ENOTEMPTY     int = 66
+//     ELOOP         int = 62
+//     ENOMSG        int = 91
+//     EIDRM         int = 90
+//     EOVERFLOW     int = 84
+//     ECONNREFUSED  int = 61
+//     EHOSTUNREACH  int = 65
+//     EADDRINUSE    int = 48
+//     EADDRNOTAVAIL int = 49
+//     ENETUNREACH   int = 51
+//     ECONNRESET    int = 54
+//     ETIMEDOUT     int = 60

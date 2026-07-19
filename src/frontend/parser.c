@@ -102,6 +102,8 @@ void parse_type(Token *target) {
 			find(RBRA, 0);
 			depth++;
 		}
+		if (peek(0)->type == LBRA)
+			parse_error(peek(0), ERR_ARRAY_SIZE_IN_TYPE);
 		if (depth > 0) {
 			target->Array.sub_type = target->ret_type;
 			target->Array.depth    = depth;
@@ -193,6 +195,15 @@ Node *for_node(Node *node) {
 	if (!find(IN, 0))
 		parse_error(token, "Expected 'in' after 'for %s'", iter->name);
 	node->right = expr_node(0);
+	if (find(BY, 0)) {
+		Node *by = expr_node(0);
+		if (node->right->token->type != RANGE)
+			parse_error(token, ERR_BY_NEEDS_RANGE);
+		else {
+			resize_array(node->right->children, Node *);
+			node->right->children[node->right->children_count++] = by;
+		}
+	}
 	if (!find(DOTS, 0))
 		parse_error(token, "Expected ':' to open the 'for' body");
 	parse_block(node, token->indent);
@@ -209,7 +220,8 @@ Node *ref_node(Node *node) {
 		return syntax_error();
 	}
 	bool fn_type = peek(1)->type == FDEC && peek(2)->type == LPAR;
-	if (is_data_type(peek(1)) || fn_type) {
+	bool named   = peek(1)->type == ID && peek(1)->line == name->line;
+	if (is_data_type(peek(1)) || named || fn_type) {
 		find(ID, 0);
 		name->is_dec      = true;
 		name->is_ref      = true;
@@ -226,6 +238,12 @@ Node *ref_node(Node *node) {
 	return node;
 }
 
+Node *postfix(Node *node) {
+	if (peek(0)->type == LBRA || peek(0)->type == DOT)
+		return access_node(node);
+	return node;
+}
+
 Node *id_node(Node *node) {
 	Token *token = node->token;
 	if (peek(0)->type == LPAR) {
@@ -233,7 +251,19 @@ Node *id_node(Node *node) {
 			return fdec_node(node);
 		if (strcmp(token->name, "output") == 0)
 			return output_node(node);
-		return fcall_node(node);
+		return postfix(fcall_node(node));
+	}
+	if (peek(0)->type == DOUBLE_DOTS) {
+		Token *sep    = next();
+		Token *member = find(ID, 0);
+		if (!member) {
+			parse_error(sep, "Expected a method name after '::'");
+			return syntax_error();
+		}
+		token->Struct.name    = strdup(token->name);
+		token->is_static_call = true;
+		set_name(token, member->name);
+		return postfix(fcall_node(node));
 	}
 	if (peek(0)->type == LBRA || peek(0)->type == DOT)
 		return access_node(node);
@@ -250,11 +280,41 @@ Node *id_node(Node *node) {
 	return node;
 }
 
+void inject_self(Node *fn, Node *owner) {
+	Token *self = new_token(ID, 0);
+	set_name(self, "self");
+	self->ret_type    = STRUCT_CALL;
+	self->Struct.name = owner->token->name;
+	self->Struct.ptr  = owner;
+	self->is_dec      = true;
+	self->is_ref      = true;
+	self->is_param    = true;
+	resize_array(fn->token->Fn.params, Token *);
+	fn->token->Fn.params[fn->token->Fn.params_count++] = self;
+}
+
+Node *drop_node(Node *node, Node *owner) {
+	node->token->type     = FDEC;
+	node->token->ret_type = VOID;
+	set_name(node->token, "drop");
+	enter_scope(node);
+	inject_self(node, owner);
+	if (!find(DOTS, 0))
+		parse_error(node->token, ERR_FN_EXPECTED_COLON, node->token->name);
+	parse_block(node, node->token->indent);
+	exit_scope();
+	owner->token->has_drop = true;
+	return node;
+}
+
 Node *fdec_node(Node *node) {
 	node->token->type = FDEC;
+	Node *owner  = ura.scope;
+	bool  method = owner && owner->token->type == STRUCT_DEF;
 	enter_scope(node);
 	if (!find(LPAR, 0))
 		parse_error(node->token, ERR_FN_EXPECTED_LPAREN, node->token->name);
+	if (method && !node->token->is_pub) inject_self(node, owner);
 	while (!ura.found_error && peek(0)->type != RPAR) {
 		if (find(VARIADIC, 0)) {
 			node->token->is_variadic = true;
@@ -283,6 +343,10 @@ Node *fdec_node(Node *node) {
 	else if(is_data_type(peek(0))) {
 		node->token->ret_type = next()->type;
 	}
+	else if(peek(0)->type == ID) {
+		node->token->ret_type    = STRUCT_CALL;
+		node->token->Struct.name = next()->name;
+	}
 	else
 		parse_error(node->token, ERR_FN_EXPECTED_RET_TYPE, node->token->name);
 	if (!node->token->is_proto) {
@@ -304,6 +368,13 @@ Node *struct_node(Node *node) {
 	parse_block(node, node->token->indent);
 	if (!node->children_count)
 		parse_error(node->token, ERR_STRUCT_EMPTY, node->token->name);
+	for (int i = 0; i < node->children_count; i++) {
+		Token *child = node->children[i]->token;
+		if (child->type != FDEC) continue;
+		char *qualified = format("%s.%s", node->token->name, child->name);
+		set_name(child, qualified);
+		free(qualified);
+	}
 	exit_scope();
 	return node;
 }
@@ -349,6 +420,10 @@ Node *access_node(Node *node) {
 			Node *dnode = new_node(dot);
 			dnode->left = node;
 			set_name(dnode->token, member->name);
+			if (peek(0)->type == LPAR) {
+				dnode = fcall_node(dnode);
+				dnode->token->is_method_call = true;
+			}
 			node = dnode;
 			continue;
 		}
@@ -379,11 +454,14 @@ Node *array_lit_node(Node *node) {
 }
 
 Node *array_ctor_node(Node *node) {
-	Type sub = node->token->type;
-	node->token->type           = ARRAY;
-	node->token->is_dec         = false;
-	node->token->ret_type       = ARRAY_TYPE;
-	node->token->Array.sub_type = sub;
+	Token *token   = node->token;
+	bool   is_name = token->type == ID;
+	Type   sub     = is_name ? STRUCT_CALL : token->type;
+	if (is_name) token->Struct.name = token->name;
+	token->type           = ARRAY;
+	token->is_dec         = false;
+	token->ret_type       = ARRAY_TYPE;
+	token->Array.sub_type = sub;
 	int depth = 0;
 	while (peek(0)->type == LBRA) {
 		find(LBRA, 0);
@@ -406,20 +484,60 @@ Node *prime_node() {
       if (token->is_dec && peek(0)->type == LBRA)
          return array_ctor_node(new_node(token));
       return new_node(token);
-   case LBRA: return array_lit_node(new_node(token));
+   case LBRA: return postfix(array_lit_node(new_node(token)));
    case LPAR: {
       Node *node = expr_node(0);
       if (!find(RPAR, 0))
          parse_error(token, "Expected ')' after expression");
-      return node;
+      return postfix(node);
    }
-   case PROTO:
-      if (peek(0)->type != FDEC) {
-         parse_error(token, "Expected 'fn' after 'proto'");
+   case PROTO: {
+		if (peek(0)->type != FDEC) {
+			parse_error(token, "Expected 'fn' after 'proto'");
          return syntax_error();
       }
       peek(0)->is_proto = true;
       return prime_node();
+	}
+   case OPERATOR: {
+      Node *owner = ura.scope;
+      if (!owner || owner->token->type != STRUCT_DEF) {
+         parse_error(token, ERR_OPERATOR_OUTSIDE_STRUCT);
+         return syntax_error();
+      }
+      if (peek(0)->type == ID && strcmp(peek(0)->name, "drop") == 0) {
+         next();
+         return drop_node(new_node(token), owner);
+      }
+      Token *op = find(ASSIGN, ADD, SUB, MUL, DIV, MOD, EQUAL, NOT_EQUAL,
+                       LESS, GREAT, LESS_EQUAL, GREAT_EQUAL, ADD_ASSIGN,
+                       SUB_ASSIGN, MUL_ASSIGN, DIV_ASSIGN, MOD_ASSIGN, 0);
+      if (!op) {
+         parse_error(token, ERR_OPERATOR_EXPECTED);
+         return syntax_error();
+      }
+      Node *node = new_node(token);
+      set_name(node->token, spell(op->type));
+      fdec_node(node);
+      Token *fn = node->token;
+      if (fn->Fn.params_count > 1) {
+         Token *rhs  = fn->Fn.params[1];
+         char  *sub  = rhs->ret_type == STRUCT_CALL ? rhs->Struct.name
+                                                    : type_name(rhs->ret_type);
+         char  *full = format("%s.%s", fn->name, sub);
+         set_name(fn, full);
+         free(full);
+      }
+      return node;
+   }
+   case PUB: {
+		if (peek(0)->type != FDEC) {
+			parse_error(token, "Expected 'fn' after 'pub'");
+         return syntax_error();
+      }
+      peek(0)->is_pub = true;
+      return prime_node();
+	}
    case FDEC: {
       Node *node = new_node(token);
       Token *fname = find(ID, 0);
@@ -443,7 +561,8 @@ Node *prime_node() {
    case ID: return id_node(new_node(token));
    case NEW: {
       Token *type = next();
-      if (!is_data_type(type) || peek(0)->type != LBRA) {
+      bool   ok   = is_data_type(type) || type->type == ID;
+      if (!ok || peek(0)->type != LBRA) {
          parse_error(token, ERR_NEW_EXPECTED_ARRAY_TYPE);
          return syntax_error();
       }

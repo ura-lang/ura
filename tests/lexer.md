@@ -1,13 +1,13 @@
-# errors / lexer
+# lexer
 
 ## index
 
-- 005 — `use` missing opening quote
-- 006 — `use` with unclosed quote
-- 008 — `link` missing opening quote
-- 009 — `link` with unclosed quote
+- 001 — `use` missing opening quote
+- 002 — `use` with unclosed quote
+- 003 — `link` missing opening quote
+- 004 — `link` with unclosed quote
 
-## 005 — `use` missing opening quote
+## 001 — `use` missing opening quote
 
 ```ura
 // parse_errors/005 — `use` missing opening quote
@@ -25,12 +25,16 @@ main():
 
 ```err
 error: Expected '"' after 'use'
+  001.ura:2:5
+  |
+2 | use @/header
+  |     ^
 ```
 
 ```ll
 ```
 
-## 006 — `use` with unclosed quote
+## 002 — `use` with unclosed quote
 
 ```ura
 // parse_errors/006 — `use` with unclosed quote
@@ -48,12 +52,16 @@ main():
 
 ```err
 error: Unterminated 'use' path, expected closing '"'
+  002.ura:2:5
+  |
+2 | use "@/header
+  |     ^
 ```
 
 ```ll
 ```
 
-## 008 — `link` missing opening quote
+## 003 — `link` missing opening quote
 
 ```ura
 // errors/lexer/008 — `link` missing opening quote
@@ -71,12 +79,16 @@ main():
 
 ```err
 error: Expected '"' after 'link'
+  003.ura:2:6
+  |
+2 | link header.h
+  |      ^
 ```
 
 ```ll
 ```
 
-## 009 — `link` with unclosed quote
+## 004 — `link` with unclosed quote
 
 ```ura
 // errors/lexer/009 — `link` with unclosed quote
@@ -94,6 +106,10 @@ main():
 
 ```err
 error: Unterminated 'link' path, expected closing '"'
+  004.ura:2:6
+  |
+2 | link "header.h
+  |      ^
 ```
 
 ```ll

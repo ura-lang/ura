@@ -31,6 +31,16 @@
 #define ERR_INDEX_NOT_INT \
 	"Array index must be an integer, got %s"
 
+#define ERR_BY_NEEDS_RANGE \
+	"'by' sets the step of a range (a..b), so it needs one on its left"
+
+#define ERR_BY_NOT_INT \
+	"The 'by' step must be an integer, got %s"
+
+#define ERR_BY_NOT_POSITIVE \
+	"The 'by' step must be positive;" \
+	" a range counts down when its start is greater than its end"
+
 #define ERR_FOR_NOT_ITERABLE \
 	"'for %s in ...' expects a range (a..b) or an array"
 
@@ -50,6 +60,21 @@
 
 #define ERR_UNTERM_CHAR_LITERAL \
 	"Unterminated character literal, expected \"'\""
+
+#define ERR_MISSING_LIB_FN \
+	"'%s' is not in scope; the standard library failed to load" \
+	" (it is declared in ura-lib/common.ura)"
+
+#define ERR_NO_STDLIB \
+	"Cannot find the ura standard library;" \
+	" set URA_LIB or put ura-lib next to the ura binary"
+
+#define ERR_NO_URA_LIB \
+	"No ura standard library found for 'use \"@/...\"'\n" \
+	"  tried: %s\n" \
+	"         %s\n" \
+	"         %s\n" \
+	"  set URA_LIB, or put ura-lib next to the ura binary"
 
 #define ERR_UNTERM_USE_PATH \
 	"Unterminated 'use' path, expected closing '\"'"
@@ -77,8 +102,20 @@
 
 #define ERR_STRUCT_EXPECTED_COLON "Expected ':' after struct %s"
 
+#define ERR_UNKNOWN_TYPE "Unknown type '%s'"
+
+#define ERR_STRUCT_RECURSIVE \
+	"Struct %s cannot contain itself by value;" \
+	" use an array or a 'ref?' so the size stays finite"
+
 #define ERR_STRUCT_EMPTY \
 	"Struct %s must declare at least one field"
+
+#define ERR_STRUCT_DUP_FIELD \
+	"Field '%s' is already declared in this struct;" \
+	" rename it or remove the duplicate"
+
+#define ERR_REDECL_VARIABLE "Redeclaration of variable '%s'"
 
 #define ERR_REF_MUST_BE_BOUND \
 	"A reference must be bound when declared" \
@@ -105,7 +142,65 @@
 
 #define ERR_ARRAY_SIZE_NOT_INT "Array size must be an integer"
 
+#define ERR_ARRAY_SIZE_IN_TYPE \
+	"An array type carries no size;" \
+	" ex. 'arr int[] = int[3]' to make one"
+
 #define ERR_UNKNOWN_MEMBER "Unknown member '.%s'"
+
+#define ERR_UNKNOWN_FIELD \
+	"Struct %s has no field '%s';" \
+	" check the spelling or declare it in the struct"
+
+#define ERR_UNKNOWN_METHOD \
+	"Struct %s has no method '%s';" \
+	" check the spelling or declare it in the struct"
+
+#define ERR_CANNOT_ASSIGN "Cannot assign %s to %s"
+
+#define ERR_BINOP_TYPE_MISMATCH \
+	"Cannot use '%s' with %s and %s"
+
+#define ERR_NO_OPERATOR \
+	"Struct %s has no 'operator %s' taking %s;" \
+	" declare one inside the struct"
+
+#define ERR_ARG_TYPE_MISMATCH_STRUCT \
+	"Cannot assign %s to %s; they are different structs"
+
+#define ERR_OPERATOR_OUTSIDE_STRUCT \
+	"'operator' may only be declared inside a struct"
+
+#define ERR_OPERATOR_EXPECTED \
+	"Expected an operator after 'operator'" \
+	" (one of + - * / %% == != < > <= >= = += -= *= /= %%= drop)"
+
+#define ERR_METHOD_NEEDS_RECEIVER \
+	"'%s::%s' needs a receiver;" \
+	" call it on a value, or declare it 'pub fn' to make it static"
+
+#define ERR_METHOD_ON_NON_STRUCT \
+	"Cannot call '.%s()' on %s; only a struct has methods"
+
+#define ERR_TYPE_HAS_NO_FIELDS \
+	"Cannot read '.%s' from %s;" \
+	" only a struct has fields"
+
+#define WARN_DROP_NEEDS_ASSIGN \
+	"Struct %s has 'operator drop' but no 'operator =';" \
+	" copying it makes two owners of the same memory," \
+	" and both will be destroyed"
+
+#define ERR_CANNOT_CALL_DROP \
+	"Cannot call '%s.drop()' yourself;" \
+	" the compiler runs 'operator drop' when the value leaves scope"
+
+#define ERR_CLEAN_NEEDS_ARRAY \
+	"'clean' frees a heap array, not %s"
+
+#define ERR_CLEAN_ON_STRUCT \
+	"'clean' frees a heap array, not the struct %s;" \
+	" a struct is destroyed at end of scope by its 'operator drop'"
 
 #define ASSERT_TYPECHECK_NODE "type_check: unhandled node '%s'"
 

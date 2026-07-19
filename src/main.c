@@ -12,8 +12,8 @@ UraGlobal ura;
 
 void parse_arguments(int argc, char **argv)
 {
-   // ura.lib = getenv("URA_LIB");
-   // if (CHECK(!ura.lib, "URA_LIB not set")) return;
+   ura.lib = getenv("URA_LIB");
+   if (!is_dir(ura.lib)) ura.lib = find_ura_lib();
    ura.output = "exe.out";
    
    for (int i = 1; i < argc && !ura.error_count; i++) {
@@ -24,6 +24,7 @@ void parse_arguments(int argc, char **argv)
       MATCH("-san",   ura.enable_san,   true);
       MATCH("-testing", ura.no_color,   true);
       MATCH("-tree",  ura.enable_tree,  true);
+      MATCH("-ll",    ura.enable_ll,    true);
       MATCH("-O0", ura.flags, PASSES_O0);   
       MATCH("-O1", ura.flags, PASSES_O1);
       MATCH("-O2", ura.flags, PASSES_O2);   
@@ -50,10 +51,28 @@ void parse_arguments(int argc, char **argv)
    if (!ura.sources) parse_error(NULL, ERR_NO_INPUT);
 }
 
+void load_common() {
+   if (!ura.lib) {
+      parse_error(NULL, ERR_NO_STDLIB);
+      return;
+   }
+   char *path   = format("%s/common.ura", ura.lib);
+   int   before = ura.sources_count;
+   new_source(path);
+   free(path);
+   if (ura.error_count || ura.sources_count == before) return;
+   ura.calling_use++;
+   tokenize(0);
+   ura.calling_use--;
+}
+
 void tokenize(int default_indent) {
    if (ura.error_count || !ura.sources) return;
-   Source *src = ura.sources[ura.sources_pos - 1];
-   char *content = src->content;
+   Source *prev = ura.current;
+   ura.current  = ura.sources[ura.sources_count - 1];
+   ura.current->loading = true;
+   if (!ura.calling_use) load_common();
+   char *content = ura.current->content;
    int line = 1;
    int indent = default_indent;
    
@@ -78,7 +97,8 @@ void tokenize(int default_indent) {
       for(int i = 0; i < ura.tokens_count && ura.enable_debug; i++)
          debug("token %k\n", ura.tokens[i]);
    }
-   exit_source();
+   ura.current->loading = false;
+   ura.current = prev;
 }
 
 void generate_ast() {
@@ -110,8 +130,17 @@ void generate_ast() {
 void generate_ir() {
    if(ura.error_count || !ura.head) return;
    for (int i = 0; i < ura.head->children_count; i++)
+      if (ura.head->children[i]->token->type == STRUCT_DEF)
+         declare_struct(ura.head->children[i]);
+   for (int i = 0; i < ura.head->children_count; i++)
       if (ura.head->children[i]->token->type == FDEC)
          declare_function(ura.head->children[i]);
+   for (int i = 0; i < ura.head->children_count; i++) {
+      Token *global = global_decl(ura.head->children[i]);
+      if (!global) continue;
+      global->is_global = true;
+      declare_variable(global);
+   }
    for (int i = 0; i < ura.head->children_count; i++)
       analyze(ura.head->children[i]);
    for (int i = 0; i < ura.head->children_count; i++)
@@ -124,8 +153,13 @@ void generate_asm() {
    if (ura.error_count || !ura.head) return;
    setup_paths(ura.sources[0]->filename);
    init_module(ura.output);
+   for (int i = 0; i < ura.head->children_count; i++) {
+      Token *global = global_decl(ura.head->children[i]);
+      if (global) llvm_global(global);
+   }
    for (int i = 0; i < ura.head->children_count; i++)
-      code_gen(ura.head->children[i]);
+      if (!global_decl(ura.head->children[i]))
+         code_gen(ura.head->children[i]);
    finalize_module(ura.ll_path);
 }
 
@@ -162,10 +196,10 @@ void run_executable() {
    double exec = clock_now() - start;
    if (WIFSIGNALED(status))
       fprintf(stderr, RED("%-9s") " %s (signal %d) in %.2fs\n",
-              "Crashed", signal_name(WTERMSIG(status)), WTERMSIG(status), exec);
+              "\nCrashed", signal_name(WTERMSIG(status)), WTERMSIG(status), exec);
    else
       fprintf(stderr, CYAN("%-9s") " with code %d in %.2fs\n",
-              "Exited", WEXITSTATUS(status), exec);
+              "\nExited", WEXITSTATUS(status), exec);
 }
 
 int main(int argc, char**argv) {
