@@ -81,14 +81,22 @@ typedef struct _IO_FILE *File;
 		} \
 	}
 
-#define DATA_TYPES     INT, BOOL, CHARS, CHAR, FLOAT, VOID, LONG, PTR, SHORT, ARRAY_TYPE, LIST_TYPE, FN_TYPE
+#define SIGNED_TYPES   I8, I16, I32, I64
+#define UNSIGNED_TYPES U8, U16, U32, U64
+#define DATA_TYPES     SIGNED_TYPES, UNSIGNED_TYPES, F32, F64, BOOL, CHAR, \
+                       CHARS, VOID, PTR, ARRAY_TYPE, LIST_TYPE, FN_TYPE
+#define POINTER_TYPES  PTR, ARRAY_TYPE
 #define LOGIC_TYPE     AND, OR
 #define MATH_TYPE      ADD, SUB, MUL, DIV, MOD, BAND, BOR, BXOR, LSHIFT, RSHIFT
 #define BITWISE_TYPE   BAND, BOR, BXOR, LSHIFT, RSHIFT
 #define COMPARISON_OPS EQUAL, NOT_EQUAL, LESS, GREAT, LESS_EQUAL, GREAT_EQUAL
 #define BINARY_OPS     MATH_TYPE, AND, OR, COMPARISON_OPS
-#define NUMERIC_TYPES  INT, LONG, SHORT, BOOL, CHAR
-#define ASSIGNS_OP     ADD_ASSIGN, SUB_ASSIGN, MUL_ASSIGN, DIV_ASSIGN, MOD_ASSIGN
+
+#define NUMERIC_TYPES  SIGNED_TYPES, UNSIGNED_TYPES, BOOL, CHAR
+#define FLOAT_TYPES    F32, F64
+#define ASSIGNS_OP     ADD_ASSIGN, SUB_ASSIGN, MUL_ASSIGN, DIV_ASSIGN, \
+                       MOD_ASSIGN, BAND_ASSIGN, BOR_ASSIGN, BXOR_ASSIGN, \
+                       LSHIFT_ASSIGN, RSHIFT_ASSIGN
 
 #define PASSES_O0 "default<O0>" // No optimization (Debug Mode)
 #define PASSES_O1 "default<O1>" // Light optimizations
@@ -129,13 +137,15 @@ typedef LLVMPassBuilderOptionsRef PassBuilderOptions;
 enum Type
 {
 	ID = 1,
-	VOID, INT, FLOAT, LONG, SHORT, BOOL, CHAR, CHARS, PTR, VARIADIC, REF, // Data types
+	VOID, I8, I16, I32, I64, U8, U16, U32, U64, F32, F64,
+	BOOL, CHAR, CHARS, PTR, VARIADIC, REF,
 	ARRAY, ARRAY_TYPE, ARRAY_LIT, LIST, LIST_TYPE,
 	FN_TYPE,
 	STRUCT_DEF, STRUCT_CALL, // Structures
 	ENUM_DEF, ENUM_CALL, // Enums
 	TUPLE, TUPLE_UNPACK, // Tuples
-	ASSIGN, ADD_ASSIGN, SUB_ASSIGN, MUL_ASSIGN, DIV_ASSIGN, MOD_ASSIGN, // Assignment
+	ASSIGN, ADD_ASSIGN, SUB_ASSIGN, MUL_ASSIGN, DIV_ASSIGN, MOD_ASSIGN,
+	BAND_ASSIGN, BOR_ASSIGN, BXOR_ASSIGN, LSHIFT_ASSIGN, RSHIFT_ASSIGN,
 	EQUAL, NOT_EQUAL, LESS_EQUAL, GREAT, GREAT_EQUAL, LESS, // Comparison
 	ADD, SUB, MUL, DIV, MOD, // Arithmetic
 	AND, OR, NOT, // Logical
@@ -145,7 +155,7 @@ enum Type
 	FDEC, FCALL, PROTO, ARGS, CHILDREN, // Functions
 	TYPEOF, SIZEOF, OUTPUT, SYNTAX_ERROR, // Built-ins
 	BAND, BOR, BXOR, BNOT, LSHIFT, RSHIFT, // Bitwise
-	NULLABLE, OPTIONAL, // Literals 
+	NULL_LIT, OPTIONAL, FALLBACK, // Literals
 	MODULE, // Modules
 	OPERATOR, // Operator overloading keyword
 	PUB, DOUBLE_DOTS, CLEAN, NEW, // Static dispatch / pub
@@ -205,6 +215,7 @@ struct Token {
 
 	bool    is_ref;
 	bool    is_nullable;
+	bool    is_optional;
 	bool    is_dec;
 	bool    is_global;
 	bool    is_param;
@@ -224,7 +235,7 @@ struct Token {
 		struct { long value; } Int;
 		struct { int value; } Short;
 		struct { long long value; } Long;
-		struct { float value; } Float;
+		struct { double value; } Float;
 		struct { bool value; } Bool;
 		struct { char *value; } Chars;
 		struct { char value; } Char;
@@ -281,6 +292,7 @@ struct UraGlobal {
 	EXPAND(Token **, tokens);
 	EXPAND(Token **, temps);
 	EXPAND(Source **, sources);
+	Token           *fn_ret;
 	Source          *current;
 	int              calling_use;
 	Node            *scope;
@@ -290,7 +302,7 @@ struct UraGlobal {
 	Context          context;
 	Module           module;
 	Builder          builder;
-	TypeRef          vd, f32, i1, i8, i16, i32, i64;
+	TypeRef          vd, f32, f64, i1, i8, i16, i32, i64;
 };
 
 extern UraGlobal ura;

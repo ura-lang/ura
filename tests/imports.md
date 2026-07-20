@@ -13,7 +13,7 @@
 
 ```ura
 // ---- helper.ura
-fn help() int:
+fn help() i32:
     return 7
 
 // ---- 001.ura - a relative `use` pulls in a sibling file
@@ -24,25 +24,39 @@ main():
 ```
 
 ```tree
-proto fn printf(format : chars, ...) : int
+proto fn printf(format : pointer, ...) : i32
 
-proto fn calloc(len : long, size : long) : chars
+proto fn calloc(len : i64, size : i64) : pointer
 
-proto fn free(ptr : chars) : void
+proto fn free(ptr : pointer) : void
 
-proto fn write(fd : int, ptr : chars, len : long) : long
+proto fn write(fd : i32, ptr : pointer, len : i64) : i64
 
-proto fn exit(code : int) : void
+proto fn exit(code : i32) : void
 
-fn help() : int
+proto fn strlen(s : pointer) : i64
+
+proto fn getenv(name : pointer) : pointer
+
+struct Os
+├─ argc : i32
+├─ argv : char[][]
+└─ fn Os.get(self : STRUCT_CALL, name : array) : pointer
+   └─ return
+      └─ call getenv : pointer
+         └─ name : char[]
+
+os : STRUCT_CALL
+
+fn help() : i32
 └─ return
    └─ int 7
 
-fn main() : int
+fn main() : i32
 └─ output : void
-   ├─ chars "help() = "
-   ├─ call help : int
-   └─ chars "\n"
+   ├─ char[] "help() = "
+   ├─ call help : i32
+   └─ char[] "\n"
 ```
 
 ```out
@@ -54,19 +68,36 @@ help() = 7
 
 ```ll
 
+%Os = type { i32, { { i8*, i64 }*, i64 } }
+
+@os = internal global %Os zeroinitializer
 @str = private unnamed_addr constant [10 x i8] c"help() = \00", align 1
 @str.1 = private unnamed_addr constant [2 x i8] c"\0A\00", align 1
-@fmt = private unnamed_addr constant [7 x i8] c"%s%d%s\00", align 1
+@fmt = private unnamed_addr constant [11 x i8] c"%.*s%d%.*s\00", align 1
+
+define i8* @Os.get(%Os* %0, { i8*, i64 } %1) {
+entry:
+  %self = alloca %Os*, align 8
+  store %Os* %0, %Os** %self, align 8
+  %name = alloca { i8*, i64 }, align 8
+  store { i8*, i64 } %1, { i8*, i64 }* %name, align 8
+  %name1 = load { i8*, i64 }, { i8*, i64 }* %name, align 8
+  %arr.data = extractvalue { i8*, i64 } %name1, 0
+  %call = call i8* @getenv(i8* %arr.data)
+  ret i8* %call
+}
+
+declare i8* @getenv(i8*)
 
 define i32 @help() {
 entry:
   ret i32 7
 }
 
-define i32 @main() {
+define i32 @main(i32 %0, i8** %1) {
 entry:
   %call = call i32 @help()
-  %0 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([7 x i8], [7 x i8]* @fmt, i32 0, i32 0), i8* getelementptr inbounds ([10 x i8], [10 x i8]* @str, i32 0, i32 0), i32 %call, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @str.1, i32 0, i32 0))
+  %2 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([11 x i8], [11 x i8]* @fmt, i32 0, i32 0), i32 9, i8* getelementptr inbounds ([10 x i8], [10 x i8]* @str, i32 0, i32 0), i32 %call, i32 1, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @str.1, i32 0, i32 0))
   ret i32 0
 }
 
@@ -77,18 +108,18 @@ declare i32 @printf(i8*, ...)
 
 ```ura
 // ---- sub/deep.ura
-fn deep() int:
+fn deep() i32:
     return 3
 
 // ---- side.ura
-fn side() int:
+fn side() i32:
     return 4
 
 // ---- mid.ura
 use "sub/deep"
 use "side"
 
-fn total() int:
+fn total() i32:
     return deep() + side()
 
 // ---- 002.ura - `use` resolves against the importing file
@@ -99,35 +130,49 @@ main():
 ```
 
 ```tree
-proto fn printf(format : chars, ...) : int
+proto fn printf(format : pointer, ...) : i32
 
-proto fn calloc(len : long, size : long) : chars
+proto fn calloc(len : i64, size : i64) : pointer
 
-proto fn free(ptr : chars) : void
+proto fn free(ptr : pointer) : void
 
-proto fn write(fd : int, ptr : chars, len : long) : long
+proto fn write(fd : i32, ptr : pointer, len : i64) : i64
 
-proto fn exit(code : int) : void
+proto fn exit(code : i32) : void
 
-fn deep() : int
+proto fn strlen(s : pointer) : i64
+
+proto fn getenv(name : pointer) : pointer
+
+struct Os
+├─ argc : i32
+├─ argv : char[][]
+└─ fn Os.get(self : STRUCT_CALL, name : array) : pointer
+   └─ return
+      └─ call getenv : pointer
+         └─ name : char[]
+
+os : STRUCT_CALL
+
+fn deep() : i32
 └─ return
    └─ int 3
 
-fn side() : int
+fn side() : i32
 └─ return
    └─ int 4
 
-fn total() : int
+fn total() : i32
 └─ return
-   └─ + : int
-      ├─ call deep : int
-      └─ call side : int
+   └─ + : i32
+      ├─ call deep : i32
+      └─ call side : i32
 
-fn main() : int
+fn main() : i32
 └─ output : void
-   ├─ chars "total() = "
-   ├─ call total : int
-   └─ chars "\n"
+   ├─ char[] "total() = "
+   ├─ call total : i32
+   └─ char[] "\n"
 ```
 
 ```out
@@ -139,9 +184,26 @@ total() = 7
 
 ```ll
 
+%Os = type { i32, { { i8*, i64 }*, i64 } }
+
+@os = internal global %Os zeroinitializer
 @str = private unnamed_addr constant [11 x i8] c"total() = \00", align 1
 @str.1 = private unnamed_addr constant [2 x i8] c"\0A\00", align 1
-@fmt = private unnamed_addr constant [7 x i8] c"%s%d%s\00", align 1
+@fmt = private unnamed_addr constant [11 x i8] c"%.*s%d%.*s\00", align 1
+
+define i8* @Os.get(%Os* %0, { i8*, i64 } %1) {
+entry:
+  %self = alloca %Os*, align 8
+  store %Os* %0, %Os** %self, align 8
+  %name = alloca { i8*, i64 }, align 8
+  store { i8*, i64 } %1, { i8*, i64 }* %name, align 8
+  %name1 = load { i8*, i64 }, { i8*, i64 }* %name, align 8
+  %arr.data = extractvalue { i8*, i64 } %name1, 0
+  %call = call i8* @getenv(i8* %arr.data)
+  ret i8* %call
+}
+
+declare i8* @getenv(i8*)
 
 define i32 @deep() {
 entry:
@@ -161,10 +223,10 @@ entry:
   ret i32 %add
 }
 
-define i32 @main() {
+define i32 @main(i32 %0, i8** %1) {
 entry:
   %call = call i32 @total()
-  %0 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([7 x i8], [7 x i8]* @fmt, i32 0, i32 0), i8* getelementptr inbounds ([11 x i8], [11 x i8]* @str, i32 0, i32 0), i32 %call, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @str.1, i32 0, i32 0))
+  %2 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([11 x i8], [11 x i8]* @fmt, i32 0, i32 0), i32 10, i8* getelementptr inbounds ([11 x i8], [11 x i8]* @str, i32 0, i32 0), i32 %call, i32 1, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @str.1, i32 0, i32 0))
   ret i32 0
 }
 
@@ -175,19 +237,19 @@ declare i32 @printf(i8*, ...)
 
 ```ura
 // ---- dbase.ura
-fn base() int:
+fn base() i32:
     return 5
 
 // ---- d1.ura
 use "dbase"
 
-fn one() int:
+fn one() i32:
     return base() + 1
 
 // ---- d2.ura
 use "dbase"
 
-fn two() int:
+fn two() i32:
     return base() + 2
 
 // ---- 003.ura - a diamond loads the shared file once
@@ -199,38 +261,52 @@ main():
 ```
 
 ```tree
-proto fn printf(format : chars, ...) : int
+proto fn printf(format : pointer, ...) : i32
 
-proto fn calloc(len : long, size : long) : chars
+proto fn calloc(len : i64, size : i64) : pointer
 
-proto fn free(ptr : chars) : void
+proto fn free(ptr : pointer) : void
 
-proto fn write(fd : int, ptr : chars, len : long) : long
+proto fn write(fd : i32, ptr : pointer, len : i64) : i64
 
-proto fn exit(code : int) : void
+proto fn exit(code : i32) : void
 
-fn base() : int
+proto fn strlen(s : pointer) : i64
+
+proto fn getenv(name : pointer) : pointer
+
+struct Os
+├─ argc : i32
+├─ argv : char[][]
+└─ fn Os.get(self : STRUCT_CALL, name : array) : pointer
+   └─ return
+      └─ call getenv : pointer
+         └─ name : char[]
+
+os : STRUCT_CALL
+
+fn base() : i32
 └─ return
    └─ int 5
 
-fn one() : int
+fn one() : i32
 └─ return
-   └─ + : int
-      ├─ call base : int
+   └─ + : i32
+      ├─ call base : i32
       └─ int 1
 
-fn two() : int
+fn two() : i32
 └─ return
-   └─ + : int
-      ├─ call base : int
+   └─ + : i32
+      ├─ call base : i32
       └─ int 2
 
-fn main() : int
+fn main() : i32
 └─ output : void
-   ├─ call one : int
-   ├─ chars " "
-   ├─ call two : int
-   └─ chars "\n"
+   ├─ call one : i32
+   ├─ char[] " "
+   ├─ call two : i32
+   └─ char[] "\n"
 ```
 
 ```out
@@ -242,9 +318,26 @@ fn main() : int
 
 ```ll
 
+%Os = type { i32, { { i8*, i64 }*, i64 } }
+
+@os = internal global %Os zeroinitializer
 @str = private unnamed_addr constant [2 x i8] c" \00", align 1
 @str.1 = private unnamed_addr constant [2 x i8] c"\0A\00", align 1
-@fmt = private unnamed_addr constant [9 x i8] c"%d%s%d%s\00", align 1
+@fmt = private unnamed_addr constant [13 x i8] c"%d%.*s%d%.*s\00", align 1
+
+define i8* @Os.get(%Os* %0, { i8*, i64 } %1) {
+entry:
+  %self = alloca %Os*, align 8
+  store %Os* %0, %Os** %self, align 8
+  %name = alloca { i8*, i64 }, align 8
+  store { i8*, i64 } %1, { i8*, i64 }* %name, align 8
+  %name1 = load { i8*, i64 }, { i8*, i64 }* %name, align 8
+  %arr.data = extractvalue { i8*, i64 } %name1, 0
+  %call = call i8* @getenv(i8* %arr.data)
+  ret i8* %call
+}
+
+declare i8* @getenv(i8*)
 
 define i32 @base() {
 entry:
@@ -265,11 +358,11 @@ entry:
   ret i32 %add
 }
 
-define i32 @main() {
+define i32 @main(i32 %0, i8** %1) {
 entry:
   %call = call i32 @one()
   %call1 = call i32 @two()
-  %0 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([9 x i8], [9 x i8]* @fmt, i32 0, i32 0), i32 %call, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @str, i32 0, i32 0), i32 %call1, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @str.1, i32 0, i32 0))
+  %2 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([13 x i8], [13 x i8]* @fmt, i32 0, i32 0), i32 %call, i32 1, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @str, i32 0, i32 0), i32 %call1, i32 1, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @str.1, i32 0, i32 0))
   ret i32 0
 }
 
@@ -282,13 +375,13 @@ declare i32 @printf(i8*, ...)
 // ---- c1.ura
 use "c2"
 
-fn ping() int:
+fn ping() i32:
     return 1
 
 // ---- c2.ura
 use "c1"
 
-fn pong() int:
+fn pong() i32:
     return 2
 
 // ---- 004.ura - an import cycle warns and still compiles
@@ -299,30 +392,44 @@ main():
 ```
 
 ```tree
-proto fn printf(format : chars, ...) : int
+proto fn printf(format : pointer, ...) : i32
 
-proto fn calloc(len : long, size : long) : chars
+proto fn calloc(len : i64, size : i64) : pointer
 
-proto fn free(ptr : chars) : void
+proto fn free(ptr : pointer) : void
 
-proto fn write(fd : int, ptr : chars, len : long) : long
+proto fn write(fd : i32, ptr : pointer, len : i64) : i64
 
-proto fn exit(code : int) : void
+proto fn exit(code : i32) : void
 
-fn pong() : int
+proto fn strlen(s : pointer) : i64
+
+proto fn getenv(name : pointer) : pointer
+
+struct Os
+├─ argc : i32
+├─ argv : char[][]
+└─ fn Os.get(self : STRUCT_CALL, name : array) : pointer
+   └─ return
+      └─ call getenv : pointer
+         └─ name : char[]
+
+os : STRUCT_CALL
+
+fn pong() : i32
 └─ return
    └─ int 2
 
-fn ping() : int
+fn ping() : i32
 └─ return
    └─ int 1
 
-fn main() : int
+fn main() : i32
 └─ output : void
-   ├─ + : int
-   │  ├─ call ping : int
-   │  └─ call pong : int
-   └─ chars "\n"
+   ├─ + : i32
+   │  ├─ call ping : i32
+   │  └─ call pong : i32
+   └─ char[] "\n"
 ```
 
 ```out
@@ -335,8 +442,25 @@ warning: import cycle: 'c1.ura' imports itself through 'c2.ura'
 
 ```ll
 
+%Os = type { i32, { { i8*, i64 }*, i64 } }
+
+@os = internal global %Os zeroinitializer
 @str = private unnamed_addr constant [2 x i8] c"\0A\00", align 1
-@fmt = private unnamed_addr constant [5 x i8] c"%d%s\00", align 1
+@fmt = private unnamed_addr constant [7 x i8] c"%d%.*s\00", align 1
+
+define i8* @Os.get(%Os* %0, { i8*, i64 } %1) {
+entry:
+  %self = alloca %Os*, align 8
+  store %Os* %0, %Os** %self, align 8
+  %name = alloca { i8*, i64 }, align 8
+  store { i8*, i64 } %1, { i8*, i64 }* %name, align 8
+  %name1 = load { i8*, i64 }, { i8*, i64 }* %name, align 8
+  %arr.data = extractvalue { i8*, i64 } %name1, 0
+  %call = call i8* @getenv(i8* %arr.data)
+  ret i8* %call
+}
+
+declare i8* @getenv(i8*)
 
 define i32 @pong() {
 entry:
@@ -348,12 +472,12 @@ entry:
   ret i32 1
 }
 
-define i32 @main() {
+define i32 @main(i32 %0, i8** %1) {
 entry:
   %call = call i32 @ping()
   %call1 = call i32 @pong()
   %add = add i32 %call, %call1
-  %0 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @fmt, i32 0, i32 0), i32 %add, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @str, i32 0, i32 0))
+  %2 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([7 x i8], [7 x i8]* @fmt, i32 0, i32 0), i32 %add, i32 1, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @str, i32 0, i32 0))
   ret i32 0
 }
 
@@ -394,181 +518,195 @@ use "@/ctype"
 use "@/io"
 
 main():
-    output("isdigit ", isdigit('7' as int), "\n")
-    output("isalpha ", isalpha('7' as int), "\n")
+    output("isdigit ", isdigit('7' as i32), "\n")
+    output("isalpha ", isalpha('7' as i32), "\n")
     output("stdlib parsed\n")
 ```
 
 ```tree
-proto fn printf(format : chars, ...) : int
+proto fn printf(format : pointer, ...) : i32
 
-proto fn calloc(len : long, size : long) : chars
+proto fn calloc(len : i64, size : i64) : pointer
 
-proto fn free(ptr : chars) : void
+proto fn free(ptr : pointer) : void
 
-proto fn write(fd : int, ptr : chars, len : long) : long
+proto fn write(fd : i32, ptr : pointer, len : i64) : i64
 
-proto fn exit(code : int) : void
+proto fn exit(code : i32) : void
 
-proto fn malloc(size : int) : chars
+proto fn strlen(s : pointer) : i64
 
-proto fn calloc(len : long, size : long) : chars
+proto fn getenv(name : pointer) : pointer
 
-proto fn realloc(ptr : chars, newSize : int) : chars
+struct Os
+├─ argc : i32
+├─ argv : char[][]
+└─ fn Os.get(self : STRUCT_CALL, name : array) : pointer
+   └─ return
+      └─ call getenv : pointer
+         └─ name : char[]
 
-proto fn free(ptr : chars) : void
+os : STRUCT_CALL
 
-proto fn aligned_alloc(alignment : int, size : int) : chars
+proto fn malloc(size : i32) : pointer
 
-proto fn isalnum(c : int) : int
+proto fn calloc(len : i64, size : i64) : pointer
 
-proto fn isalpha(c : int) : int
+proto fn realloc(ptr : pointer, newSize : i32) : pointer
 
-proto fn isascii(c : int) : int
+proto fn free(ptr : pointer) : void
 
-proto fn isblank(c : int) : int
+proto fn aligned_alloc(alignment : i32, size : i32) : pointer
 
-proto fn iscntrl(c : int) : int
+proto fn isalnum(c : i32) : i32
 
-proto fn isdigit(c : int) : int
+proto fn isalpha(c : i32) : i32
 
-proto fn isgraph(c : int) : int
+proto fn isascii(c : i32) : i32
 
-proto fn islower(c : int) : int
+proto fn isblank(c : i32) : i32
 
-proto fn isprint(c : int) : int
+proto fn iscntrl(c : i32) : i32
 
-proto fn ispunct(c : int) : int
+proto fn isdigit(c : i32) : i32
 
-proto fn isspace(c : int) : int
+proto fn isgraph(c : i32) : i32
 
-proto fn isupper(c : int) : int
+proto fn islower(c : i32) : i32
 
-proto fn isxdigit(c : int) : int
+proto fn isprint(c : i32) : i32
 
-proto fn tolower(c : int) : int
+proto fn ispunct(c : i32) : i32
 
-proto fn toupper(c : int) : int
+proto fn isspace(c : i32) : i32
 
-proto fn fopen(path : chars, mode : chars) : chars
+proto fn isupper(c : i32) : i32
 
-proto fn freopen(path : chars, mode : chars, file : chars) : chars
+proto fn isxdigit(c : i32) : i32
 
-proto fn fclose(file : chars) : int
+proto fn tolower(c : i32) : i32
 
-proto fn fflush(file : chars) : int
+proto fn toupper(c : i32) : i32
 
-proto fn fgetc(file : chars) : int
+proto fn fopen(path : pointer, mode : pointer) : pointer
 
-proto fn fputc(c : int, file : chars) : int
+proto fn freopen(path : pointer, mode : pointer, file : pointer) : pointer
 
-proto fn getc(file : chars) : int
+proto fn fclose(file : pointer) : i32
 
-proto fn putc(c : int, file : chars) : int
+proto fn fflush(file : pointer) : i32
 
-proto fn getchar() : int
+proto fn fgetc(file : pointer) : i32
 
-proto fn putchar(c : char) : int
+proto fn fputc(c : i32, file : pointer) : i32
 
-proto fn ungetc(c : int, file : chars) : int
+proto fn getc(file : pointer) : i32
 
-proto fn fgets(buffer : chars, size : int, file : chars) : chars
+proto fn putc(c : i32, file : pointer) : i32
 
-proto fn fputs(str : chars, file : chars) : int
+proto fn getchar() : i32
 
-proto fn puts(str : chars) : int
+proto fn putchar(c : char) : i32
 
-proto fn gets(buffer : chars) : chars
+proto fn ungetc(c : i32, file : pointer) : i32
 
-proto fn fread(ptr : chars, size : int, nmemb : int, file : chars) : int
+proto fn fgets(buffer : pointer, size : i32, file : pointer) : pointer
 
-proto fn fwrite(ptr : chars, size : int, nmemb : int, file : chars) : int
+proto fn fputs(str : pointer, file : pointer) : i32
 
-proto fn write(fd : int, ptr : chars, len : long) : long
+proto fn puts(str : pointer) : i32
 
-proto fn read(fd : int, ptr : chars, len : long) : long
+proto fn gets(buffer : pointer) : pointer
 
-proto fn fseek(file : chars, offset : long, whence : int) : int
+proto fn fread(ptr : pointer, size : i32, nmemb : i32, file : pointer) : i32
 
-proto fn ftell(file : chars) : long
+proto fn fwrite(ptr : pointer, size : i32, nmemb : i32, file : pointer) : i32
 
-proto fn rewind(file : chars) : void
+proto fn write(fd : i32, ptr : pointer, len : i64) : i64
 
-proto fn fgetpos(file : chars, pos : chars) : int
+proto fn read(fd : i32, ptr : pointer, len : i64) : i64
 
-proto fn fsetpos(file : chars, pos : chars) : int
+proto fn fseek(file : pointer, offset : i64, whence : i32) : i32
 
-proto fn feof(file : chars) : int
+proto fn ftell(file : pointer) : i64
 
-proto fn ferror(file : chars) : int
+proto fn rewind(file : pointer) : void
 
-proto fn clearerr(file : chars) : void
+proto fn fgetpos(file : pointer, pos : pointer) : i32
 
-proto fn perror(str : chars) : void
+proto fn fsetpos(file : pointer, pos : pointer) : i32
 
-proto fn setvbuf(file : chars, buffer : chars, mode : int, size : int) : int
+proto fn feof(file : pointer) : i32
 
-proto fn setbuf(file : chars, buffer : chars) : void
+proto fn ferror(file : pointer) : i32
 
-proto fn remove(path : chars) : int
+proto fn clearerr(file : pointer) : void
 
-proto fn rename(oldpath : chars, newpath : chars) : int
+proto fn perror(str : pointer) : void
 
-proto fn tmpfile() : chars
+proto fn setvbuf(file : pointer, buffer : pointer, mode : i32, size : i32) : i32
 
-proto fn tmpnam(str : chars) : chars
+proto fn setbuf(file : pointer, buffer : pointer) : void
 
-proto fn fileno(file : chars) : int
+proto fn remove(path : pointer) : i32
 
-proto fn fdopen(fd : int, mode : chars) : chars
+proto fn rename(oldpath : pointer, newpath : pointer) : i32
 
-proto fn printf(format : chars, ...) : int
+proto fn tmpfile() : pointer
 
-proto fn fprintf(file : chars, format : chars, ...) : int
+proto fn tmpnam(str : pointer) : pointer
 
-proto fn sprintf(buffer : chars, format : chars, ...) : int
+proto fn fileno(file : pointer) : i32
 
-proto fn snprintf(buffer : chars, size : int, format : chars, ...) : int
+proto fn fdopen(fd : i32, mode : pointer) : pointer
 
-proto fn dprintf(fd : int, format : chars, ...) : int
+proto fn printf(format : pointer, ...) : i32
 
-proto fn vprintf(format : chars, args : chars) : int
+proto fn fprintf(file : pointer, format : pointer, ...) : i32
 
-proto fn vfprintf(file : chars, format : chars, args : chars) : int
+proto fn sprintf(buffer : pointer, format : pointer, ...) : i32
 
-proto fn vsprintf(buffer : chars, format : chars, args : chars) : int
+proto fn snprintf(buffer : pointer, size : i32, format : pointer, ...) : i32
 
-proto fn vsnprintf(buffer : chars, size : int, format : chars, args : chars) : int
+proto fn dprintf(fd : i32, format : pointer, ...) : i32
 
-proto fn vdprintf(fd : int, format : chars, args : chars) : int
+proto fn vprintf(format : pointer, args : pointer) : i32
 
-proto fn scanf(format : chars, ...) : int
+proto fn vfprintf(file : pointer, format : pointer, args : pointer) : i32
 
-proto fn fscanf(file : chars, format : chars, ...) : int
+proto fn vsprintf(buffer : pointer, format : pointer, args : pointer) : i32
 
-proto fn sscanf(buffer : chars, format : chars, ...) : int
+proto fn vsnprintf(buffer : pointer, size : i32, format : pointer, args : pointer) : i32
 
-proto fn vscanf(format : chars, args : chars) : int
+proto fn vdprintf(fd : i32, format : pointer, args : pointer) : i32
 
-proto fn vfscanf(file : chars, format : chars, args : chars) : int
+proto fn scanf(format : pointer, ...) : i32
 
-proto fn vsscanf(buffer : chars, format : chars, args : chars) : int
+proto fn fscanf(file : pointer, format : pointer, ...) : i32
 
-fn main() : int
+proto fn sscanf(buffer : pointer, format : pointer, ...) : i32
+
+proto fn vscanf(format : pointer, args : pointer) : i32
+
+proto fn vfscanf(file : pointer, format : pointer, args : pointer) : i32
+
+proto fn vsscanf(buffer : pointer, format : pointer, args : pointer) : i32
+
+fn main() : i32
 ├─ output : void
-│  ├─ chars "isdigit "
-│  ├─ call isdigit : int
-│  │  └─ cast : int
+│  ├─ char[] "isdigit "
+│  ├─ call isdigit : i32
+│  │  └─ cast : i32
 │  │     └─ char '7'
-│  └─ chars "\n"
+│  └─ char[] "\n"
 ├─ output : void
-│  ├─ chars "isalpha "
-│  ├─ call isalpha : int
-│  │  └─ cast : int
+│  ├─ char[] "isalpha "
+│  ├─ call isalpha : i32
+│  │  └─ cast : i32
 │  │     └─ char '7'
-│  └─ chars "\n"
+│  └─ char[] "\n"
 └─ output : void
-   └─ chars "stdlib parsed\n"
+   └─ char[] "stdlib parsed\n"
 ```
 
 ```out
@@ -582,22 +720,39 @@ stdlib parsed
 
 ```ll
 
+%Os = type { i32, { { i8*, i64 }*, i64 } }
+
+@os = internal global %Os zeroinitializer
 @str = private unnamed_addr constant [9 x i8] c"isdigit \00", align 1
 @str.1 = private unnamed_addr constant [2 x i8] c"\0A\00", align 1
-@fmt = private unnamed_addr constant [7 x i8] c"%s%d%s\00", align 1
+@fmt = private unnamed_addr constant [11 x i8] c"%.*s%d%.*s\00", align 1
 @str.2 = private unnamed_addr constant [9 x i8] c"isalpha \00", align 1
 @str.3 = private unnamed_addr constant [2 x i8] c"\0A\00", align 1
-@fmt.4 = private unnamed_addr constant [7 x i8] c"%s%d%s\00", align 1
+@fmt.4 = private unnamed_addr constant [11 x i8] c"%.*s%d%.*s\00", align 1
 @str.5 = private unnamed_addr constant [15 x i8] c"stdlib parsed\0A\00", align 1
-@fmt.6 = private unnamed_addr constant [3 x i8] c"%s\00", align 1
+@fmt.6 = private unnamed_addr constant [5 x i8] c"%.*s\00", align 1
 
-define i32 @main() {
+define i8* @Os.get(%Os* %0, { i8*, i64 } %1) {
+entry:
+  %self = alloca %Os*, align 8
+  store %Os* %0, %Os** %self, align 8
+  %name = alloca { i8*, i64 }, align 8
+  store { i8*, i64 } %1, { i8*, i64 }* %name, align 8
+  %name1 = load { i8*, i64 }, { i8*, i64 }* %name, align 8
+  %arr.data = extractvalue { i8*, i64 } %name1, 0
+  %call = call i8* @getenv(i8* %arr.data)
+  ret i8* %call
+}
+
+declare i8* @getenv(i8*)
+
+define i32 @main(i32 %0, i8** %1) {
 entry:
   %call = call i32 @isdigit(i32 55)
-  %0 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([7 x i8], [7 x i8]* @fmt, i32 0, i32 0), i8* getelementptr inbounds ([9 x i8], [9 x i8]* @str, i32 0, i32 0), i32 %call, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @str.1, i32 0, i32 0))
+  %2 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([11 x i8], [11 x i8]* @fmt, i32 0, i32 0), i32 8, i8* getelementptr inbounds ([9 x i8], [9 x i8]* @str, i32 0, i32 0), i32 %call, i32 1, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @str.1, i32 0, i32 0))
   %call1 = call i32 @isalpha(i32 55)
-  %1 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([7 x i8], [7 x i8]* @fmt.4, i32 0, i32 0), i8* getelementptr inbounds ([9 x i8], [9 x i8]* @str.2, i32 0, i32 0), i32 %call1, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @str.3, i32 0, i32 0))
-  %2 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([3 x i8], [3 x i8]* @fmt.6, i32 0, i32 0), i8* getelementptr inbounds ([15 x i8], [15 x i8]* @str.5, i32 0, i32 0))
+  %3 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([11 x i8], [11 x i8]* @fmt.4, i32 0, i32 0), i32 8, i8* getelementptr inbounds ([9 x i8], [9 x i8]* @str.2, i32 0, i32 0), i32 %call1, i32 1, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @str.3, i32 0, i32 0))
+  %4 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @fmt.6, i32 0, i32 0), i32 14, i8* getelementptr inbounds ([15 x i8], [15 x i8]* @str.5, i32 0, i32 0))
   ret i32 0
 }
 

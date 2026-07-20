@@ -3,20 +3,26 @@
 char *to_string(Type type) {
 	char *res[END + 1] = {
 	    [ID] = "ID",              [CHAR] = "CHAR",             [CHARS] = "CHARS",
-	    [INT] = "INT",            [VOID] = "VOID",             [BOOL] = "BOOL",
-	    [LONG] = "LONG",          [FDEC] = "FDEC",             [FLOAT] = "FLOAT",
-	    [END] = "END",            [LPAR] = "LPAR",             [FCALL] = "CALL",
+	    [PTR] = "PTR",
+	    [I8] = "I8",              [I16] = "I16",               [I32] = "I32",
+	    [I64] = "I64",            [U8] = "U8",                 [U16] = "U16",
+	    [U32] = "U32",            [U64] = "U64",               [F32] = "F32",
+	    [F64] = "F64",            [VOID] = "VOID",             [BOOL] = "BOOL",
+	    [FDEC] = "FDEC",          [END] = "END",               [LPAR] = "LPAR",
+	    [FCALL] = "CALL",
 	    [IF] = "IF",              [RPAR] = "RPAR",             [ELIF] = "ELIF",
 	    [FOR] = "FOR",            [ELSE] = "ELSE",             [WHILE] = "WHILE",
 	    [BY] = "BY",              [LOOP] = "LOOP",
 	    [IN] = "IN",              [BREAK] = "BRK",             [CONTINUE] = "CONT",
 	    [CASE] = "CASE",          [MATCH] = "MATCH",           [DEFAULT] = "DEFAULT",
-	    [BAND] = "BAND",          [RETURN] = "RET",            [SHORT] = "SHORT",
-	    [BOR] = "BOR",            [BXOR] = "BXOR",             [BNOT] = "BNOT",
+	    [BAND] = "BAND",          [RETURN] = "RET",            [BOR] = "BOR",
+	    [BXOR] = "BXOR",          [BNOT] = "BNOT",
 	    [ADD] = "ADD",            [LSHIFT] = "LSHIFT",         [RSHIFT] = "RSHIFT",
 	    [SUB] = "SUB",            [MUL] = "MUL",               [DIV] = "DIV",
 	    [ASSIGN] = "ASSIGN",      [ADD_ASSIGN] = "ADD_ASS",    [SUB_ASSIGN] = "SUB_ASS",
 	    [MUL_ASSIGN] = "MUL_ASS", [DIV_ASSIGN] = "DIV_ASS",    [MOD_ASSIGN] = "MOD_ASS",
+	    [BAND_ASSIGN] = "AND_ASS", [BOR_ASSIGN] = "OR_ASS",   [BXOR_ASSIGN] = "XOR_ASS",
+	    [LSHIFT_ASSIGN] = "SHL_ASS", [RSHIFT_ASSIGN] = "SHR_ASS",
 	    [MOD] = "MOD",            [COMA] = "COMA",             [ACCESS] = "ACC",
 	    [REF] = "REF",            [EQUAL] = "EQ",              [NOT_EQUAL] = "NEQ",
 	    [LESS] = "LT",            [GREAT] = "GT",              [LESS_EQUAL] = "LE",
@@ -24,7 +30,7 @@ char *to_string(Type type) {
 	    [OR] = "OR",              [DOTS] = "DOTS",             [PROTO] = "PROT",
 	    [VARIADIC] = "VAR",       [TYPEOF] = "TYPEOF",         [SIZEOF] = "SIZEOF",
 	    [ARGS] = "ARGS",          [OUTPUT] = "OUTPUT",         [CHILDREN] = "CHILDREN",
-	    [AS] = "AS",              [NULLABLE] = "NULLABLE",     [ARRAY_LIT] = "ARRAY_LIT",
+	    [AS] = "AS",              [NULL_LIT] = "NULL_LIT",    [FALLBACK] = "FALLBACK",     [ARRAY_LIT] = "ARRAY_LIT",
 	    [ARRAY_TYPE] = "ARRAY_TYPE",
 	    [OPTIONAL] = "OPTIONAL",  [STRUCT_DEF] = "STRUCT_DEF", [STRUCT_CALL] = "STRUCT_CALL",
 	    [TUPLE] = "TUPLE",        [ENUM_DEF] = "ENUM_DEF",     [ENUM_CALL] = "ENUM_CALL",
@@ -43,13 +49,19 @@ char *to_string(Type type) {
 
 char *type_name(Type type) {
 	switch (type) {
-	case INT:        return "int";
-	case LONG:       return "long";
-	case SHORT:      return "short";
+	case I8:         return "i8";
+	case I16:        return "i16";
+	case I32:        return "i32";
+	case I64:        return "i64";
+	case U8:         return "u8";
+	case U16:        return "u16";
+	case U32:        return "u32";
+	case U64:        return "u64";
 	case CHAR:       return "char";
-	case CHARS:      return "chars";
+	case PTR:        return "pointer";
 	case BOOL:       return "bool";
-	case FLOAT:      return "float";
+	case F32:        return "f32";
+	case F64:        return "f64";
 	case VOID:       return "void";
 	case ARRAY_TYPE: return "array";
 	case FN_TYPE:    return "fn";
@@ -146,23 +158,23 @@ int _vprint(File out, const char *conv, va_list args) {
 				fprintf(out, "[%s] ", to_string(token->type));
 
 				switch (token->type) {
-				case VOID: case CHARS: case CHAR: case INT: case BOOL: case FLOAT:
-				case LONG: {
+				case VOID: case CHARS: case CHAR: case I32: case BOOL: case F32:
+				case I64: {
 					if (token->name) {
 						fprintf(out, "%s ", token->name);
 						break;
 					}
 					if (token->type == VOID) break;
 					switch (token->type) {
-					case INT:   fprintf(out, "[%lld] ", (long long)token->Int.value);
+					case I32:   fprintf(out, "[%lld] ", (long long)token->Int.value);
 						break;
-					case LONG:  fprintf(out, "[%lld] ", token->Long.value); break;
+					case I64:  fprintf(out, "[%lld] ", token->Long.value); break;
 					case BOOL: {
 						char *text = token->Bool.value ? "True" : "False";
 						fprintf(out, "[%s] ", text);
 						break;
 					}
-					case FLOAT: fprintf(out, "[%f] ", token->Float.value); break;
+					case F32: fprintf(out, "[%f] ", token->Float.value); break;
 					case CHAR:  {
 						fprintf(out, "[");
 						fprint_escaped(out, token->Char.value);
@@ -239,9 +251,11 @@ char *array_type_label(Token *token) {
 }
 
 static char *spelling[END + 1] = {
-		[INT] = "int",       [LONG] = "long",       [SHORT] = "short",
-		[BOOL] = "bool",     [CHAR] = "char",       [CHARS] = "chars",
-		[ADD] = "+",         [VOID] = "void",       [FLOAT] = "float",
+		[I8] = "i8",         [I16] = "i16",         [I32] = "i32",
+		[I64] = "i64",       [U8] = "u8",           [U16] = "u16",
+		[U32] = "u32",       [U64] = "u64",         [F32] = "f32",
+		[F64] = "f64",       [BOOL] = "bool",       [CHAR] = "char",
+		[PTR] = "pointer",   [VOID] = "void",       [ADD] = "+",
 		[SUB] = "-",         [MUL] = "*",           [DIV] = "/",
 		[MOD] = "%",         [EQUAL] = "==",        [NOT_EQUAL] = "!=",
 		[LESS] = "<",        [GREAT] = ">",         [LESS_EQUAL] = "<=",
@@ -250,7 +264,9 @@ static char *spelling[END + 1] = {
 		[BXOR] = "^",        [BNOT] = "~",          [LSHIFT] = "<<",
 		[ASSIGN] = "=",      [RSHIFT] = ">>",       [ADD_ASSIGN] = "+=",
 		[SUB_ASSIGN] = "-=", [MUL_ASSIGN] = "*=",   [DIV_ASSIGN] = "/=",
-		[IF] = "if",         [ELIF] = "elif",       [MOD_ASSIGN] = "%=",
+		[MOD_ASSIGN] = "%=", [BAND_ASSIGN] = "&=",  [BOR_ASSIGN] = "|=",
+		[BXOR_ASSIGN] = "^=", [LSHIFT_ASSIGN] = "<<=", [RSHIFT_ASSIGN] = ">>=",
+		[IF] = "if",         [ELIF] = "elif",
 		[ELSE] = "else",     [WHILE] = "while",     [MATCH] = "match",
 		[CASE] = "case",     [BREAK] = "break",     [DEFAULT] = "default",
 		[RETURN] = "return", [OUTPUT] = "output",   [CONTINUE] = "continue",
@@ -268,10 +284,10 @@ char *spell(Type type) {
 void print_node_label(Node *node) {
 	Token *token = node->token;
 	switch (token->type) {
-	case INT:   printf("int %lld", (long long)token->Int.value); return;
-	case LONG:  printf("long %lld", token->Long.value); return;
-	case SHORT: printf("short %d", token->Short.value); return;
-	case FLOAT: printf("float %g", token->Float.value); return;
+	case I32:   printf("int %lld", (long long)token->Int.value); return;
+	case I64:  printf("long %lld", token->Long.value); return;
+	case I16: printf("short %d", token->Short.value); return;
+	case F32: printf("float %g", token->Float.value); return;
 	case BOOL:  printf("bool %s", token->Bool.value ? "True" : "False"); return;
 	case CHAR: {
 		printf("char '");
@@ -280,7 +296,7 @@ void print_node_label(Node *node) {
 		return;
 	}
 	case CHARS: {
-		printf("chars \"");
+		printf("char[] \"");
 		char *value = token->Chars.value;
 		for (int i = 0; value[i]; i++)
 			print_escaped(value[i]);
@@ -508,7 +524,10 @@ void render_caret(File out, Token *token, const char *color) {
 	for (int i = line_no; i >= 10; i /= 10)
 		gutter++;
 
-	fprintf(out, "%*s \033[2m%s:%d:%d\033[0m\n", gutter, "", token->source->filename, line_no, col);
+	char *name = token->source->filename;
+	char *lib  = strstr(name, "/ura-lib/");
+	if (lib) name = lib + 1;
+	fprintf(out, "%*s \033[2m%s:%d:%d\033[0m\n", gutter, "", name, line_no, col);
 	fprintf(out, "%*s " BLUE("|") "\n", gutter, "");
 	fprintf(out, BLUE("%*d |") " %.*s\n", gutter, line_no, line_end - line_start, content + line_start);
 	fprintf(out, "%*s " BLUE("|") " ", gutter, "");
@@ -550,6 +569,24 @@ void parse_warn(Token *token, const char *fmt, ...) {
 	size_t len = 0;
 	File   ms  = open_memstream(&buf, &len);
 	fprintf(ms, YELLOW("warning: "));
+	va_list ap;
+	va_start(ap, fmt);
+	vfprintf(ms, fmt, ap);
+	va_end(ap);
+	fputc('\n', ms);
+	render_caret(ms, token, CARET_WARN);
+	fclose(ms);
+
+	if (ura.no_color) decolor(buf);
+	fputs(buf, stderr);
+	free(buf);
+}
+
+void parse_note(Token *token, const char *fmt, ...) {
+	char  *buf = NULL;
+	size_t len = 0;
+	File   ms  = open_memstream(&buf, &len);
+	fprintf(ms, BLUE("note: "));
 	va_list ap;
 	va_start(ap, fmt);
 	vfprintf(ms, fmt, ap);

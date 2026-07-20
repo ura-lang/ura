@@ -193,10 +193,10 @@ bool lex_number(char *src, int *i, int line, int indent)
 	if (src[(*i)] == '.' && isdigit(src[(*i) + 1])) {
 		(*i)++;
 		while (isdigit(src[(*i)])) (*i)++;
-		parse_token(line, s, *i, FLOAT, indent);
+		parse_token(line, s, *i, F32, indent);
 	}
 	else
-		parse_token(line, s, *i, INT, indent);
+		parse_token(line, s, *i, I32, indent);
 	return true;
 }
 
@@ -298,7 +298,9 @@ bool lex_symbol(char *src, int *i, int line, int *indent)
 		{"::", DOUBLE_DOTS, 0, 0}, {":", DOTS, 0, 0},         {"+=", ADD_ASSIGN, 0, 0},
 		{"-=", SUB_ASSIGN, 0, 0},  {"*=", MUL_ASSIGN, 0, 0},  {"/=", DIV_ASSIGN, 0, 0},
 		{"%=", MOD_ASSIGN, 0, 0},  {"!=", NOT_EQUAL, 0, 0},   {"!", NOT, 0, 0},
-		{"==", EQUAL, 0, 0},       {"<<", LSHIFT, 0, 0},      {">>", RSHIFT, 0, 0},
+		{"==", EQUAL, 0, 0},		 	{"<<=", LSHIFT_ASSIGN, 0, 0}, {">>=", RSHIFT_ASSIGN, 0, 0},
+		{"&=", BAND_ASSIGN, 0, 0}, {"|=", BOR_ASSIGN, 0, 0},  {"^=", BXOR_ASSIGN, 0, 0},
+		{"<<", LSHIFT, 0, 0},      {">>", RSHIFT, 0, 0},
 		{"<=", LESS_EQUAL, 0, 0},  {">=", GREAT_EQUAL, 0, 0}, {"<", LESS, 0, 0},
 		{">", GREAT, 0, 0},        {"=", ASSIGN, 0, 0},       {"+", ADD, 0, 0},
 		{"-", SUB, 0, 0},          {"*", MUL, 0, 0},          {"/", DIV, 0, 0},
@@ -306,7 +308,7 @@ bool lex_symbol(char *src, int *i, int line, int *indent)
 		{"[", LBRA, 0, 0},         {"]", RBRA, 0, 0},         {",", COMA, 0, 0},
 		{"&&", AND, 0, 0},         {"||", OR, 0, 0},          {"&", BAND, 0, 0},
 		{"|", BOR, 0, 0},          {"^", BXOR, 0, 0},         {"~", BNOT, 0, 0},
-		{"?", OPTIONAL, 0, 0},
+		{"??", FALLBACK, 0, 0},    {"?", OPTIONAL, 0, 0},
 	};
 	for (size_t j = 0; j < sizeof(specials) / sizeof(*specials); j++) {
 		size_t len = strlen(specials[j].name);
@@ -339,17 +341,17 @@ Token *parse_token(int line, int s, int e, Type type, int indent) {
 	new->end_index   = e;
 
 	switch (type) {
-	case INT: {
+	case I32: {
 		while (s < e) new->Int.value = new->Int.value * 10 + input[s++] - '0';
 		break;
 	}
-	case FLOAT: {
+	case F32: {
 		// TODO: to be checked
 		char buf[64] = {0};
 		int  len     = e - s;
 		if (len > 63) len = 63;
 		strncpy(buf, input + s, len);
-		new->Float.value = (float)atof(buf);
+		new->Float.value = atof(buf);
 		break;
 	}
 	case ID: {
@@ -365,9 +367,12 @@ Token *parse_token(int line, int s, int e, Type type, int indent) {
 		}
 
 		static const Keyword keywords[] = {
-			{"int", INT, 1, 1},       {"bool", BOOL, 1, 1},       {"chars", CHARS, 1, 1},
-			{"char", CHAR, 1, 1},     {"void", VOID, 1, 1},       {"float", FLOAT, 1, 1},
-			{"long", LONG, 1, 1},     {"short", SHORT, 1, 1},     {"pointer", CHARS, 1, 1},
+			{"bool", BOOL, 1, 1},     {"char", CHAR, 1, 1},
+			{"void", VOID, 1, 1},     {"pointer", PTR, 1, 1},
+			{"i8", I8, 1, 1},         {"i16", I16, 1, 1},         {"i32", I32, 1, 1},
+			{"i64", I64, 1, 1},       {"u8", U8, 1, 1},           {"u16", U16, 1, 1},
+			{"u32", U32, 1, 1},       {"u64", U64, 1, 1},         {"f32", F32, 1, 1},
+			{"f64", F64, 1, 1},
 			{"if", IF, 0, 0},         {"elif", ELIF, 0, 0},       {"else", ELSE, 0, 0},
 			{"for", FOR, 0, 0},       {"loop", LOOP, 0, 0},       {"while", WHILE, 0, 0},
 			{"by", BY, 0, 0},         {"in", IN, 0, 0},
@@ -379,7 +384,7 @@ Token *parse_token(int line, int s, int e, Type type, int indent) {
 			{"new", NEW, 0, 0},       {"and", AND, 0, 1},         {"clean", CLEAN, 0, 0},
 			{"or", OR, 0, 1},         {"not", NOT, 0, 1},         {"is", EQUAL, 0, 1},
 			{"typeof", TYPEOF, 0, 1}, {"sizeof", SIZEOF, 0, 1},   {"List", LIST_TYPE, 0, 1},
-			{"array", ARRAY_TYPE, 0, 1}, {"null", NULLABLE, 0, 1},
+			{"array", ARRAY_TYPE, 0, 1}, {"null", NULL_LIT, 0, 1},
 		};
 
 		for (size_t i = 0; i < sizeof(keywords) / sizeof(*keywords); i++) {

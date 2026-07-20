@@ -28,8 +28,43 @@ void type_check_match(Node *node) {
 	}
 }
 
+bool is_float(Type type) {
+	return includes(type, FLOAT_TYPES, 0);
+}
+
+bool is_unsigned(Type type) {
+	return includes(type, UNSIGNED_TYPES, BOOL, 0);
+}
+
+bool is_pointer(Type type) {
+	return includes(type, POINTER_TYPES, 0);
+}
+
+bool same_or_pointer(Type a, Type b) {
+	return a == b || (is_pointer(a) && is_pointer(b));
+}
+
+void set_string_type(Token *token) {
+	token->ret_type       = ARRAY_TYPE;
+	token->Array.sub_type = CHAR;
+	token->Array.depth    = 1;
+}
+
+bool is_null(Token *token) {
+	return token->type == NULL_LIT;
+}
+
+bool assignable(Token *lhs, Token *rhs) {
+	return lhs->is_optional || !rhs->is_optional;
+}
+
+bool is_string(Token *token) {
+	return token->ret_type == ARRAY_TYPE && token->Array.depth == 1
+	       && token->Array.sub_type == CHAR;
+}
+
 bool is_castable(Type type) {
-	return type == FLOAT || includes(type, NUMERIC_TYPES, 0);
+	return is_float(type) || includes(type, NUMERIC_TYPES, 0);
 }
 
 bool is_data_type(Token *token) {
@@ -38,14 +73,16 @@ bool is_data_type(Token *token) {
 
 TypeRef to_llvm_type(Type type) {
    switch (type) {
-   case INT:   return ura.i32;
-   case LONG:  return ura.i64;
-   case SHORT: return ura.i16;
-   case CHAR:  return ura.i8;
-   case BOOL:  return ura.i1;
-   case CHARS: return LLVMPointerType(ura.i8, 0);
-   case FLOAT: return ura.f32;
-   case VOID:  return ura.vd;
+   case I8:  case U8:  return ura.i8;
+   case I16: case U16: return ura.i16;
+   case I32: case U32: return ura.i32;
+   case I64: case U64: return ura.i64;
+   case CHAR:          return ura.i8;
+   case F32:           return ura.f32;
+   case F64:           return ura.f64;
+   case BOOL:          return ura.i1;
+   case VOID:          return ura.vd;
+   case PTR:           return LLVMPointerType(ura.i8, 0);
    default: TODO(1, "to_llvm_type: unhandled type %t", type); return NULL;
    }
 }
@@ -102,7 +139,7 @@ TypeRef llvm_type_of(Token *token) {
 Value default_value(Token *token) {
    if (includes(token->ret_type, NUMERIC_TYPES, 0)) 
       return LLVMConstInt(llvm_type_of(token), 0, false);
-   if (token->ret_type == FLOAT)                    
+   if (is_float(token->ret_type))
       return LLVMConstReal(llvm_type_of(token), 0.0);
    return LLVMConstNull(llvm_type_of(token));
 }
@@ -125,6 +162,11 @@ void type_check_method_call(Node *node) {
    }
    if (def->token->has_drop && fn == find_destructor(def)) {
       parse_error(token, ERR_CANNOT_CALL_DROP, def->token->name);
+      return;
+   }
+   if (fn->token->is_pub) {
+      char *self = recv->name ? recv->name : def->token->name;
+      parse_error(token, ERR_PUB_IS_STATIC, self, token->name, def->token->name, token->name);
       return;
    }
    token->Fcall.ptr = fn;
@@ -180,9 +222,10 @@ void type_check_fcall(Node *node) {
    }
    for (int i = 0; i < wanted; i++) {
       Token *param    = fn->Fn.params[i + self];
+      adopt_literal(node->children[i], param->ret_type);
       Type arg_type   = node->children[i]->token->ret_type;
       Type param_type = param->ret_type;
-      if (arg_type && arg_type != param_type) {
+      if (arg_type && !same_or_pointer(arg_type, param_type)) {
          parse_error(node->children[i]->token, ERR_ARG_TYPE_MISMATCH, i + 1, token->name);
          return;
       }
@@ -197,12 +240,39 @@ void type_check_fcall(Node *node) {
          return;
       }
    }
-   token->ret_type = indirect ? fn->Fn.ret->ret_type : fn->ret_type;
+   Token *ret         = indirect ? fn->Fn.ret : fn;
+   token->ret_type    = ret->ret_type;
+   token->is_optional = ret->is_optional;
+   if (ret->ret_type == ARRAY_TYPE) token->Array = ret->Array;
+}
+
+void type_check_return(Node *node) {
+   type_check(node->left);
+   if (!ura.fn_ret || !node->left) return;
+   Type   wanted = ura.fn_ret->ret_type;
+   Token *value  = node->left->token;
+   adopt_literal(node->left, wanted);
+   if (is_null(value)) {
+      value->ret_type    = wanted;
+      value->Array       = ura.fn_ret->Array;
+      value->is_optional = true;
+   }
+   if (!assignable(ura.fn_ret, value)) {
+      parse_error(node->token, ERR_ASSIGN_OPTIONAL,
+                  value->name ? value->name : "the value", ura.fn_ret->name);
+      return;
+   }
+   Type got = node->left->token->ret_type;
+   if (got && got != wanted)
+      parse_error(node->token, ERR_RETURN_TYPE_MISMATCH, ura.fn_ret->name, type_name(wanted), type_name(got));
 }
 
 void type_check_fdec(Node *node) {
+   Token *prev = ura.fn_ret;
+   ura.fn_ret  = node->token;
    for (int i = 0; i < node->children_count; i++)
       type_check(node->children[i]);
+   ura.fn_ret = prev;
 }
 
 bool struct_contains(Node *def, Node *target, int depth) {
@@ -254,7 +324,7 @@ void type_check_dot(Node *node) {
       if (strcmp(token->name, "len") != 0)
          parse_error(token, ERR_UNKNOWN_MEMBER, token->name);
       else
-         token->ret_type = INT;
+         token->ret_type = U64;
       return;
    }
    if (left->ret_type != STRUCT_CALL) {
@@ -272,10 +342,11 @@ void type_check_dot(Node *node) {
       parse_error(token, ERR_UNKNOWN_FIELD, def->token->name, token->name);
       return;
    }
-   token->ret_type = field->ret_type;
-   token->is_ref   = field->is_ref;
-   token->Struct   = field->Struct;
-   token->Array    = field->Array;
+   token->ret_type    = field->ret_type;
+   token->is_ref      = field->is_ref;
+   token->is_optional = field->is_optional;
+   token->Struct      = field->Struct;
+   token->Array       = field->Array;
 }
 
 char *struct_name_of(Token *token) {
@@ -291,13 +362,38 @@ Node *find_destructor(Node *def) {
    return fn;
 }
 
+Node *find_printer(Node *def) {
+   if (!def) return NULL;
+   char *qualified = format("%s.output", def->token->name);
+   Node *fn        = find_method(def, qualified);
+   free(qualified);
+   return fn;
+}
+
+Token *operand_of(Node *rhs) {
+   bool is_ref = rhs->token->type == REF;
+   return is_ref && rhs->left ? rhs->left->token : rhs->token;
+}
+
+Node *operator_named(Node *node, bool as_ref) {
+   Node *def = node->left->token->Struct.ptr;
+   if (!def) return NULL;
+   char *q  = format("%s.%s.%s%s", def->token->name, spell(node->token->type),
+                     as_ref ? "ref." : "",
+                     struct_name_of(operand_of(node->right)));
+   Node *fn = find_method(def, q);
+   free(q);
+   return fn;
+}
+
 bool find_operator(Node *node) {
    Token *token = node->token;
    Node  *def   = node->left->token->Struct.ptr;
    if (!def) return false;
-   char *qualified = format("%s.%s.%s", def->token->name, spell(token->type), struct_name_of(node->right->token));
-   Node *fn = find_method(def, qualified);
-   free(qualified);
+
+   bool  spelled = node->right->token->type == REF;
+   Node *fn      = operator_named(node, spelled);
+   if (!fn) fn   = operator_named(node, !spelled);
    if (!fn) return false;
    token->Fcall.ptr = fn;
    token->ret_type  = fn->token->ret_type;
@@ -305,12 +401,77 @@ bool find_operator(Node *node) {
    return true;
 }
 
+bool same_family(Type a, Type b) {
+   if (b == BOOL) return false;
+   if (is_float(a)) return is_float(b);
+   return includes(a, NUMERIC_TYPES, 0) && includes(b, NUMERIC_TYPES, 0);
+}
+
+bool is_untyped_literal(Node *node) {
+   if (!node) return false;
+   if (includes(node->token->type, I32, F32, 0)) return true;
+   if (!includes(node->token->type, MATH_TYPE, 0)) return false;
+   return is_untyped_literal(node->left) && is_untyped_literal(node->right);
+}
+
+void adopt_literal(Node *node, Type target) {
+   if (!is_untyped_literal(node)) return;
+   if (!same_family(node->token->ret_type, target)) return;
+   node->token->ret_type = target;
+   adopt_literal(node->left, target);
+   adopt_literal(node->right, target);
+}
+
 void type_check_binop(Node *node) {
    Token *token = node->token;
    type_check(node->left);
    type_check(node->right);
-   Type lt = node->left->token->ret_type;
-   Type rt = node->right->token->ret_type;
+   adopt_literal(node->left, node->right->token->ret_type);
+   adopt_literal(node->right, node->left->token->ret_type);
+   Type   lt  = node->left->token->ret_type;
+   Type   rt  = node->right->token->ret_type;
+   Token *lhs = node->left->token;
+   Token *rhs = node->right->token;
+   if (token->type == FALLBACK) {
+      if (!lhs->is_optional) {
+         parse_error(token, ERR_FALLBACK_LHS);
+         return;
+      }
+      if (rhs->is_optional) {
+         parse_error(token, ERR_FALLBACK_RHS);
+         return;
+      }
+      token->ret_type    = rt;
+      token->Array       = rhs->Array;
+      token->is_optional = false;
+      return;
+   }
+   if (is_null(lhs) || is_null(rhs)) {
+      Token *nul   = is_null(lhs) ? lhs : rhs;
+      Token *other = is_null(lhs) ? rhs : lhs;
+      if (!is_pointer(other->ret_type)) {
+         parse_error(nul, ERR_NULL_ON_VALUE, type_name(other->ret_type));
+         return;
+      }
+      nul->ret_type    = other->ret_type;
+      nul->Array       = other->Array;
+      nul->is_optional = true;
+      lt = lhs->ret_type;
+      rt = rhs->ret_type;
+      if (includes(token->type, EQUAL, NOT_EQUAL, 0)) {
+         if (!other->is_optional) {
+            parse_error(token, ERR_COMPARE_NON_NULL, other->name);
+            return;
+         }
+         token->ret_type = BOOL;
+         return;
+      }
+   }
+   if (token->type == ASSIGN && !assignable(lhs, rhs)) {
+      if (is_null(rhs)) parse_error(token, ERR_NULL_NO_TARGET, lhs->name);
+      else parse_error(token, ERR_ASSIGN_OPTIONAL, rhs->name, lhs->name);
+      return;
+   }
    if (node->left->token->is_dec && node->left->token->is_ref) {
       if (node->right->token->type != REF)
          parse_error(token, ERR_REF_NEEDS_VARIABLE);
@@ -321,10 +482,14 @@ void type_check_binop(Node *node) {
    }
    if (lt == STRUCT_CALL) {
       bool assign = token->type == ASSIGN;
-      if (!(assign && node->left->token->is_dec) && find_operator(node)) return;
+      bool is_init = assign && node->left->token->is_dec;
+      bool binding = assign && node->left->token->is_ref
+                            && node->right->token->type == REF;
+      if (!is_init && !binding && find_operator(node)) return;
+
       if (!assign) {
          parse_error(token, ERR_NO_OPERATOR, struct_name_of(node->left->token),
-                     spell(token->type), struct_name_of(node->right->token));
+                     spell(token->type), struct_name_of(operand_of(node->right)));
          return;
       }
       Node *lhs_def = node->left->token->Struct.ptr;
@@ -345,7 +510,7 @@ void type_check_binop(Node *node) {
                      struct_name_of(node->right->token));
       return;
    }
-   if (lt == FLOAT && includes(token->type, BITWISE_TYPE, 0)) {
+   if (is_float(lt) && includes(token->type, BITWISE_TYPE, 0)) {
       parse_error(token, ERR_BITWISE_NEEDS_INT);
       return;
    }
@@ -431,7 +596,7 @@ void type_check_for(Node *node) {
       Token *bt = by->token;
       if (!includes(bt->ret_type, NUMERIC_TYPES, 0))
          parse_error(bt, ERR_BY_NOT_INT, type_name(bt->ret_type));
-      else if (bt->type == INT && bt->Int.value <= 0)
+      else if (bt->type == I32 && bt->Int.value <= 0)
          parse_error(bt, ERR_BY_NOT_POSITIVE);
    }
    for (int i = 0; i < node->children_count; i++)
@@ -444,14 +609,14 @@ void type_check(Node *node) {
    switch (token->type) {
       case FDEC:   type_check_fdec(node); break;
       case STRUCT_DEF: type_check_struct(node); break;
-      case INT:     token->ret_type = INT; break;
+      case I32:     token->ret_type = I32; break;
       case BOOL:    token->ret_type = BOOL; break;
-      case CHARS:   token->ret_type = CHARS; break;
+      case CHARS:   set_string_type(token); break;
       case CHAR:    token->ret_type = CHAR; break;
-      case FLOAT:   token->ret_type = FLOAT; break;
+      case F32:   token->ret_type = F32; break;
       case ID:      break;
       case FN_TYPE: break;
-      case RETURN:  type_check(node->left); break;
+      case RETURN:  type_check_return(node); break;
       case FCALL:   type_check_fcall(node); break;
       case OUTPUT: {
          for (int i = 0; i < node->children_count; i++)
@@ -472,7 +637,9 @@ void type_check(Node *node) {
          bool bad_src = src && !is_castable(src);
          bool bad_dst = !is_castable(dst);
          if (bad_src || bad_dst)
-            parse_error(token, ERR_CANNOT_CAST, type_name(src), type_name(dst));
+            parse_error(token, ERR_CANNOT_CAST,
+                        struct_name_of(node->left->token),
+                        struct_name_of(node->right->token));
          token->ret_type = dst;
          break;
       }
@@ -497,13 +664,14 @@ void type_check(Node *node) {
          bool right_num = includes(node->right->token->ret_type, NUMERIC_TYPES, 0);
          if (!left_num || !right_num)
          parse_error(node->token, "Range bounds must be integers");
-         node->token->ret_type = INT;
+         node->token->ret_type = I32;
          break;
       }
       case ARRAY:     type_check_array_ctor(node); break;
       case TYPEOF: case SIZEOF:
          type_check(node->left);
-         node->token->ret_type = token->type == TYPEOF ? CHARS : INT;
+         if (token->type == TYPEOF) set_string_type(node->token);
+         else node->token->ret_type = U64;
          break;
       case CLEAN: {
          type_check(node->left);
@@ -517,9 +685,12 @@ void type_check(Node *node) {
             parse_error(node->token, ERR_CLEAN_NEEDS_ARRAY, name);
          break;
       }
-      case BREAK: case CONTINUE: break;
+      case BREAK: case CONTINUE: case NULL_LIT: break;
+      case FALLBACK:
       case ASSIGN: case ADD: case SUB: case MUL: case DIV: case MOD:
-      case ADD_ASSIGN: case SUB_ASSIGN: case MUL_ASSIGN: case DIV_ASSIGN: case MOD_ASSIGN:
+      case ADD_ASSIGN: case SUB_ASSIGN: case MUL_ASSIGN: case DIV_ASSIGN:
+      case MOD_ASSIGN: case BAND_ASSIGN: case BOR_ASSIGN: case BXOR_ASSIGN:
+      case LSHIFT_ASSIGN: case RSHIFT_ASSIGN:
       case EQUAL: case NOT_EQUAL: case LESS: case GREAT: case LESS_EQUAL: case GREAT_EQUAL:
       case AND: case OR:
       case BAND: case BOR: case BXOR: case LSHIFT: case RSHIFT:

@@ -19,7 +19,7 @@
 ```ura
 // match/001 — a single-value case matches
 main():
-    a int = 1
+    a i32 = 1
     match a:
         case 1:
             output("one\n")
@@ -28,29 +28,43 @@ main():
 ```
 
 ```tree
-proto fn printf(format : chars, ...) : int
+proto fn printf(format : pointer, ...) : i32
 
-proto fn calloc(len : long, size : long) : chars
+proto fn calloc(len : i64, size : i64) : pointer
 
-proto fn free(ptr : chars) : void
+proto fn free(ptr : pointer) : void
 
-proto fn write(fd : int, ptr : chars, len : long) : long
+proto fn write(fd : i32, ptr : pointer, len : i64) : i64
 
-proto fn exit(code : int) : void
+proto fn exit(code : i32) : void
 
-fn main() : int
-├─ = : int
-│  ├─ a : int
+proto fn strlen(s : pointer) : i64
+
+proto fn getenv(name : pointer) : pointer
+
+struct Os
+├─ argc : i32
+├─ argv : char[][]
+└─ fn Os.get(self : STRUCT_CALL, name : array) : pointer
+   └─ return
+      └─ call getenv : pointer
+         └─ name : char[]
+
+os : STRUCT_CALL
+
+fn main() : i32
+├─ = : i32
+│  ├─ a : i32
 │  └─ int 1
 └─ match
-   ├─ subject a : int
+   ├─ subject a : i32
    ├─ case
    │  ├─ value int 1
    │  └─ output : void
-   │     └─ chars "one\n"
+   │     └─ char[] "one\n"
    └─ default
       └─ output : void
-         └─ chars "other\n"
+         └─ char[] "other\n"
 ```
 
 ```out
@@ -62,12 +76,29 @@ one
 
 ```ll
 
-@str = private unnamed_addr constant [5 x i8] c"one\0A\00", align 1
-@fmt = private unnamed_addr constant [3 x i8] c"%s\00", align 1
-@str.1 = private unnamed_addr constant [7 x i8] c"other\0A\00", align 1
-@fmt.2 = private unnamed_addr constant [3 x i8] c"%s\00", align 1
+%Os = type { i32, { { i8*, i64 }*, i64 } }
 
-define i32 @main() {
+@os = internal global %Os zeroinitializer
+@str = private unnamed_addr constant [5 x i8] c"one\0A\00", align 1
+@fmt = private unnamed_addr constant [5 x i8] c"%.*s\00", align 1
+@str.1 = private unnamed_addr constant [7 x i8] c"other\0A\00", align 1
+@fmt.2 = private unnamed_addr constant [5 x i8] c"%.*s\00", align 1
+
+define i8* @Os.get(%Os* %0, { i8*, i64 } %1) {
+entry:
+  %self = alloca %Os*, align 8
+  store %Os* %0, %Os** %self, align 8
+  %name = alloca { i8*, i64 }, align 8
+  store { i8*, i64 } %1, { i8*, i64 }* %name, align 8
+  %name1 = load { i8*, i64 }, { i8*, i64 }* %name, align 8
+  %arr.data = extractvalue { i8*, i64 } %name1, 0
+  %call = call i8* @getenv(i8* %arr.data)
+  ret i8* %call
+}
+
+declare i8* @getenv(i8*)
+
+define i32 @main(i32 %0, i8** %1) {
 entry:
   %a = alloca i32, align 4
   store i32 1, i32* %a, align 4
@@ -79,11 +110,11 @@ match.end:                                        ; preds = %case.next, %case.bo
   ret i32 0
 
 case.body:                                        ; preds = %entry
-  %0 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([3 x i8], [3 x i8]* @fmt, i32 0, i32 0), i8* getelementptr inbounds ([5 x i8], [5 x i8]* @str, i32 0, i32 0))
+  %2 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @fmt, i32 0, i32 0), i32 4, i8* getelementptr inbounds ([5 x i8], [5 x i8]* @str, i32 0, i32 0))
   br label %match.end
 
 case.next:                                        ; preds = %entry
-  %1 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([3 x i8], [3 x i8]* @fmt.2, i32 0, i32 0), i8* getelementptr inbounds ([7 x i8], [7 x i8]* @str.1, i32 0, i32 0))
+  %3 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @fmt.2, i32 0, i32 0), i32 6, i8* getelementptr inbounds ([7 x i8], [7 x i8]* @str.1, i32 0, i32 0))
   br label %match.end
 }
 
@@ -95,7 +126,7 @@ declare i32 @printf(i8*, ...)
 ```ura
 // match/002 — a case with several values
 main():
-    a int = 3
+    a i32 = 3
     match a:
         case 1, 2, 3:
             output("small\n")
@@ -104,31 +135,45 @@ main():
 ```
 
 ```tree
-proto fn printf(format : chars, ...) : int
+proto fn printf(format : pointer, ...) : i32
 
-proto fn calloc(len : long, size : long) : chars
+proto fn calloc(len : i64, size : i64) : pointer
 
-proto fn free(ptr : chars) : void
+proto fn free(ptr : pointer) : void
 
-proto fn write(fd : int, ptr : chars, len : long) : long
+proto fn write(fd : i32, ptr : pointer, len : i64) : i64
 
-proto fn exit(code : int) : void
+proto fn exit(code : i32) : void
 
-fn main() : int
-├─ = : int
-│  ├─ a : int
+proto fn strlen(s : pointer) : i64
+
+proto fn getenv(name : pointer) : pointer
+
+struct Os
+├─ argc : i32
+├─ argv : char[][]
+└─ fn Os.get(self : STRUCT_CALL, name : array) : pointer
+   └─ return
+      └─ call getenv : pointer
+         └─ name : char[]
+
+os : STRUCT_CALL
+
+fn main() : i32
+├─ = : i32
+│  ├─ a : i32
 │  └─ int 3
 └─ match
-   ├─ subject a : int
+   ├─ subject a : i32
    ├─ case
    │  ├─ value int 1
    │  ├─ value int 2
    │  ├─ value int 3
    │  └─ output : void
-   │     └─ chars "small\n"
+   │     └─ char[] "small\n"
    └─ default
       └─ output : void
-         └─ chars "big\n"
+         └─ char[] "big\n"
 ```
 
 ```out
@@ -140,12 +185,29 @@ small
 
 ```ll
 
-@str = private unnamed_addr constant [7 x i8] c"small\0A\00", align 1
-@fmt = private unnamed_addr constant [3 x i8] c"%s\00", align 1
-@str.1 = private unnamed_addr constant [5 x i8] c"big\0A\00", align 1
-@fmt.2 = private unnamed_addr constant [3 x i8] c"%s\00", align 1
+%Os = type { i32, { { i8*, i64 }*, i64 } }
 
-define i32 @main() {
+@os = internal global %Os zeroinitializer
+@str = private unnamed_addr constant [7 x i8] c"small\0A\00", align 1
+@fmt = private unnamed_addr constant [5 x i8] c"%.*s\00", align 1
+@str.1 = private unnamed_addr constant [5 x i8] c"big\0A\00", align 1
+@fmt.2 = private unnamed_addr constant [5 x i8] c"%.*s\00", align 1
+
+define i8* @Os.get(%Os* %0, { i8*, i64 } %1) {
+entry:
+  %self = alloca %Os*, align 8
+  store %Os* %0, %Os** %self, align 8
+  %name = alloca { i8*, i64 }, align 8
+  store { i8*, i64 } %1, { i8*, i64 }* %name, align 8
+  %name1 = load { i8*, i64 }, { i8*, i64 }* %name, align 8
+  %arr.data = extractvalue { i8*, i64 } %name1, 0
+  %call = call i8* @getenv(i8* %arr.data)
+  ret i8* %call
+}
+
+declare i8* @getenv(i8*)
+
+define i32 @main(i32 %0, i8** %1) {
 entry:
   %a = alloca i32, align 4
   store i32 3, i32* %a, align 4
@@ -161,11 +223,11 @@ match.end:                                        ; preds = %case.next, %case.bo
   ret i32 0
 
 case.body:                                        ; preds = %entry
-  %0 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([3 x i8], [3 x i8]* @fmt, i32 0, i32 0), i8* getelementptr inbounds ([7 x i8], [7 x i8]* @str, i32 0, i32 0))
+  %2 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @fmt, i32 0, i32 0), i32 6, i8* getelementptr inbounds ([7 x i8], [7 x i8]* @str, i32 0, i32 0))
   br label %match.end
 
 case.next:                                        ; preds = %entry
-  %1 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([3 x i8], [3 x i8]* @fmt.2, i32 0, i32 0), i8* getelementptr inbounds ([5 x i8], [5 x i8]* @str.1, i32 0, i32 0))
+  %3 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @fmt.2, i32 0, i32 0), i32 4, i8* getelementptr inbounds ([5 x i8], [5 x i8]* @str.1, i32 0, i32 0))
   br label %match.end
 }
 
@@ -177,7 +239,7 @@ declare i32 @printf(i8*, ...)
 ```ura
 // match/003 — default runs when nothing matches
 main():
-    a int = 99
+    a i32 = 99
     match a:
         case 1:
             output("one\n")
@@ -186,29 +248,43 @@ main():
 ```
 
 ```tree
-proto fn printf(format : chars, ...) : int
+proto fn printf(format : pointer, ...) : i32
 
-proto fn calloc(len : long, size : long) : chars
+proto fn calloc(len : i64, size : i64) : pointer
 
-proto fn free(ptr : chars) : void
+proto fn free(ptr : pointer) : void
 
-proto fn write(fd : int, ptr : chars, len : long) : long
+proto fn write(fd : i32, ptr : pointer, len : i64) : i64
 
-proto fn exit(code : int) : void
+proto fn exit(code : i32) : void
 
-fn main() : int
-├─ = : int
-│  ├─ a : int
+proto fn strlen(s : pointer) : i64
+
+proto fn getenv(name : pointer) : pointer
+
+struct Os
+├─ argc : i32
+├─ argv : char[][]
+└─ fn Os.get(self : STRUCT_CALL, name : array) : pointer
+   └─ return
+      └─ call getenv : pointer
+         └─ name : char[]
+
+os : STRUCT_CALL
+
+fn main() : i32
+├─ = : i32
+│  ├─ a : i32
 │  └─ int 99
 └─ match
-   ├─ subject a : int
+   ├─ subject a : i32
    ├─ case
    │  ├─ value int 1
    │  └─ output : void
-   │     └─ chars "one\n"
+   │     └─ char[] "one\n"
    └─ default
       └─ output : void
-         └─ chars "fallback\n"
+         └─ char[] "fallback\n"
 ```
 
 ```out
@@ -220,12 +296,29 @@ fallback
 
 ```ll
 
-@str = private unnamed_addr constant [5 x i8] c"one\0A\00", align 1
-@fmt = private unnamed_addr constant [3 x i8] c"%s\00", align 1
-@str.1 = private unnamed_addr constant [10 x i8] c"fallback\0A\00", align 1
-@fmt.2 = private unnamed_addr constant [3 x i8] c"%s\00", align 1
+%Os = type { i32, { { i8*, i64 }*, i64 } }
 
-define i32 @main() {
+@os = internal global %Os zeroinitializer
+@str = private unnamed_addr constant [5 x i8] c"one\0A\00", align 1
+@fmt = private unnamed_addr constant [5 x i8] c"%.*s\00", align 1
+@str.1 = private unnamed_addr constant [10 x i8] c"fallback\0A\00", align 1
+@fmt.2 = private unnamed_addr constant [5 x i8] c"%.*s\00", align 1
+
+define i8* @Os.get(%Os* %0, { i8*, i64 } %1) {
+entry:
+  %self = alloca %Os*, align 8
+  store %Os* %0, %Os** %self, align 8
+  %name = alloca { i8*, i64 }, align 8
+  store { i8*, i64 } %1, { i8*, i64 }* %name, align 8
+  %name1 = load { i8*, i64 }, { i8*, i64 }* %name, align 8
+  %arr.data = extractvalue { i8*, i64 } %name1, 0
+  %call = call i8* @getenv(i8* %arr.data)
+  ret i8* %call
+}
+
+declare i8* @getenv(i8*)
+
+define i32 @main(i32 %0, i8** %1) {
 entry:
   %a = alloca i32, align 4
   store i32 99, i32* %a, align 4
@@ -237,11 +330,11 @@ match.end:                                        ; preds = %case.next, %case.bo
   ret i32 0
 
 case.body:                                        ; preds = %entry
-  %0 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([3 x i8], [3 x i8]* @fmt, i32 0, i32 0), i8* getelementptr inbounds ([5 x i8], [5 x i8]* @str, i32 0, i32 0))
+  %2 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @fmt, i32 0, i32 0), i32 4, i8* getelementptr inbounds ([5 x i8], [5 x i8]* @str, i32 0, i32 0))
   br label %match.end
 
 case.next:                                        ; preds = %entry
-  %1 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([3 x i8], [3 x i8]* @fmt.2, i32 0, i32 0), i8* getelementptr inbounds ([10 x i8], [10 x i8]* @str.1, i32 0, i32 0))
+  %3 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @fmt.2, i32 0, i32 0), i32 9, i8* getelementptr inbounds ([10 x i8], [10 x i8]* @str.1, i32 0, i32 0))
   br label %match.end
 }
 
@@ -253,7 +346,7 @@ declare i32 @printf(i8*, ...)
 ```ura
 // match/004 — break leaves the match early
 main():
-    a int = 1
+    a i32 = 1
     match a:
         case 1:
             output("before\n")
@@ -262,29 +355,43 @@ main():
 ```
 
 ```tree
-proto fn printf(format : chars, ...) : int
+proto fn printf(format : pointer, ...) : i32
 
-proto fn calloc(len : long, size : long) : chars
+proto fn calloc(len : i64, size : i64) : pointer
 
-proto fn free(ptr : chars) : void
+proto fn free(ptr : pointer) : void
 
-proto fn write(fd : int, ptr : chars, len : long) : long
+proto fn write(fd : i32, ptr : pointer, len : i64) : i64
 
-proto fn exit(code : int) : void
+proto fn exit(code : i32) : void
 
-fn main() : int
-├─ = : int
-│  ├─ a : int
+proto fn strlen(s : pointer) : i64
+
+proto fn getenv(name : pointer) : pointer
+
+struct Os
+├─ argc : i32
+├─ argv : char[][]
+└─ fn Os.get(self : STRUCT_CALL, name : array) : pointer
+   └─ return
+      └─ call getenv : pointer
+         └─ name : char[]
+
+os : STRUCT_CALL
+
+fn main() : i32
+├─ = : i32
+│  ├─ a : i32
 │  └─ int 1
 └─ match
-   ├─ subject a : int
+   ├─ subject a : i32
    └─ case
       ├─ value int 1
       ├─ output : void
-      │  └─ chars "before\n"
+      │  └─ char[] "before\n"
       ├─ break
       └─ output : void
-         └─ chars "after\n"
+         └─ char[] "after\n"
 ```
 
 ```out
@@ -296,10 +403,27 @@ before
 
 ```ll
 
-@str = private unnamed_addr constant [8 x i8] c"before\0A\00", align 1
-@fmt = private unnamed_addr constant [3 x i8] c"%s\00", align 1
+%Os = type { i32, { { i8*, i64 }*, i64 } }
 
-define i32 @main() {
+@os = internal global %Os zeroinitializer
+@str = private unnamed_addr constant [8 x i8] c"before\0A\00", align 1
+@fmt = private unnamed_addr constant [5 x i8] c"%.*s\00", align 1
+
+define i8* @Os.get(%Os* %0, { i8*, i64 } %1) {
+entry:
+  %self = alloca %Os*, align 8
+  store %Os* %0, %Os** %self, align 8
+  %name = alloca { i8*, i64 }, align 8
+  store { i8*, i64 } %1, { i8*, i64 }* %name, align 8
+  %name1 = load { i8*, i64 }, { i8*, i64 }* %name, align 8
+  %arr.data = extractvalue { i8*, i64 } %name1, 0
+  %call = call i8* @getenv(i8* %arr.data)
+  ret i8* %call
+}
+
+declare i8* @getenv(i8*)
+
+define i32 @main(i32 %0, i8** %1) {
 entry:
   %a = alloca i32, align 4
   store i32 1, i32* %a, align 4
@@ -311,7 +435,7 @@ match.end:                                        ; preds = %case.body, %entry
   ret i32 0
 
 case.body:                                        ; preds = %entry
-  %0 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([3 x i8], [3 x i8]* @fmt, i32 0, i32 0), i8* getelementptr inbounds ([8 x i8], [8 x i8]* @str, i32 0, i32 0))
+  %2 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @fmt, i32 0, i32 0), i32 7, i8* getelementptr inbounds ([8 x i8], [8 x i8]* @str, i32 0, i32 0))
   br label %match.end
 }
 
@@ -323,7 +447,7 @@ declare i32 @printf(i8*, ...)
 ```ura
 // match/005 — break exits the match, not the enclosing loop
 main():
-    i int = 0
+    i i32 = 0
     while i < 3:
         i = i + 1
         match i:
@@ -333,37 +457,51 @@ main():
 ```
 
 ```tree
-proto fn printf(format : chars, ...) : int
+proto fn printf(format : pointer, ...) : i32
 
-proto fn calloc(len : long, size : long) : chars
+proto fn calloc(len : i64, size : i64) : pointer
 
-proto fn free(ptr : chars) : void
+proto fn free(ptr : pointer) : void
 
-proto fn write(fd : int, ptr : chars, len : long) : long
+proto fn write(fd : i32, ptr : pointer, len : i64) : i64
 
-proto fn exit(code : int) : void
+proto fn exit(code : i32) : void
 
-fn main() : int
-├─ = : int
-│  ├─ i : int
+proto fn strlen(s : pointer) : i64
+
+proto fn getenv(name : pointer) : pointer
+
+struct Os
+├─ argc : i32
+├─ argv : char[][]
+└─ fn Os.get(self : STRUCT_CALL, name : array) : pointer
+   └─ return
+      └─ call getenv : pointer
+         └─ name : char[]
+
+os : STRUCT_CALL
+
+fn main() : i32
+├─ = : i32
+│  ├─ i : i32
 │  └─ int 0
 └─ while
    ├─ condition < : bool
-   │  ├─ i : int
+   │  ├─ i : i32
    │  └─ int 3
-   ├─ = : int
-   │  ├─ i : int
-   │  └─ + : int
-   │     ├─ i : int
+   ├─ = : i32
+   │  ├─ i : i32
+   │  └─ + : i32
+   │     ├─ i : i32
    │     └─ int 1
    ├─ match
-   │  ├─ subject i : int
+   │  ├─ subject i : i32
    │  └─ case
    │     ├─ value int 2
    │     └─ break
    └─ output : void
-      ├─ i : int
-      └─ chars "\n"
+      ├─ i : i32
+      └─ char[] "\n"
 ```
 
 ```out
@@ -377,10 +515,27 @@ fn main() : int
 
 ```ll
 
-@str = private unnamed_addr constant [2 x i8] c"\0A\00", align 1
-@fmt = private unnamed_addr constant [5 x i8] c"%d%s\00", align 1
+%Os = type { i32, { { i8*, i64 }*, i64 } }
 
-define i32 @main() {
+@os = internal global %Os zeroinitializer
+@str = private unnamed_addr constant [2 x i8] c"\0A\00", align 1
+@fmt = private unnamed_addr constant [7 x i8] c"%d%.*s\00", align 1
+
+define i8* @Os.get(%Os* %0, { i8*, i64 } %1) {
+entry:
+  %self = alloca %Os*, align 8
+  store %Os* %0, %Os** %self, align 8
+  %name = alloca { i8*, i64 }, align 8
+  store { i8*, i64 } %1, { i8*, i64 }* %name, align 8
+  %name1 = load { i8*, i64 }, { i8*, i64 }* %name, align 8
+  %arr.data = extractvalue { i8*, i64 } %name1, 0
+  %call = call i8* @getenv(i8* %arr.data)
+  ret i8* %call
+}
+
+declare i8* @getenv(i8*)
+
+define i32 @main(i32 %0, i8** %1) {
 entry:
   %i = alloca i32, align 4
   store i32 0, i32* %i, align 4
@@ -404,7 +559,7 @@ while.end:                                        ; preds = %while.cond
 
 match.end:                                        ; preds = %case.body, %while.body
   %i4 = load i32, i32* %i, align 4
-  %0 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @fmt, i32 0, i32 0), i32 %i4, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @str, i32 0, i32 0))
+  %2 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([7 x i8], [7 x i8]* @fmt, i32 0, i32 0), i32 %i4, i32 1, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @str, i32 0, i32 0))
   br label %while.cond
 
 case.body:                                        ; preds = %while.body
@@ -419,7 +574,7 @@ declare i32 @printf(i8*, ...)
 ```ura
 // match/006 — continue applies to the loop, skipping the rest of the iteration
 main():
-    i int = 0
+    i i32 = 0
     while i < 3:
         i = i + 1
         match i:
@@ -429,37 +584,51 @@ main():
 ```
 
 ```tree
-proto fn printf(format : chars, ...) : int
+proto fn printf(format : pointer, ...) : i32
 
-proto fn calloc(len : long, size : long) : chars
+proto fn calloc(len : i64, size : i64) : pointer
 
-proto fn free(ptr : chars) : void
+proto fn free(ptr : pointer) : void
 
-proto fn write(fd : int, ptr : chars, len : long) : long
+proto fn write(fd : i32, ptr : pointer, len : i64) : i64
 
-proto fn exit(code : int) : void
+proto fn exit(code : i32) : void
 
-fn main() : int
-├─ = : int
-│  ├─ i : int
+proto fn strlen(s : pointer) : i64
+
+proto fn getenv(name : pointer) : pointer
+
+struct Os
+├─ argc : i32
+├─ argv : char[][]
+└─ fn Os.get(self : STRUCT_CALL, name : array) : pointer
+   └─ return
+      └─ call getenv : pointer
+         └─ name : char[]
+
+os : STRUCT_CALL
+
+fn main() : i32
+├─ = : i32
+│  ├─ i : i32
 │  └─ int 0
 └─ while
    ├─ condition < : bool
-   │  ├─ i : int
+   │  ├─ i : i32
    │  └─ int 3
-   ├─ = : int
-   │  ├─ i : int
-   │  └─ + : int
-   │     ├─ i : int
+   ├─ = : i32
+   │  ├─ i : i32
+   │  └─ + : i32
+   │     ├─ i : i32
    │     └─ int 1
    ├─ match
-   │  ├─ subject i : int
+   │  ├─ subject i : i32
    │  └─ case
    │     ├─ value int 2
    │     └─ continue
    └─ output : void
-      ├─ i : int
-      └─ chars "\n"
+      ├─ i : i32
+      └─ char[] "\n"
 ```
 
 ```out
@@ -472,10 +641,27 @@ fn main() : int
 
 ```ll
 
-@str = private unnamed_addr constant [2 x i8] c"\0A\00", align 1
-@fmt = private unnamed_addr constant [5 x i8] c"%d%s\00", align 1
+%Os = type { i32, { { i8*, i64 }*, i64 } }
 
-define i32 @main() {
+@os = internal global %Os zeroinitializer
+@str = private unnamed_addr constant [2 x i8] c"\0A\00", align 1
+@fmt = private unnamed_addr constant [7 x i8] c"%d%.*s\00", align 1
+
+define i8* @Os.get(%Os* %0, { i8*, i64 } %1) {
+entry:
+  %self = alloca %Os*, align 8
+  store %Os* %0, %Os** %self, align 8
+  %name = alloca { i8*, i64 }, align 8
+  store { i8*, i64 } %1, { i8*, i64 }* %name, align 8
+  %name1 = load { i8*, i64 }, { i8*, i64 }* %name, align 8
+  %arr.data = extractvalue { i8*, i64 } %name1, 0
+  %call = call i8* @getenv(i8* %arr.data)
+  ret i8* %call
+}
+
+declare i8* @getenv(i8*)
+
+define i32 @main(i32 %0, i8** %1) {
 entry:
   %i = alloca i32, align 4
   store i32 0, i32* %i, align 4
@@ -499,7 +685,7 @@ while.end:                                        ; preds = %while.cond
 
 match.end:                                        ; preds = %while.body
   %i4 = load i32, i32* %i, align 4
-  %0 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @fmt, i32 0, i32 0), i32 %i4, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @str, i32 0, i32 0))
+  %2 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([7 x i8], [7 x i8]* @fmt, i32 0, i32 0), i32 %i4, i32 1, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @str, i32 0, i32 0))
   br label %while.cond
 
 case.body:                                        ; preds = %while.body
@@ -514,7 +700,7 @@ declare i32 @printf(i8*, ...)
 ```ura
 // errors/match/001 — a case needs at least one value
 main():
-    a int = 1
+    a i32 = 1
     match a:
         case:
             output("x\n")
@@ -542,7 +728,7 @@ error: Expected an expression after 'case'
 ```ura
 // errors/match/002 — case value type must match the subject
 main():
-    a int = 1
+    a i32 = 1
     match a:
         case "x":
             output("x\n")
@@ -555,7 +741,7 @@ main():
 ```
 
 ```err
-error: This case value is chars but the subject is int; they must be the same type
+error: This case value is array but the subject is i32; they must be the same type
   008.ura:5:15
   |
 5 |         case "x":

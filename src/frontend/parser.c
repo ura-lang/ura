@@ -32,7 +32,10 @@ int get_operation_precedence(Type type)
    static const int res[END + 1] = {
       [ASSIGN] = 1,     [ADD_ASSIGN] = 1, [SUB_ASSIGN] = 1,
       [MUL_ASSIGN] = 1, [DIV_ASSIGN] = 1, [MOD_ASSIGN] = 1,
-      [OR] = 2,         [AND] = 3,        [RANGE] = 2,
+      [BAND_ASSIGN] = 1, [BOR_ASSIGN] = 1, [BXOR_ASSIGN] = 1,
+      [LSHIFT_ASSIGN] = 1, [RSHIFT_ASSIGN] = 1,
+      [FALLBACK] = 2,   [OR] = 2,         [AND] = 3,
+      [RANGE] = 2,
       [BOR] = 4,        [BXOR] = 5,       [BAND] = 6,
       [LESS] = 8,       [EQUAL] = 7,      [NOT_EQUAL] = 7,
       [GREAT] = 8,      [LESS_EQUAL] = 8, [GREAT_EQUAL] = 8,
@@ -109,6 +112,8 @@ void parse_type(Token *target) {
 			target->Array.depth    = depth;
 			target->ret_type       = ARRAY_TYPE;
 		}
+		if (find(OPTIONAL, 0)) target->is_optional = true;
+		if (target->ret_type == PTR) target->is_optional = true;
 	} else {
 		parse_error(peek(0), "Expected a type");
 	}
@@ -299,8 +304,10 @@ Node *drop_node(Node *node, Node *owner) {
 	set_name(node->token, "drop");
 	enter_scope(node);
 	inject_self(node, owner);
-	if (!find(DOTS, 0))
-		parse_error(node->token, ERR_FN_EXPECTED_COLON, node->token->name);
+	if (peek(0)->type == LPAR)
+		parse_error(peek(0), ERR_DROP_NO_PARAMS);
+	else if (!find(DOTS, 0) && peek(0)->type != DOTS)
+		parse_error(peek(0), ERR_DROP_NO_RET);
 	parse_block(node, node->token->indent);
 	exit_scope();
 	owner->token->has_drop = true;
@@ -338,14 +345,10 @@ Node *fdec_node(Node *node) {
 		parse_error(node->token, ERR_FN_EXPECTED_RPAREN, node->token->name);
 
 	if(strcmp(node->token->name, "main") == 0) {
-		node->token->ret_type = INT;
+		node->token->ret_type = I32;
 	}
-	else if(is_data_type(peek(0))) {
-		node->token->ret_type = next()->type;
-	}
-	else if(peek(0)->type == ID) {
-		node->token->ret_type    = STRUCT_CALL;
-		node->token->Struct.name = next()->name;
+	else if(is_data_type(peek(0)) || peek(0)->type == ID) {
+		parse_type(node->token);
 	}
 	else
 		parse_error(node->token, ERR_FN_EXPECTED_RET_TYPE, node->token->name);
@@ -479,11 +482,12 @@ Node *prime_node() {
    Token *token = next();
    switch(token->type)
    {
-   case INT: case BOOL: case CHARS: case CHAR: case FLOAT:
-   case LONG: case SHORT:
+   case I32: case BOOL: case CHARS: case CHAR: case F32:
+   case I64: case I16:
       if (token->is_dec && peek(0)->type == LBRA)
          return array_ctor_node(new_node(token));
       return new_node(token);
+   case NULL_LIT: return new_node(token);
    case LBRA: return postfix(array_lit_node(new_node(token)));
    case LPAR: {
       Node *node = expr_node(0);
@@ -509,9 +513,19 @@ Node *prime_node() {
          next();
          return drop_node(new_node(token), owner);
       }
+      if (peek(0)->type == ID && strcmp(peek(0)->name, "output") == 0) {
+         next();
+         Node *node = new_node(token);
+         set_name(node->token, "output");
+         fdec_node(node);
+         return node;
+      }
       Token *op = find(ASSIGN, ADD, SUB, MUL, DIV, MOD, EQUAL, NOT_EQUAL,
                        LESS, GREAT, LESS_EQUAL, GREAT_EQUAL, ADD_ASSIGN,
-                       SUB_ASSIGN, MUL_ASSIGN, DIV_ASSIGN, MOD_ASSIGN, 0);
+                       SUB_ASSIGN, MUL_ASSIGN, DIV_ASSIGN, MOD_ASSIGN,
+                       BAND, BOR, BXOR, LSHIFT, RSHIFT, BAND_ASSIGN,
+                       BOR_ASSIGN, BXOR_ASSIGN, LSHIFT_ASSIGN,
+                       RSHIFT_ASSIGN, 0);
       if (!op) {
          parse_error(token, ERR_OPERATOR_EXPECTED);
          return syntax_error();
@@ -524,7 +538,9 @@ Node *prime_node() {
          Token *rhs  = fn->Fn.params[1];
          char  *sub  = rhs->ret_type == STRUCT_CALL ? rhs->Struct.name
                                                     : type_name(rhs->ret_type);
-         char  *full = format("%s.%s", fn->name, sub);
+ 
+         char  *pre  = rhs->is_ref ? "ref." : "";
+         char  *full = format("%s.%s%s", fn->name, pre, sub);
          set_name(fn, full);
          free(full);
       }
@@ -587,7 +603,8 @@ Node *prime_node() {
    }
    case RETURN: {
       Node *node = new_node(token);
-      node->left = expr_node(0);
+      if (peek(0)->line == token->line)
+         node->left = expr_node(0);
       return node;
    }
    case NOT: case BNOT: {           
@@ -595,10 +612,11 @@ Node *prime_node() {
       node->left = prime_node();
       return node;
    }
-   case SUB: {                     
-      Node *node  = new_node(token);
-      node->left  = new_node(new_token(INT, token->indent));
-      node->right = prime_node();
+   case SUB: {
+      Node *node   = new_node(token);
+      node->right  = prime_node();
+      Type kind    = node->right->token->type == F32 ? F32 : I32;
+      node->left   = new_node(new_token(kind, token->indent));
       return node;
    }
    case REF: return ref_node(new_node(token));
@@ -637,12 +655,14 @@ Node *expr_node(int min_op) {
       if(op <= min_op) break;
       Node *node = new_node(next());
       node->left = left;
-      if (node->token->type == AS) {
+      bool is_cast  = node->token->type == AS;
+      bool is_chain = node->token->type == FALLBACK;
+      if (is_cast) {
          Token *type_tok = new_token(ID, 0);
          parse_type(type_tok);
          node->right = new_node(type_tok);
       } else
-         node->right = expr_node(op);
+         node->right = expr_node(is_chain ? op - 1 : op);
       left = node;
    }
    return left;

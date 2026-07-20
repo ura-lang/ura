@@ -98,12 +98,27 @@ Token *find_variable(char *name, bool *captured) {
 	return NULL;
 }
 
+char *signature_diff(Token *old, Token *new) {
+	if (old->Fn.params_count != new->Fn.params_count)
+		return format("expected %d parameter(s), found %d",
+		              old->Fn.params_count, new->Fn.params_count);
+	for (int i = 0; i < old->Fn.params_count; i++) {
+		Type a = old->Fn.params[i]->ret_type;
+		Type b = new->Fn.params[i]->ret_type;
+		if (!same_or_pointer(a, b))
+			return format("parameter %d is %s, expected %s", i + 1, type_name(b), type_name(a));
+	}
+	if (!same_or_pointer(old->ret_type, new->ret_type))
+		return format("returns %s, expected %s", type_name(new->ret_type), type_name(old->ret_type));
+	return format("one is variadic, the other is not");
+}
+
 bool same_signature(Token *a, Token *b) {
-	if (a->ret_type != b->ret_type) return false;
+	if (!same_or_pointer(a->ret_type, b->ret_type)) return false;
 	if (a->is_variadic != b->is_variadic) return false;
 	if (a->Fn.params_count != b->Fn.params_count) return false;
 	for (int i = 0; i < a->Fn.params_count; i++)
-		if (a->Fn.params[i]->ret_type != b->Fn.params[i]->ret_type)
+		if (!same_or_pointer(a->Fn.params[i]->ret_type,  b->Fn.params[i]->ret_type))
 			return false;
 	return true;
 }
@@ -113,9 +128,18 @@ void declare_function(Node *fn) {
 	for (int i = 0; i < ura.scope->functions_count; i++) {
 		Token *old = ura.scope->functions[i]->token;
 		if (strcmp(old->name, new->name) != 0) continue;
-		if (old->is_proto && new->is_proto && same_signature(old, new))
+		if (!old->is_proto && !new->is_proto) {
+			parse_error(new, ERR_REDECL_FUNCTION, new->name);
+			parse_note(old, NOTE_PREV_DECL, new->name);
 			return;
-		parse_error(new, ERR_REDECL_FUNCTION, new->name);
+		}
+		if (!same_signature(old, new)) {
+			parse_error(new, ERR_SIG_CONFLICT, new->name, signature_diff(old, new));
+			parse_note(old, NOTE_PREV_DECL, new->name);
+			return;
+		}
+		if (old->is_proto && !new->is_proto)
+			ura.scope->functions[i] = fn;
 		return;
 	}
 	resize_array(ura.scope->functions, Node *);
@@ -274,15 +298,20 @@ void analyze_id(Node *node) {
          parse_error(token, ERR_CAPTURE_NOT_ALLOWED, token->name);
          return;
       }
-      token->Decl.ptr = decl;
-      token->ret_type = decl->ret_type;
+      decl->used++;
+      token->Decl.ptr    = decl;
+      token->ret_type    = decl->ret_type;
+      token->is_optional = decl->is_optional;
       if (decl->ret_type == FN_TYPE) token->Fn = decl->Fn;
       if (decl->ret_type == ARRAY_TYPE) token->Array = decl->Array;
       if (decl->ret_type == STRUCT_CALL) token->Struct = decl->Struct;
       return;
    }
    Node *fn = find_function(token->name);
-   if (!fn) { parse_error(token, ERR_UNDECLARED_VARIABLE, token->name); return; }
+   if (!fn) { 
+      parse_error(token, ERR_UNDECLARED_VARIABLE, token->name); 
+      return; 
+   }
    token->type             = FN_TYPE;
    token->ret_type         = FN_TYPE;
    token->Fcall.ptr        = fn;
@@ -347,7 +376,7 @@ void analyze_for(Node *node) {
    for (int i = 0; i < node->right->children_count; i++)
       analyze(node->right->children[i]);
    if (it->type == RANGE)
-      var->ret_type = INT;
+      var->ret_type = I32;
    else if (it->ret_type == ARRAY_TYPE) {
       var->Array       = it->Array;
       var->Array.depth = it->Array.depth - 1;
@@ -369,7 +398,9 @@ void analyze(Node *node) {
       case FDEC:   analyze_fdec(node); break;
       case STRUCT_DEF: analyze_struct(node); break;
       case ID:     analyze_id(node); break;
-      case INT: case BOOL: case CHARS: case CHAR: case FLOAT: break;
+      case I32: case BOOL: case CHARS: case CHAR: case F32: break;
+      case NULL_LIT: break;
+      case FALLBACK: analyze_binop(node); break;
       case RETURN: analyze(node->left); break;
       case FCALL:  analyze_fcall(node); break;
       case NOT: case BNOT: analyze(node->left); break;
@@ -408,7 +439,10 @@ void analyze(Node *node) {
          break;
       }
       case ACCESS: {
-         if (!rewrite_struct_ctor(node)) { analyze_binop(node); break; }
+         if (!rewrite_struct_ctor(node)) { 
+            analyze_binop(node); 
+            break; 
+         }
          for (int i = 0; i < node->children_count; i++)
          analyze(node->children[i]);
          break;
@@ -424,7 +458,9 @@ void analyze(Node *node) {
       }
       case CLEAN: analyze(node->left); break;
       case ASSIGN: case ADD: case SUB: case MUL: case DIV: case MOD:
-      case ADD_ASSIGN: case SUB_ASSIGN: case MUL_ASSIGN: case DIV_ASSIGN: case MOD_ASSIGN:
+      case ADD_ASSIGN: case SUB_ASSIGN: case MUL_ASSIGN: case DIV_ASSIGN:
+      case MOD_ASSIGN: case BAND_ASSIGN: case BOR_ASSIGN: case BXOR_ASSIGN:
+      case LSHIFT_ASSIGN: case RSHIFT_ASSIGN:
       case EQUAL: case NOT_EQUAL: case LESS: case GREAT: case LESS_EQUAL: case GREAT_EQUAL:
       case AND: case OR:
       case BAND: case BOR: case BXOR: case LSHIFT: case RSHIFT:
