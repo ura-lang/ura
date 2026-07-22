@@ -347,18 +347,21 @@ Node *fdec_node(Node *node) {
 	if(strcmp(node->token->name, "main") == 0) {
 		node->token->ret_type = I32;
 	}
-	else if(is_data_type(peek(0)) || peek(0)->type == ID) {
-		parse_type(node->token);
+	else {
+		if (find(REF, 0)) {
+			node->token->is_ref = true;
+			if (find(OPTIONAL, 0)) node->token->is_nullable = true;
+		}
+		if (is_data_type(peek(0)) || peek(0)->type == ID)
+			parse_type(node->token);
+		else
+			parse_error(node->token, ERR_FN_EXPECTED_RET_TYPE, node->token->name);
 	}
-	else
-		parse_error(node->token, ERR_FN_EXPECTED_RET_TYPE, node->token->name);
 	if (!node->token->is_proto) {
 		if (!find(DOTS, 0))
 			parse_error(node->token, ERR_FN_EXPECTED_COLON, node->token->name);
-
 		parse_block(node, node->token->indent);
 	}
-
 	exit_scope();
 	return node;
 }
@@ -379,6 +382,41 @@ Node *struct_node(Node *node) {
 		free(qualified);
 	}
 	exit_scope();
+	return node;
+}
+
+Node *enum_node(Node *node) {
+	node->token->type = ENUM_DEF;
+	if (!find(DOTS, 0))
+		parse_error(node->token, ERR_ENUM_EXPECTED_COLON, node->token->name);
+	int  line   = node->token->line;
+	int  indent = node->token->indent;
+	long value  = 0;
+	while (!ura.found_error) {
+		Token *peeked = peek(0);
+		bool   inside = peeked->line == line || peeked->indent > indent;
+		if (peeked->type != ID || !inside) break;
+		Token *var     = find(ID, 0);
+		var->is_dec    = true;
+		var->is_global = true;
+		var->type      = ENUM_CALL;
+		if (find(ASSIGN, 0)) {
+			bool   neg = find(SUB, 0) != NULL;
+			Token *lit = find(I32, 0);
+			if (!lit) {
+				parse_error(var, ERR_ENUM_VALUE_INT, var->name);
+				break;
+			}
+			value = neg ? -lit->Int.value : lit->Int.value;
+		}
+		var->Int.value = value;
+		value++;
+		resize_array(node->children, Node *);
+		node->children[node->children_count++] = new_node(var);
+		if (!find(COMA, 0)) break;
+	}
+	if (!node->children_count)
+		parse_error(node->token, ERR_ENUM_EMPTY, node->token->name);
 	return node;
 }
 
@@ -547,6 +585,11 @@ Node *prime_node() {
       return node;
    }
    case PUB: {
+      Node *owner = ura.scope;
+      if (!owner || owner->token->type != STRUCT_DEF) {
+         parse_error(token, ERR_PUB_OUTSIDE_STRUCT);
+         return syntax_error();
+      }
 		if (peek(0)->type != FDEC) {
 			parse_error(token, "Expected 'fn' after 'pub'");
          return syntax_error();
@@ -574,6 +617,16 @@ Node *prime_node() {
       set_name(node->token, sname->name);
       return struct_node(node);
    }
+   case ENUM_DEF: {
+      Node *node = new_node(token);
+      Token *ename = find(ID, 0);
+      if (!ename) {
+         parse_error(token, "Expected an enum name after 'enum'");
+         return syntax_error();
+      }
+      set_name(node->token, ename->name);
+      return enum_node(node);
+   }
    case ID: return id_node(new_node(token));
    case NEW: {
       Token *type = next();
@@ -596,7 +649,12 @@ Node *prime_node() {
       Node *node = new_node(token);
       if (!find(LPAR, 0))
          parse_error(token, "Expected '(' after '%s'", kw);
-      node->left = expr_node(0);
+      if (is_data_type(peek(0))) {
+         Token *arg    = next();
+         arg->ret_type = arg->type;
+         node->left    = new_node(arg);
+      } else
+         node->left = expr_node(0);
       if (!find(RPAR, 0))
          parse_error(token, "Expected ')' to close '%s'", kw);
       return node;

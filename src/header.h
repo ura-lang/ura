@@ -120,6 +120,8 @@ typedef LLVMBuilderRef    Builder;
 typedef LLVMBasicBlockRef Block;
 typedef LLVMValueRef      Value;
 typedef LLVMTargetDataRef TargetData;
+typedef LLVMTargetRef     Target;
+typedef LLVMTargetMachineRef TargetMachine;
 typedef LLVMTypeKind      TypeKind;
 typedef LLVMAttributeRef  AttributeRef;
 typedef LLVMMetadataRef   MetadataRef;
@@ -152,6 +154,7 @@ enum Type
 	LPAR, RPAR, LBRA, RBRA, COMA, DOT, DOTS, RANGE, ACCESS, AS, // Punctuation and Syntax
 	RETURN, IF, ELIF, ELSE, WHILE, CONTINUE, BREAK, MATCH, CASE, DEFAULT, // Control Flow
 	FOR, BY, IN, LOOP,
+	AT_IF, AT_ELIF, AT_ELSE,
 	FDEC, FCALL, PROTO, ARGS, CHILDREN, // Functions
 	TYPEOF, SIZEOF, OUTPUT, SYNTAX_ERROR, // Built-ins
 	BAND, BOR, BXOR, BNOT, LSHIFT, RSHIFT, // Bitwise
@@ -159,6 +162,10 @@ enum Type
 	MODULE, // Modules
 	OPERATOR, // Operator overloading keyword
 	PUB, DOUBLE_DOTS, CLEAN, NEW, // Static dispatch / pub
+	CAT_VALUE, CAT_SLICE, CAT_REF,
+	VAL_STORE, REF_WRITE, REF_REBIND,
+	CMP_VALUE, CMP_SLICE, CMP_REF,
+	RET_VALUE, RET_REF,
 	END, // end
 };
 
@@ -204,6 +211,7 @@ struct LLVM {
 struct Token {
 	Type    type;
 	Type    ret_type;
+	Type    kind;    
 	Source *source;
 
 	char   *name;
@@ -292,6 +300,7 @@ struct UraGlobal {
 	EXPAND(Token **, tokens);
 	EXPAND(Token **, temps);
 	EXPAND(Source **, sources);
+	char           **platform;
 	Token           *fn_ret;
 	Source          *current;
 	int              calling_use;

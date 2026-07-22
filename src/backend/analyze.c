@@ -157,6 +157,19 @@ void declare_struct(Node *node) {
 	ura.scope->structs[ura.scope->structs_count++] = node;
 }
 
+void declare_enum(Node *node) {
+	Token *token = node->token;
+	for (int i = 0; i < ura.scope->structs_count; i++)
+		if (strcmp(ura.scope->structs[i]->token->name, token->name) == 0) {
+			parse_error(token, "Redeclaration of type '%s'", token->name);
+			return;
+		}
+	resize_array(ura.scope->structs, Node *);
+	ura.scope->structs[ura.scope->structs_count++] = node;
+	for (int i = 0; i < node->children_count; i++)
+		declare_variable(node->children[i]->token);
+}
+
 Node *find_struct(char *name) {
 	for (int i = ura.scopes_count; i >= 0; i--) {
 		Node *scope = ura.scopes[i];
@@ -212,6 +225,11 @@ void resolve_struct_type(Token *token) {
    Node *def = find_struct(token->Struct.name);
    if (!def) {
       parse_error(token, ERR_UNKNOWN_TYPE, token->Struct.name);
+      return;
+   }
+   if (def->token->type == ENUM_DEF) {
+      if (array) token->Array.sub_type = I32;
+      else       token->ret_type       = I32;
       return;
    }
    if (array) token->Array.struct_ptr = def;
@@ -293,6 +311,13 @@ void analyze_id(Node *node) {
    }
    bool   captured = false;
    Token *decl     = find_variable(token->name, &captured);
+   if (decl && decl->type == ENUM_CALL) {
+      token->type      = I32;
+      token->ret_type  = I32;
+      token->Int.value = decl->Int.value;
+      decl->used++;
+      return;
+   }
    if (decl) {
       if (captured) {
          parse_error(token, ERR_CAPTURE_NOT_ALLOWED, token->name);
@@ -302,6 +327,7 @@ void analyze_id(Node *node) {
       token->Decl.ptr    = decl;
       token->ret_type    = decl->ret_type;
       token->is_optional = decl->is_optional;
+      token->is_ref      = decl->is_ref;
       if (decl->ret_type == FN_TYPE) token->Fn = decl->Fn;
       if (decl->ret_type == ARRAY_TYPE) token->Array = decl->Array;
       if (decl->ret_type == STRUCT_CALL) token->Struct = decl->Struct;
@@ -397,6 +423,7 @@ void analyze(Node *node) {
    switch (token->type) {
       case FDEC:   analyze_fdec(node); break;
       case STRUCT_DEF: analyze_struct(node); break;
+      case ENUM_DEF: break;
       case ID:     analyze_id(node); break;
       case I32: case BOOL: case CHARS: case CHAR: case F32: break;
       case NULL_LIT: break;
@@ -407,8 +434,9 @@ void analyze(Node *node) {
       case AS: analyze(node->left); break;
       case REF: {
          analyze(node->left);
-         if (node->left->token->type != ID)
-         parse_error(node->token, ERR_REF_TO_NON_VARIABLE);
+         Type k = node->left->token->type;
+         if (!includes(k, ID, ACCESS, DOT, 0))
+            parse_error(node->token, ERR_REF_TO_NON_VARIABLE);
          break;
       }
       case IF: case ELIF: case ELSE: case WHILE: case LOOP:
@@ -449,7 +477,9 @@ void analyze(Node *node) {
       }
       case RANGE:  analyze_binop(node); break;
       case DOT:    analyze(node->left); break;
-      case TYPEOF: case SIZEOF: analyze(node->left); break;
+      case TYPEOF: case SIZEOF:
+         if (!is_data_type(node->left->token)) analyze(node->left);
+         break;
       case ARRAY: {
          resolve_struct_type(token);
          for (int i = 0; i < node->children_count; i++)

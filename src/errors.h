@@ -50,6 +50,12 @@
 #define ERR_RETURN_TYPE_MISMATCH \
 	"'%s' returns %s, but this returns %s"
 
+#define ERR_RETURN_NEEDS_REF \
+	"'%s' returns a reference; return `ref x` (or null), not a value"
+
+#define ERR_RETURN_NO_REF \
+	"'%s' returns a value, not a reference; drop the `ref`"
+
 #define ERR_CANNOT_CAST "Cannot cast %s to %s"
 
 #define ERR_LEN_NOT_ARRAY \
@@ -117,6 +123,14 @@
 #define ERR_STRUCT_DUP_FIELD \
 	"Field '%s' is already declared in this struct;" \
 	" rename it or remove the duplicate"
+
+#define ERR_ENUM_EXPECTED_COLON "Expected ':' after enum %s"
+
+#define ERR_ENUM_EMPTY \
+	"Enum %s must declare at least one variant"
+
+#define ERR_ENUM_VALUE_INT \
+	"Enum variant '%s' needs an integer value after '='"
 
 #define ERR_REDECL_VARIABLE "Redeclaration of variable '%s'"
 
@@ -203,6 +217,9 @@
 
 #define ERR_OPERATOR_OUTSIDE_STRUCT \
 	"'operator' may only be declared inside a struct"
+
+#define ERR_PUB_OUTSIDE_STRUCT \
+	"'pub' marks a static method; it may only be used inside a struct"
 
 #define ERR_OPERATOR_EXPECTED \
 	"Expected an operator after 'operator'" \
