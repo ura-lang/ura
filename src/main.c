@@ -1,296 +1,579 @@
-#include "header.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <string.h>
+#include <assert.h>
+#include <ctype.h>
 
-#include "utils/memory.c"
-#include "utils/diagnostics.c"
-#include "frontend/lexer.c"
-#include "frontend/parser.c"
-#include "backend/analyze.c"
-#include "backend/typecheck.c"
-#include "backend/codegen.c"
+#ifndef bool
+#    define bool  int
+#    define true  1
+#    define false 0
+#endif
 
-UraGlobal ura;
+#if defined(__APPLE__)
+#    include <mach-o/dyld.h>
+typedef struct __sFILE *File;
+#elif defined(__linux__)
+typedef struct _IO_FILE *File;
+#endif
 
-void parse_arguments(int argc, char **argv)
-{
-   ura.lib = getenv("URA_LIB");
-   if (!is_dir(ura.lib)) ura.lib = find_ura_lib();
-   ura.output = "exe.out";
-   
-   for (int i = 1; i < argc && !ura.error_count; i++) {
-      char *arg = argv[i];
-#define MATCH(name, field, val) if (strcmp(arg, name) == 0) { field = val; continue; }
-      MATCH("-debug", ura.enable_debug, true);
-      MATCH("-exec",  ura.enable_exec,  true);
-      MATCH("-san",   ura.enable_san,   true);
-      MATCH("-testing", ura.no_color,   true);
-      MATCH("-tree",  ura.enable_tree,  true);
-      MATCH("-ll",    ura.enable_ll,    true);
-      MATCH("-O0", ura.flags, PASSES_O0);   
-      MATCH("-O1", ura.flags, PASSES_O1);
-      MATCH("-O2", ura.flags, PASSES_O2);   
-      MATCH("-O3", ura.flags, PASSES_O3);
-      MATCH("-Os", ura.flags, PASSES_Os);   
-      MATCH("-Oz", ura.flags, PASSES_Oz);
-#undef MATCH
-      if (strcmp(arg, "-o") == 0) {
-         if (i + 1 >= argc) {
-            parse_error(NULL, ERR_MISSING_O_ARG);
-            return;
-         }
-         ura.output = argv[++i];
-      } else if (arg[0] == '-') {
-         parse_error(NULL, "Unknown flag '%s'", arg);
-      } else {
-         size_t n = strlen(arg);
-         bool is_ura = n > 4 && strcmp(arg + n - 4, ".ura") == 0;
-         if (!is_ura) parse_error(NULL, "Invalid file '%s'", arg);
-         else new_source(arg);
-      }
-   }
-   if (ura.error_count) return;
-   if (!ura.sources) parse_error(NULL, ERR_NO_INPUT);
+#define FILE __FILE__
+#define LINE __LINE__
+#define FUNC __func__
+#define TAB  4 /*TODO: to be checked if can be got from some c function*/
+
+#define expand(type, variable) \
+    type *variable;            \
+    long variable##_count;     \
+    long variable##_size;
+
+#define push_back(parent, child)                                              \
+    {                                                                         \
+        if (parent##_size == 0) /* empty */                                   \
+            parent = ura_alloc((parent##_size = 10), sizeof(*parent));        \
+        else if (parent##_count + 1 == parent##_size)                         \
+            parent = realloc(parent, (parent##_size *= 2) * sizeof(*parent)); \
+        parent[parent##_count++] = child;                                     \
+    }
+
+
+typedef struct uraFile uraFile;
+typedef enum Type Type;
+typedef struct Token Token;
+typedef struct Node Node;
+
+int _print(File fp, const char *fmt, va_list args);
+int eprint(char *fmt, ...);
+Node *expr_node(int min_op);
+
+struct uraFile {
+    char *filename;
+    long len;
+    char *content;
+};
+
+// clang-format off
+enum Type {
+    NONE,
+    IDENTIFIER,
+
+    I32,
+
+    LPARENT, RPARENT, DOTS,
+
+    ASSIGN,
+    ADD, SUB, MUL, DIV, MOD,
+
+    FDEC,
+
+    END,
+};
+// clang-format on
+
+struct Token {
+    Type type;
+
+    bool is_dec;
+    long space;
+
+    struct {
+        char *name;
+        // struct {} Fn;
+        struct {
+            long value;
+        } i32;
+    };
+};
+
+struct Node {
+    Token *token;
+
+    Node *left;
+    Node *right;
+
+    expand(Node *, children);
+};
+
+struct {
+    int errors_count;
+    expand(uraFile *, files);
+    expand(Token *, tokens);
+
+    char *curr_content;
+    long exe_pos;
+
+    expand(Node *, nodes);
+} ura;
+
+// MEMORY/ERROR/LOGGING HANDLING
+
+void *ura_alloc(long count, long size) {
+    void *res = calloc(count, size);
+    if (!res) {
+        eprint("ura_alloc failed\n");
+    }
+    return res;
 }
 
-void load_common() {
-   if (!ura.lib) {
-      parse_error(NULL, ERR_NO_STDLIB);
-      return;
-   }
-   char *path   = format("%s/common.ura", ura.lib);
-   int   before = ura.sources_count;
-   new_source(path);
-   free(path);
-   if (ura.error_count || ura.sources_count == before) return;
-   ura.calling_use++;
-   tokenize(0);
-   ura.calling_use--;
+// clang-format off
+const char *to_string(Type type) {
+    char *types[END + 1] = {
+        [IDENTIFIER] = "IDENTIFER",
+        [I32] = "I32",
+
+        [LPARENT] = "LPARENT", [RPARENT] = "LPARENT",
+        [DOTS] = "DOTS",
+
+        [ASSIGN] = "ASSIGN",
+
+        [ADD] = "ADD", [SUB] = "SUB", [MUL] = "MUL", 
+        [DIV] = "DIV", [MOD] = "MOD",
+
+        [FDEC] = "FDEC",
+    
+        [END] = "END",
+    };
+    if (types[type] == NULL)
+        return "UNKNOWN";
+    return types[type];
+}
+// clang-format on
+
+int _print(File fp, const char *fmt, va_list args) {
+    int r = 0;
+    for (int i = 0; fmt[i];) {
+        if (fmt[i] != '%') {
+            r += fprintf(fp, "%c", fmt[i]);
+            i++;
+            continue;
+        }
+
+        int prefix = 0;
+        if (strncmp(fmt + i, "%i", 2) == 0) {
+            prefix = va_arg(args, int);
+            i += 2;
+            // don't continue
+        }
+
+        if (prefix > 0)
+            r += fprintf(fp, "%*s", prefix, "");
+        if (fmt[i] != '%') /* %i used on its own */
+            continue;
+
+#define macro(value, type)                             \
+    if (strncmp(fmt + i, value, strlen(value)) == 0) { \
+        r += fprintf(fp, value, va_arg(args, type));   \
+        i += strlen(value);                            \
+        continue;                                      \
+    }
+
+        macro("%s", char *);
+        macro("%d", int);
+        macro("%f", double); // TODO: to be checked
+#undef macro
+
+        if (strncmp(fmt + i, "%%", 2) == 0) {
+            r += fprintf(fp, "%%");
+            i += 2;
+            continue;
+        }
+        if (strncmp(fmt + i, "%k", 2) == 0) {
+            Token *token = va_arg(args, Token *);
+            r += fprintf(fp, "%s", token ? to_string(token->type) : "(null token)");
+            switch (token->type) {
+            case IDENTIFIER: {
+                r += fprintf(fp, " name (%s)", token->name);
+                break;
+            }
+            case I32: {
+                r += fprintf(fp, " value (%ld)", token->i32.value);
+                break;
+            }
+            default:
+                break;
+            }
+            r += fprintf(fp, " space (%ld)", token->space);
+            i += 2;
+            continue;
+        }
+
+        printf("%s:%d unhandled case %s\n", FILE, LINE, fmt + i);
+        break;
+    }
+    return r;
 }
 
-void tokenize(int default_indent) {
-   if (ura.error_count || !ura.sources) return;
-   Source *prev = ura.current;
-   ura.current  = ura.sources[ura.sources_count - 1];
-   ura.current->loading = true;
-   if (!ura.calling_use) load_common();
-   char *content = ura.current->content;
-   int line = 1;
-   int indent = default_indent;
-   
-   int s = 0;
-   int i = 0;
-   while (content && content[i] && !ura.error_count) {
-      s = i;
-      char c = content[i];
-      if (lex_spaces(content, &i, &line, &indent, default_indent)) continue;
-      if (lex_multi_comment(content, &i, &line)) continue;
-      if (lex_comment(content, &i)) continue;
-      if (lex_chars(content, &i, line, indent)) continue;
-      if (lex_char(content, &i, line, indent)) continue;
-      if (lex_number(content, &i, line, indent)) continue;
-      if (lex_identifier(content, &i, line, indent, default_indent)) continue;
-      if (lex_symbol(content, &i, line, &indent)) continue;
-      tokenize_error(line, i, i + 1, "Unexpected character '%c'", c);
-   }
-   if (!ura.calling_use)
-   {
-      parse_token(line, s, i, END, -1);
-      for(int i = 0; i < ura.tokens_count && ura.enable_debug; i++)
-         debug("token %k\n", ura.tokens[i]);
-   }
-   ura.current->loading = false;
-   ura.current = prev;
+int eprint(char *fmt, ...) {
+    ura.errors_count++;
+    va_list args;
+    va_start(args, fmt);
+    int r = _print(stderr, fmt, args);
+    va_end(args);
+    return r;
 }
+
+int print(char *fmt, ...) {
+    va_list args;
+    va_start(args, fmt);
+    int r = _print(stdout, fmt, args);
+    va_end(args);
+    return r;
+}
+
+char *format(char *fmt, ...) {
+    char *buf = NULL;
+    size_t size = 0;
+    File out = open_memstream(&buf, &size);
+    if (!out) {
+        eprint("format: open_memstream failed");
+        return NULL;
+    }
+
+    va_list ap;
+    va_start(ap, fmt);
+    _print(out, fmt, ap);
+    va_end(ap);
+    fclose(out);
+    return buf;
+}
+
+// TODO: this code needs to be reviewed
+typedef struct NodePrint NodePrint;
+struct NodePrint {
+    expand(Node *, nodes);
+    expand(int, depths);
+};
+
+void print_helper(NodePrint *elems, Node *node, int depth) {
+    if (!node)
+        return;
+
+    push_back(elems->nodes, node);
+    push_back(elems->depths, depth);
+
+    print_helper(elems, node->left, depth + 2);
+    print_helper(elems, node->right, depth + 2);
+    for (long i = 0; i < node->children_count; i++)
+        print_helper(elems, node->children[i], depth + 2);
+}
+
+int still_open(NodePrint *elems, long i, int level) {
+    for (long j = i + 1; j < elems->nodes_count; j++)
+        if (elems->depths[j] <= level)
+            return elems->depths[j] == level;
+    return 0;
+}
+
+void print_node(Node *node) {
+    NodePrint elems = {};
+
+    print_helper(&elems, node, 0);
+
+    for (long i = 0; i < elems.nodes_count; i++) {
+        int depth = elems.depths[i];
+        for (int level = 1; level < depth; level++)
+            print("%s", still_open(&elems, i, level) ? "│ " : "  ");
+        if (depth)
+            print("%s", still_open(&elems, i, depth) ? "├─" : "└─");
+        print("%k\n", elems.nodes[i]->token);
+    }
+
+    free(elems.nodes);
+    free(elems.depths);
+}
+
+// FILE HANDLING
+uraFile *open_file(char *filename) {
+    uraFile *file = ura_alloc(1, sizeof(uraFile));
+    if (file == NULL) {
+        eprint("%s:%d calloc failed\n", FILE, LINE);
+        return NULL;
+    }
+    file->filename = filename;
+    push_back(ura.files, file);
+
+    File fp = fopen(filename, "r");
+    if (fp == NULL) {
+        eprint("%s:%d fopen failed\n", FILE, LINE);
+        return NULL;
+    }
+    // TODO: check those to if they failed
+    fseek(fp, sizeof(char), SEEK_END);
+    file->len = ftell(fp);
+    rewind(fp);
+    file->content = ura_alloc(file->len + 1, sizeof(char));
+    fread(file->content, file->len, sizeof(char), fp);
+    return file;
+}
+
+void close_file(uraFile *file) {
+    free(file->filename);
+    free(file->content);
+}
+
+void free_token(Token *token) {
+    free(token->name);
+    free(token);
+}
+
+void free_node(Node *node) {
+    if (!node)
+        return;
+
+    for (long i = 0; i < node->children_count; i++)
+        free_node(node->children[i]);
+    free(node->children);
+    free_node(node->left);
+    free_node(node->right);
+    free(node);
+}
+
+// TOKENIZE
+Token *new_token(Type type, long space) {
+    Token *new = ura_alloc(1, sizeof(Token));
+    new->type = type;
+    new->space = space;
+    push_back(ura.tokens, new);
+    return new;
+}
+
+Token *parse_token(Type type, long s, long e, long space) {
+    Token *new = new_token(type, (space / TAB + (space % TAB != 0 ? 1 : 0)));
+    new->type = type;
+    switch (type) {
+    case IDENTIFIER: {
+        // if(e - s == 0) break;
+        if (strncmp(ura.curr_content + s, "i32", e - s) == 0) {
+            new->type = I32;
+            new->is_dec = true;
+        } else if (strncmp(ura.curr_content + s, "fn", e - s) == 0) {
+            new->type = FDEC;
+        } else {
+            new->name = ura_alloc(e - s + 1, sizeof(char));
+            strncpy(new->name, ura.curr_content + s, e - s);
+        }
+        break;
+    }
+    case I32: {
+        // TODO: check INT_MIN, INT_MAX boundries
+        new->i32.value = atoi(ura.curr_content + s);
+        break;
+    }
+    default:
+        break;
+    }
+    print("new token %k\n", new);
+    return new;
+}
+
+void tokenize(char *content) {
+    ura.curr_content = content;
+    long s = 0;
+    long e = 0;
+    long space = 0;
+    while (content && content[e]) {
+        s = e;
+        if (isspace(content[e])) {
+            while (content[e] == '\n') {
+                space = 0;
+                e++;
+            }
+            if (content[s] == '\n')
+                s = e - 1;
+            while (isspace(content[e]) && content[e] != '\n') {
+                if (content[s] == '\n')
+                    space++;
+                e++;
+            }
+            continue;
+        }
+
+        while (strncmp(content + s, "//", 2) == 0 && content[e] && content[e] != '\n')
+            e++;
+        if (e != s)
+            continue;
+
+        while (isalpha(content[s]) && (isalnum(content[e]) || content[e] == '_'))
+            e++;
+        if (e != s) // found identifier
+        {
+            parse_token(IDENTIFIER, s, e, space);
+            continue;
+        }
+
+        // bool is_float = false;
+        while (isdigit(content[e]))
+            e++;
+        if (e != s) {
+            parse_token(I32, s, e, space);
+            continue;
+        }
+        // clang-format off
+        struct {
+            char *value;
+            Type type;
+        } specials[] = {
+            {"(", LPARENT}, {")", RPARENT}, {":", DOTS}, 
+            {"+", ADD}, {"-", SUB}, {"*", MUL}, {"/", DIV}, {"%", MOD},
+            {"=", ASSIGN},
+            {NULL, NONE}
+        };
+        // clang-format on
+        for (int i = 0; specials[i].value; i++) {
+            long len = strlen(specials[i].value);
+            if (strncmp(specials[i].value, content + e, len) == 0) {
+                parse_token(specials[i].type, 0, 0, space);
+                e += len;
+            }
+        }
+        if (e != s)
+            continue;
+        eprint("%s:%d handle this case: <%s>\n", FILE, LINE, content + e);
+        break;
+    }
+    parse_token(END, 0, 0, 0);
+}
+
+// ABSTRACT SYNTAX TREE
+Token *find(Type type, ...) {
+    va_list ap;
+    va_start(ap, type);
+    while (type && ura.tokens[ura.exe_pos]) {
+        if (type == ura.tokens[ura.exe_pos]->type)
+            return ura.tokens[ura.exe_pos++];
+        type = va_arg(ap, Type);
+    }
+    return NULL;
+}
+
+bool inside(long space) {
+    return ura.tokens[ura.exe_pos]->space > space && ura.errors_count == 0;
+}
+
+Token *peek(int index) {
+    if (ura.exe_pos + index > ura.tokens_count) {
+        eprint("%s:%d index out of range\n", FILE, LINE);
+        return NULL;
+    }
+    return ura.tokens[ura.exe_pos + index];
+}
+
+Token *expect(Type type) {
+    return NULL;
+}
+
+Token *next() { // TODO: protect if next is END, don't advanced
+    Token *token = peek(0);
+    ura.exe_pos++;
+    return token;
+}
+
+Node *new_node(Token *token) {
+    Node *new = ura_alloc(1, sizeof(Node));
+    new->token = token;
+    print("new node %k\n", new->token);
+    return new;
+}
+
+Node *prime_node() {
+    Token *token = next();
+    Node *node = NULL;
+    switch (token->type) {
+    case I32:
+    case IDENTIFIER: {
+        return new_node(token);
+    }
+    case FDEC: {
+        node = new_node(token);
+        if (peek(0)->type != IDENTIFIER) {
+            eprint("Expected identifer after fn\n");
+            free_node(node);
+            return NULL;
+        }
+        node->token->name = strdup(next()->name);
+
+        if (next()->type != LPARENT)
+            eprint("Expected ( after function declaration\n");
+        if (next()->type != RPARENT)
+            eprint("Expected ) after function declaration\n");
+
+        if (next()->type != DOTS)
+            eprint("Expected : after function declaration\n");
+
+        while (inside(node->token->space)) {
+            push_back(node->children, expr_node(0));
+        }
+        return node;
+    }
+    case LPARENT: {
+        next(); // skip (
+        node = expr_node(0);
+        if (next()->type != RPARENT)
+            eprint("Expected )\n");
+        return node;
+    }
+    default: { // TODO: replace this with unexpected token
+        eprint("%s:%d handle this case %s\n", FILE, LINE, to_string(token->type));
+        break;
+    }
+    }
+    return NULL;
+}
+
+Node *expr_node(int min_op) {
+    Node *left = prime_node();
+    while (true) {
+        // clang-format off
+        int prec[END + 1] = {
+            [ASSIGN] = 1,
+            [ADD] = 10, [SUB] = 10, 
+            [MUL] = 11, [DIV] = 11, [MOD] = 11,
+        };
+        // clang-format on
+        Type type = peek(0)->type;
+        // if(type == END) break;
+        int op = prec[type];
+        if (op <= min_op)
+            break;
+        Node *node = new_node(next());
+        node->left = left;
+        node->right = expr_node(op);
+
+        left = node;
+    }
+    return left;
+}
+
 
 void generate_ast() {
-   if(ura.error_count) return;
-   Node *head = new_node(new_token(ID, -TAB));
-   ura.head = head;
-   enter_scope(head);
-   while (!find(END, 0)) {
-      int before = ura.error_count;
-      Node *child = expr_node(0);
-      if (ura.error_count > before) {
-         parser_recover(0);
-         if (ura.error_count > ura.max_errors) break;
-         continue;
-      }
-      resize_array(head->children, Node *);
-      head->children[head->children_count++] = child;
-      // TODO: only function declarations and
-      // struct declaration are allowed here
-   }
-   if (ura.error_count > 0 || !ura.enable_debug) return;
-	debug(GREEN("===========================================\n"));
-	debug(GREEN("AFTER PARSING\n"));
-	debug(GREEN("===========================================\n"));
-	for (int i = 0; i < head->children_count; i++)
-		pnode(head->children[i], "");
+    if (ura.errors_count)
+        return;
+    while (!find(END, 0) && !ura.errors_count) {
+        Node *child = expr_node(0);
+        push_back(ura.nodes, child);
+    }
 }
 
-void declare_module_members(Node *m) {
-   for (int i = 0; i < m->children_count; i++)
-      if (m->children[i]->token->type == STRUCT_DEF)
-         declare_struct(m->children[i]);
-   for (int i = 0; i < m->children_count; i++)
-      if (m->children[i]->token->type == ENUM_DEF)
-         declare_enum(m->children[i]);
-   for (int i = 0; i < m->children_count; i++)
-      if (m->children[i]->token->type == FDEC)
-         declare_function(m->children[i]);
-   for (int i = 0; i < m->children_count; i++)
-      if (m->children[i]->token->type == MODULE)
-         declare_module_members(m->children[i]);
-}
+/*
+TODO:
+    + ast
+    + print ast
+*/
 
-void generate_ir() {
-   if(ura.error_count || !ura.head) return;
-   for (int i = 0; i < ura.head->children_count; i++)
-      if (ura.head->children[i]->token->type == STRUCT_DEF)
-         declare_struct(ura.head->children[i]);
-   for (int i = 0; i < ura.head->children_count; i++)
-      if (ura.head->children[i]->token->type == ENUM_DEF)
-         declare_enum(ura.head->children[i]);
-   for (int i = 0; i < ura.head->children_count; i++)
-      if (ura.head->children[i]->token->type == FDEC)
-         declare_function(ura.head->children[i]);
-   for (int i = 0; i < ura.head->children_count; i++) {
-      Token *global = global_decl(ura.head->children[i]);
-      if (!global) continue;
-      global->is_global = true;
-      declare_variable(global);
-   }
-   for (int i = 0; i < ura.head->children_count; i++)
-      if (ura.head->children[i]->token->type == MODULE)
-         declare_module_members(ura.head->children[i]);
-   for (int i = 0; i < ura.head->children_count; i++)
-      analyze(ura.head->children[i]);
-   for (int i = 0; i < ura.head->children_count; i++)
-      type_check(ura.head->children[i]);
-   if (!ura.enable_tree) return;
-   print_ast(ura.head);
-}
-
-void generate_asm() {
-   if (ura.error_count || !ura.head) return;
-   setup_paths(ura.sources[0]->filename);
-   init_module(ura.output);
-   for (int i = 0; i < ura.head->children_count; i++)
-      if (program_throws(ura.head->children[i])) {
-         ura.uses_exceptions = true;
-         break;
-      }
-   for (int i = 0; i < ura.head->children_count; i++) {
-      Token *global = global_decl(ura.head->children[i]);
-      if (global) llvm_global(global);
-   }
-   for (int i = 0; i < ura.head->children_count; i++)
-      if (!global_decl(ura.head->children[i]))
-         code_gen(ura.head->children[i]);
-   finalize_module(ura.ll_path);
-}
-
-void run_linker(char **argv) {
-   pid_t pid = fork();
-   if (pid < 0) return;
-   if (pid == 0) {
-      int devnull = open("/dev/null", O_WRONLY);
-      if (devnull >= 0) {
-         dup2(devnull, STDERR_FILENO);
-         close(devnull);
-      }
-      execvp(argv[0], argv);
-      _exit(127);
-   }
-   int status = 0;
-   waitpid(pid, &status, 0);
-}
-
-void compile_executable() {
-   if (ura.error_count || !ura.head) return;
-
-   fprintf(stderr, CYAN("%-9s") " " BLUE("%s (%s)") "\n", 
-         "Compiling", ura.base, ura.sources[0]->filename);
-   char *cc = ura.enable_san ? "/usr/bin/clang" : "clang";
-   char *argv[12];
-   int   n = 0;
-   argv[n++] = cc;
-   if (ura.enable_san) {
-      argv[n++] = "-fsanitize=address,undefined";
-      argv[n++] = "-fno-omit-frame-pointer";
-      argv[n++] = "-g";
-   }
-   argv[n++] = ura.ll_path;
-   argv[n++] = "-o";
-   argv[n++] = ura.output;
-   argv[n]   = NULL;
-   run_linker(argv);
-   if (!ura.enable_exec) return;
-   char *opt = ura.flags ? "optimized" : "unoptimized";
-   char *tag = ura.enable_san ? " + sanitized" : "";
-   fprintf(stderr, CYAN("%-9s") " \033[2m[%s%s]\033[0m in %.2fs\n",
-           "Finished", opt, tag, clock_now() - ura.time_start);
-}
-
-void run_executable() {
-   if (!ura.enable_exec || ura.error_count || !ura.head) return;
-   char  *run = strchr(ura.output, '/') ? ura.output : format("./%s", ura.output);
-   fprintf(stderr, CYAN("%-9s") " " BLUE("%s") "\n", "Running", run);
-   double start = clock_now();
-   pid_t  pid = fork();
-   if (pid == 0) {
-      execl(run, run, NULL);
-      _exit(127);
-   }
-   if (pid < 0) return;
-   int status = 0;
-   waitpid(pid, &status, 0);
-   double exec = clock_now() - start;
-   if (WIFSIGNALED(status))
-      fprintf(stderr, RED("%-9s") " %s (signal %d) in %.2fs\n",
-              "\nCrashed", signal_name(WTERMSIG(status)), WTERMSIG(status), exec);
-   else
-      fprintf(stderr, CYAN("%-9s") " with code %d in %.2fs\n",
-              "\nExited", WEXITSTATUS(status), exec);
-}
-
-void detect_platform() {
-   static char *macos_aliases[]   = { "macos", "darwin", "unix", 0 };
-   static char *linux_aliases[]   = { "linux", "unix", 0 };
-   static char *windows_aliases[] = { "windows", 0 };
-   static char *no_platform[]     = { 0 };
-   char *triple = LLVMGetDefaultTargetTriple();
-   if (strstr(triple, "darwin") || strstr(triple, "apple"))
-      ura.platform = macos_aliases;
-   else if (strstr(triple, "linux"))
-      ura.platform = linux_aliases;
-   else if (strstr(triple, "windows") || strstr(triple, "win32"))
-      ura.platform = windows_aliases;
-   else
-      ura.platform = no_platform;
-   LLVMDisposeMessage(triple);
-}
-
-int main(int argc, char**argv) {
-   ura.time_start = clock_now();
-   ura.max_errors = 20;
-   ura.enable_debug = false;
-   parse_arguments(argc, argv);
-   detect_platform();
-#if TOKENIZE
-   tokenize(0);
-   preprocess();
-#endif
-#if AST
-   generate_ast();
-#endif
-#if IR
-   generate_ir();
-#endif
-#if ASM
-   generate_asm();
-   compile_executable();
-   run_executable();
-#endif
-   free_memory();
-   return ura.error_count != 0;
+int main() {
+    uraFile *file = open_file(strdup("./file.ura"));
+    print("============Tokenize============\n");
+    tokenize(file->content);
+    print("============AST=================\n");
+    generate_ast();
+    print("=========PRINT AST==============\n");
+    for (long i = 0; i < ura.nodes_count; i++)
+        print_node(ura.nodes[i]);
+    print("============Cleaning============\n");
+    for (long i = 0; i < ura.nodes_count; i++)
+        free_node(ura.nodes[i]);
+    for (long i = 0; i < ura.tokens_count; i++)
+        free_token(ura.tokens[i]);
+    close_file(file);
 }
