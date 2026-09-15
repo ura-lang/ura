@@ -2,7 +2,10 @@
 
 
 fn main() i32:
-    a i32 = 10
-    b i32 = 11
-    c b1 = a != b
-    return c
+    a i32 = 0
+    while a < 10:
+        if a == 3:
+            a = a + 2
+            continue
+        a = a + 1
+    return a
