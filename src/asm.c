@@ -13,9 +13,11 @@ void asm_init(char *name) {
     LLVMSetTarget(ura.module, triple);
     Target target;
     if (!LLVMGetTargetFromTriple(triple, &target, NULL)) {
-        TargetMachine machine =
-            LLVMCreateTargetMachine(target, triple, "", "", LLVMCodeGenLevelDefault,
-                                    LLVMRelocDefault, LLVMCodeModelDefault);
+        CodeGenOptLevel level = CodeGenLevelDefault;
+        RelocMode reloc = RelocDefault;
+        CodeModel model = CodeModelDefault;
+        TargetMachine machine;
+        machine = LLVMCreateTargetMachine(target, triple, "", "", level, reloc, model);
         TargetData layout = LLVMCreateTargetDataLayout(machine);
         LLVMSetModuleDataLayout(ura.module, layout);
         LLVMDisposeTargetData(layout);
@@ -79,7 +81,7 @@ TypeRef get_data_type(Node *type) {
     // assert(type->token);
     if (type->token->type == CHARS)
         return LLVMPointerType(get_llvm_type(I8), 0);
-    if (type->token->type == REF)
+    if (includes(type->token->type, REF, ARRAY, 0))
         return LLVMPointerType(get_data_type(type->left), 0);
     if (type->token->type == STRUCT_DEC)
         return type->token->llvm.type;
@@ -97,11 +99,16 @@ Value create_value(Node *node) {
     Token *token = node->token;
     if (token->type == CHARS)
         return LLVMBuildGlobalStringPtr(ura.builder, token->chars.value, "str");
+    if (token->type == NULL_) {
+        TypeRef i8_ptr = LLVMPointerType(get_llvm_type(I8), 0);
+        TypeRef type = node->left ? get_data_type(node->left) : i8_ptr;
+        return LLVMConstPointerNull(type);
+    }
     TypeRef llvm_type = get_llvm_type(token->type);
     // if (token->is_ref)
     //     llvm_type = LLVMPointerType(llvm_type, 0);
     // clang-format off
-    switch (token->type) { 
+    switch (token->type) {
     case BOOL:  return LLVMConstInt(llvm_type, token->b1.value, 0);
     case I8:    return LLVMConstInt(llvm_type, token->i8.value, 0);
     case I32:   return LLVMConstInt(llvm_type, token->i32.value, 0);
@@ -116,11 +123,11 @@ Value create_value(Node *node) {
 
 // node is VAR_LOAD: its left is the VAR that own the storage
 Value create_load(Node *node) {
-    Token *var = node->left->token;
-    return LLVMBuildLoad2(ura.builder, // clang-format off
-                          LLVMGetElementType(LLVMTypeOf(var->llvm.elem)),
-                          var->llvm.elem,
-                          var->name); // clang-format on
+    Value ptr = address_of(node);
+    TypeRef type = LLVMGetElementType(LLVMTypeOf(ptr));
+    Token *token = node->token;
+    char *name = token->asm_name ? token->asm_name : token->name;
+    return LLVMBuildLoad2(ura.builder, type, ptr, name ? name : "");
 }
 
 void create_struct(Node *node) {
@@ -129,81 +136,61 @@ void create_struct(Node *node) {
     assert(token->llvm.type != NULL);
     // TODO: protect when struct has no attributes
     TypeRef *attrs = ura_alloc(node->children_count, sizeof(TypeRef));
-    size_t j = 0;
+    size_t count = 0;
     for (size_t i = 0; i < node->children_count; i++) {
         Node *child = node->children[i];
-        if (!includes(child->token->type, VAR_DEC))
+        if (!includes(child->token->type, VAR_DEC, 0))
             continue;
-        attrs[j++] = get_data_type(child->left->left);
+        attrs[count++] = get_data_type(child->left->left);
     }
-    LLVMStructSetBody(token->llvm.type, attrs, j, 0);
-    free(attrs);
+    LLVMStructSetBody(token->llvm.type, attrs, count, 0);
 }
 
-// void create_struct_body(Node *node) {
-// }
 
-// node is DREF: its left already hold the address to read through
-Value create_dref(Node *node) {
-    Value ptr = node->token->llvm.elem;
-    return LLVMBuildLoad2(ura.builder, // clang-format off
-                          LLVMGetElementType(LLVMTypeOf(ptr)),
-                          ptr,
-                          "dref"); // clang-format on
+Value create_array(Node *node) {
+    size_t count = node->children_count;
+    TypeRef elem = get_data_type(node->left->left);
+
+    TypeRef type = LLVMArrayType(elem, count);
+    TypeRef i32 = get_llvm_type(I32);
+    Value array = LLVMBuildAlloca(ura.builder, type, "array");
+    Value zero[] = { LLVMConstInt(i32, 0, 0), LLVMConstInt(i32, 0, 0) };
+    Value first = LLVMBuildInBoundsGEP2(ura.builder, type, array, zero, 2, "");
+    for (size_t i = 0; i < count; i++) {
+        Value index = LLVMConstInt(i32, i, 0);
+        Value ptr = LLVMBuildInBoundsGEP2(ura.builder, elem, first, &index, 1, "");
+        Value value = node->children[i]->token->llvm.elem;
+        LLVMBuildStore(ura.builder, value, ptr);
+    }
+    return first;
 }
 
 // TODO: add a flag to define if it's float or unsigned or something
-Value create_math_op(Node *node) {
+Value create_bin_op(Node *node) {
     // TODO: handle unsigned types
-    LLVMOpcode ops[] = {
-        [ADD] = LLVMAdd,  [SUB] = LLVMSub,  [MUL] = LLVMMul,
-        [DIV] = LLVMSDiv, [MOD] = LLVMSRem, [END] = 0,
-        // [DIV] = LLVMUDiv, unsigned div
-        // [MOD] = LLVMSRem, unsigned Mod
+    // clang-format off
+    LLVMOpcode opcodes[END + 1] = {
+        [ADD] = LLVMAdd,  [SUB] = LLVMSub, [MUL] = LLVMMul, [DIV] = LLVMSDiv,
+        [MOD] = LLVMSRem, [AND] = LLVMAnd, [OR] = LLVMOr,
     };
-
-    LLVMOpcode op = ops[node->token->type];
-    if (op == 0) {
-        eprint("unknown operation\n");
-        exit(1);
-    }
-
-    const char *name = to_string(node->token->type);
-    return LLVMBuildBinOp(ura.builder, op, node->left->token->llvm.elem,
-                          node->right->token->llvm.elem, name);
-}
-
-Value create_comparision_op(Node *node) {
-    // TODO: handle unsigned types
-    LLVMIntPredicate ops[] = {
-        [GT] = LLVMIntSGT, [LT] = LLVMIntSLT, [GE] = LLVMIntSGE, [LE] = LLVMIntSLE,
-        [EQ] = LLVMIntEQ,  [NQ] = LLVMIntNE,  [END] = 0,
+    LLVMIntPredicate predicates[END + 1] = {
+        [GT] = LLVMIntSGT, [LT] = LLVMIntSLT, [GE] = LLVMIntSGE,
+        [LE] = LLVMIntSLE, [EQ] = LLVMIntEQ,  [NQ] = LLVMIntNE,
     };
+    // clang-format on
 
-    LLVMIntPredicate op = ops[node->token->type];
-    if (op == 0) {
-        eprint("unknown operation\n");
-        exit(1);
-    }
-
-    const char *name = to_string(node->token->type);
-    return LLVMBuildICmp(ura.builder, op, node->left->token->llvm.elem,
-                         node->right->token->llvm.elem, name);
+    Type type = node->token->type;
+    const char *name = to_string(type);
+    Value left = node->left->token->llvm.elem;
+    Value right = node->right->token->llvm.elem;
+    if (opcodes[type])
+        return LLVMBuildBinOp(ura.builder, opcodes[type], left, right, name);
+    if (predicates[type])
+        return LLVMBuildICmp(ura.builder, predicates[type], left, right, name);
+    eprint("unknown operation %t\n", type);
+    exit(1);
 }
 
-Value create_logic_op(Node *node) {
-    LLVMOpcode ops[] = { [AND] = LLVMAnd, [OR] = LLVMOr };
-
-    LLVMOpcode op = ops[node->token->type];
-    if (op == 0) {
-        eprint("unknown operation\n");
-        exit(1);
-    }
-
-    const char *name = to_string(node->token->type);
-    return LLVMBuildBinOp(ura.builder, op, node->left->token->llvm.elem,
-                          node->right->token->llvm.elem, name);
-}
 
 Value address_of(Node *node) {
     switch (node->token->type) { // clang-format off
@@ -211,13 +198,19 @@ Value address_of(Node *node) {
     case VAR_LOAD: return node->left->token->llvm.elem;
     case DOT: {
         Value ptr = address_of(node->left); // address of struct, not its value
-        return LLVMBuildStructGEP2(ura.builder,
-                                   // type pointer to struct
-                                   LLVMGetElementType(LLVMTypeOf(ptr)),
-                                   ptr,
-                                   // attribute index
-                                   node->right->token->i32.value,
-                                   node->right->token->name);
+        TypeRef type = LLVMGetElementType(LLVMTypeOf(ptr));
+        Token *attr = node->right->token;
+        unsigned index = attr->i32.value;
+        char *name = node->token->asm_name;
+        return LLVMBuildStructGEP2(ura.builder, type, ptr, index, name);
+    }
+    case ACCESS: {
+        code_gen(node->left);
+        code_gen(node->right);
+        Value ptr = node->left->token->llvm.elem;
+        TypeRef type = LLVMGetElementType(LLVMTypeOf(ptr));
+        Value index = node->right->token->llvm.elem;
+        return LLVMBuildInBoundsGEP2(ura.builder, type, ptr, &index, 1, "");
     }
     case DREF: {
         code_gen(node->left); // TODO: to be checked, I don't like it here
@@ -230,16 +223,6 @@ Value address_of(Node *node) {
     }
     } // clang-format on
     return NULL;
-}
-
-
-Value create_attr(Node *node) {
-    Value ptr = address_of(node);
-    return LLVMBuildLoad2(ura.builder, // clang-format off
-                          // type pointer to struct
-                          LLVMGetElementType(LLVMTypeOf(ptr)),
-                          ptr, 
-                          node->right->token->name); // clang-format on
 }
 
 Value create_assign(Node *left, Node *right) {
@@ -260,21 +243,19 @@ void create_function(Node *node) {
         args = ura_alloc(node->left->children_count, sizeof(TypeRef));
         for (size_t i = 0; i < args_count; i++) {
             Node *type = node->left->children[i]->left->left;
-            if (type->token->type == STRUCT_DEC)
-                args[i] = type->token->llvm.type;
-            else
-                args[i] = get_data_type(type);
+
+            args[i] = get_data_type(type);
         }
     }
     // TODO: set args count, set if function is variadic or not
     token->llvm.type = LLVMFunctionType(ret, args, args_count, token->is_variadic);
     char *name = token->asm_name ? token->asm_name : token->name;
     token->llvm.elem = LLVMAddFunction(ura.module, name, token->llvm.type);
-    free(args);
 }
 
 void create_entry(Node *node) {
-    Bloc bloc = LLVMAppendBasicBlockInContext(ura.context, node->token->llvm.elem, "entry");
+    Value fn = node->token->llvm.elem;
+    Bloc bloc = LLVMAppendBasicBlockInContext(ura.context, fn, "entry");
     LLVMPositionBuilderAtEnd(ura.builder, bloc);
 }
 
@@ -299,17 +280,16 @@ Value create_function_call(Node *node) {
             args[i] = node->left->children[i]->token->llvm.elem;
         }
     }
-    Value res = LLVMBuildCall2(ura.builder, // clang-format off
-                               fdec->llvm.type, 
-                               fdec->llvm.elem, 
-                               args, args_count,
-                               node->right->right ? node->token->name : "");
-                                            // clang-format on
-    free(args);
+    TypeRef type = fdec->llvm.type;
+    Value fn = fdec->llvm.elem;
+    char *name = node->right->right ? node->token->name : "";
+    Value res = LLVMBuildCall2(ura.builder, type, fn, args, args_count, name);
     return res;
 }
 
 Value create_return(Node *node) {
+    if (!node)
+        return LLVMBuildRetVoid(ura.builder);
     return LLVMBuildRet(ura.builder, node->token->llvm.elem);
 }
 

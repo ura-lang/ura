@@ -23,7 +23,8 @@ typedef enum Type Type;
 typedef struct Token Token;
 typedef struct Node Node;
 typedef struct Ura Ura;
-
+typedef struct Arena Arena;
+typedef struct NodePrint NodePrint;
 
 // begin LLVM code
 #include <llvm-c/Analysis.h>
@@ -57,6 +58,9 @@ typedef LLVMValueRef Value;
 typedef LLVMTargetDataRef TargetData;
 typedef LLVMTargetRef Target;
 typedef LLVMTargetMachineRef TargetMachine;
+typedef LLVMCodeGenOptLevel CodeGenOptLevel;
+typedef LLVMRelocMode RelocMode;
+typedef LLVMCodeModel CodeModel;
 typedef LLVMTypeKind TypeKind;
 typedef LLVMAttributeRef AttributeRef;
 typedef LLVMMetadataRef MetadataRef;
@@ -65,13 +69,17 @@ typedef LLVMErrorRef Error;
 typedef LLVMPassBuilderOptionsRef PassBuilderOptions;
 #endif
 
-#define PointerType  LLVMPointerTypeKind
-#define IntegerType  LLVMIntegerTypeKind
-#define FloatType    LLVMFloatTypeKind
-#define DoubleType   LLVMDoubleTypeKind
-#define VoidType     LLVMVoidTypeKind
-#define FunctionType LLVMFunctionTypeKind
-#define StructType   LLVMStructTypeKind
+#define PointerType         LLVMPointerTypeKind
+#define IntegerType         LLVMIntegerTypeKind
+#define FloatType           LLVMFloatTypeKind
+#define DoubleType          LLVMDoubleTypeKind
+#define VoidType            LLVMVoidTypeKind
+#define FunctionType        LLVMFunctionTypeKind
+#define StructType          LLVMStructTypeKind
+
+#define CodeGenLevelDefault LLVMCodeGenLevelDefault
+#define RelocDefault        LLVMRelocDefault
+#define CodeModelDefault    LLVMCodeModelDefault
 
 typedef struct ASM ASM;
 struct ASM {
@@ -97,13 +105,8 @@ Value create_variable(Node *node);
 Value create_value(Node *node);
 Value create_load(Node *node);
 void create_struct(Node *node);
-void create_struct_body(Node *node);
-Value create_dref(Node *node);
-Value create_math_op(Node *node);
-Value create_comparision_op(Node *node);
-Value create_logic_op(Node *node);
+Value create_bin_op(Node *node);
 Value address_of(Node *node);
-Value create_attr(Node *node);
 Value create_assign(Node *left, Node *right);
 void create_function(Node *node);
 void create_entry(Node *node);
@@ -119,7 +122,7 @@ void create_jmp_out(Bloc bloc);
 void create_jmp(Bloc bloc);
 void create_at(Bloc bloc);
 void create_last_label(Bloc bloc);
-Value create_attr(Node *node);
+Value create_array(Node *node);
 // end LLVM code
 
 #ifndef bool
@@ -145,6 +148,7 @@ typedef struct _IO_FILE *File;
 #define GREEN(fmt) BOLD "\033[0;32m" fmt RESET
 #define RED(fmt)   BOLD "\033[0;31m" fmt RESET
 #define CYAN(fmt)  BOLD "\033[0;36m" fmt RESET
+#define DIM(fmt)   "\033[2m" fmt RESET
 // #define BLUE(fmt)  BOLD "\033[34m" fmt RESET
 // #define YELLOW(fmt) BOLD "\033[0;33m" fmt RESET
 
@@ -153,16 +157,20 @@ typedef struct _IO_FILE *File;
     size_t variable##_count;   \
     size_t variable##_size;
 
-#define push_back(parent, child)                                              \
-    {                                                                         \
-        if (parent##_size == 0) /* empty */                                   \
-            parent = ura_alloc((parent##_size = 10), sizeof(*parent));        \
-        else if (parent##_count + 1 == parent##_size)                         \
-            parent = realloc(parent, (parent##_size *= 2) * sizeof(*parent)); \
-        parent[parent##_count++] = child;                                     \
+#define push_back(parent, child)                                          \
+    {                                                                     \
+        if (parent##_size == 0) /* empty */                               \
+            parent = ura_alloc((parent##_size = 10), sizeof(*parent));    \
+        else if (parent##_count + 1 == parent##_size) {                   \
+            void *tmp = ura_alloc((parent##_size *= 2), sizeof(*parent)); \
+            memcpy(tmp, parent, (parent##_count * sizeof(*parent)));      \
+            parent = tmp;                                                 \
+        }                                                                 \
+        parent[parent##_count++] = child;                                 \
     }
 
-#define eprint(...) _eprint(FILE, FUNC, LINE, __VA_ARGS__)
+#define eprint(...)          _eprint(FILE, FUNC, LINE, __VA_ARGS__)
+#define error_at(token, ...) _error_at(FILE, FUNC, LINE, token, __VA_ARGS__)
 
 struct uraFile {
     char *name;
@@ -177,18 +185,22 @@ struct uraFile {
 // clang-format off
 enum Type {
     NONE,
-    IDENTIFIER,
+    ERR,
+    ID,
 
     VAR_DEC, VAR, VAR_LOAD,
 
     VOID, BOOL, I8, I32, CHARS,
     REF,
+    NULL_,
 
     STRUCT_DEC, DOT, ATTR,
 
     OWN, DREF,
 
     LPARENT, RPARENT, DOTS, COMA,
+    LBRACK, RBRACK,
+    ARRAY, ARRAY_LIT, ACCESS,
 
     ASSIGN,
     ADD_ASSIGN, SUB_ASSIGN, MUL_ASSIGN, DIV_ASSIGN, MOD_ASSIGN,
@@ -215,6 +227,8 @@ struct Token {
     bool is_type;
     bool is_variadic;
     size_t space;
+    size_t line;
+    size_t s, e;
 
     ASM llvm;
 
@@ -247,10 +261,32 @@ struct Node {
     expand(Node *, children);
 };
 
+struct Arena {
+    unsigned char *buf;
+    size_t size;
+    size_t used;
+    Arena *next;
+};
+
+struct NodePrint {
+    expand(Node *, nodes);
+    expand(int, depths);
+};
+
 void *ura_alloc(size_t count, size_t size);
 const char *to_string(Type type);
 int _print(File fp, const char *fmt, va_list args);
 int _eprint(char *file, const char *func, int line, char *fmt, ...);
+void _error_at(char *file, const char *func, int line, Token *token, char *fmt, ...);
+void help(char *fmt, ...);
+void diag_flush(void);
+void report_bad_call(Node *call);
+Node *find_by_type(Type type, char *name);
+Node *find_in_children(Node *parent, Type type, char *name);
+Node *type_of(Node *node);
+bool check_type(Node *expected, Node *value, bool report);
+void check_condition(Node *cond);
+Node *recover(Token *start);
 int print(char *fmt, ...);
 bool includes(Type to_find, ...);
 Node *prime_node(void);
@@ -258,10 +294,13 @@ Node *expr_node(int min_op);
 void enter_scope(Node *node);
 void exit_scope(void);
 void code_gen(Node *node);
-void print_nodes(char *text) ;
+void print_nodes(char *text);
 
 struct Ura {
     int errors_count;
+    char *error_file;
+    const char *error_func;
+    int error_line;
     expand(uraFile *, files);
     expand(Token *, tokens);
     expand(Node *, nodes);
@@ -269,6 +308,8 @@ struct Ura {
     Node *scope;
 
     char *curr_content;
+    uraFile *curr_file;
+    size_t curr_line;
     size_t exe_pos;
 
     Node *ast;
@@ -277,6 +318,12 @@ struct Ura {
     Module module;
     Builder builder;
     char *exec;
+
+    Arena *arena_head;
+    Arena *arena_curr;
+    size_t arena_index;
+
+    size_t heap_size;
 };
 
 extern Ura ura;

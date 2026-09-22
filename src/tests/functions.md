@@ -11,6 +11,8 @@
 - 007 — proto function
 - 008 — proto variadic function
 - 009 — overloaded function
+- 010 — bare return in a void function
+- 011 — multi line string
 
 ---
 
@@ -208,8 +210,8 @@ entry:
   %same = call i32* @same(i32* %a)
   store i32* %same, i32** %q, align 8
   %q1 = load i32*, i32** %q, align 8
-  %dref = load i32, i32* %q1, align 4
-  ret i32 %dref
+  %q.dref = load i32, i32* %q1, align 4
+  ret i32 %q.dref
 }
 ```
 
@@ -246,15 +248,15 @@ entry:
   store i32* %1, i32** %y, align 8
   %t = alloca i32, align 4
   %x1 = load i32*, i32** %x, align 8
-  %dref = load i32, i32* %x1, align 4
-  store i32 %dref, i32* %t, align 4
+  %x.dref = load i32, i32* %x1, align 4
+  store i32 %x.dref, i32* %t, align 4
   %y2 = load i32*, i32** %y, align 8
-  %dref3 = load i32, i32* %y2, align 4
-  %x4 = load i32*, i32** %x, align 8
-  store i32 %dref3, i32* %x4, align 4
-  %t5 = load i32, i32* %t, align 4
-  %y6 = load i32*, i32** %y, align 8
-  store i32 %t5, i32* %y6, align 4
+  %y.dref = load i32, i32* %y2, align 4
+  %x3 = load i32*, i32** %x, align 8
+  store i32 %y.dref, i32* %x3, align 4
+  %t4 = load i32, i32* %t, align 4
+  %y5 = load i32*, i32** %y, align 8
+  store i32 %t4, i32* %y5, align 4
   ret void
 }
 
@@ -393,5 +395,100 @@ entry:
   call void @show.1(i8* getelementptr inbounds ([3 x i8], [3 x i8]* @str.3, i32 0, i32 0))
   ret i32 0
 }
+```
+
+---
+
+## 010 — bare return in a void function
+
+```ura
+fn foo(a i32):
+   return
+
+fn foo(a b1):
+   return
+
+fn main() i32:
+   foo(1)
+   foo(True)
+   return 7
+```
+
+### llvm ir
+
+```llvm
+; ModuleID = 'ura-module'
+source_filename = "ura-module"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
+target triple = "x86_64-pc-linux-gnu"
+
+define void @foo(i32 %0) {
+entry:
+  %a = alloca i32, align 4
+  store i32 %0, i32* %a, align 4
+  ret void
+}
+
+define void @foo.1(i1 %0) {
+entry:
+  %a = alloca i1, align 1
+  store i1 %0, i1* %a, align 1
+  ret void
+}
+
+define i32 @main() {
+entry:
+  call void @foo(i32 1)
+  call void @foo.1(i1 true)
+  ret i32 7
+}
+```
+
+---
+
+## 011 — multi line string
+
+```ura
+fn foo(ptr i32):
+
+fn main() i32:
+   a i32 = 10
+   foo(a)
+   output(
+        "hello "
+        "world",
+        12, "\n")
+```
+
+### llvm ir
+
+```llvm
+; ModuleID = 'ura-module'
+source_filename = "ura-module"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
+target triple = "x86_64-pc-linux-gnu"
+
+@str = private unnamed_addr constant [7 x i8] c"%s%d%s\00", align 1
+@str.1 = private unnamed_addr constant [12 x i8] c"hello world\00", align 1
+@str.2 = private unnamed_addr constant [2 x i8] c"\0A\00", align 1
+
+define void @foo(i32 %0) {
+entry:
+  %ptr = alloca i32, align 4
+  store i32 %0, i32* %ptr, align 4
+  ret void
+}
+
+define i32 @main() {
+entry:
+  %a = alloca i32, align 4
+  store i32 10, i32* %a, align 4
+  %a1 = load i32, i32* %a, align 4
+  call void @foo(i32 %a1)
+  call void (i8*, ...) @printf(i8* getelementptr inbounds ([7 x i8], [7 x i8]* @str, i32 0, i32 0), i8* getelementptr inbounds ([12 x i8], [12 x i8]* @str.1, i32 0, i32 0), i32 12, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @str.2, i32 0, i32 0))
+  ret i32 0
+}
+
+declare void @printf(i8*, ...)
 ```
 
