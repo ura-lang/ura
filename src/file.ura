@@ -1,10 +1,5 @@
 
 
-struct Array:
+fn main():
    
 
-fn main() i32:
-   // str char[] = "abcd"
-   // arr i32[] = [1, 2, 3]
-   output("f")
-   // return 0
