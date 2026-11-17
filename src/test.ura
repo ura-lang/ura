@@ -1,20 +1,22 @@
-struct Point:
+struct Vec:
     x i32
     y i32
 
-struct Rect:
-    min Point
-    max Point
-
-fn origin() Point:
-    return {x: 0, y: 0}
+    operator + (e Vec) Vec:
+        r Vec = {
+            x: self.x + e.x,
+            y: self.y + e.y,
+        }
+        return r
 
 fn main() i32:
-    p Point = {x: 10, y: 11}
-    q Point = {x: 3}
-    r Rect = {
-        max: {x: 5, y: 10},
-        min: {x: 1, y: 2},
+    a Vec = {
+        x: 1,
+        y: 1
     }
-    o Point = origin()
-    return p.x + p.y + q.x + q.y + r.min.x + r.min.y + r.max.x + r.max.y + o.x
+    b Vec = {
+        x: 2,
+        y: 2
+    }
+    c Vec = a + b
+    output(c.x, " ", c.y, "\n")

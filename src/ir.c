@@ -9,6 +9,7 @@
 #include <ctype.h>
 #include <math.h>
 #include <signal.h> // SIGSEGV
+#include <dirent.h>
 #include <unistd.h>
 #include <sys/wait.h>
 
@@ -87,7 +88,8 @@ enum Type {
 
     //OWN,
 
-    LPARENT, RPARENT, DOTS, COMA,
+    LPARENT, RPARENT, DOTS, DOUBLE_DOTS, COMA,
+    OPERATOR, PUB,
     LBRACK, RBRACK,
     LCBRACK, RCBRACK,
     ARRAY, ARRAY_LIT, ACCESS,
@@ -101,7 +103,8 @@ enum Type {
     AND, OR, NOT, NEG,
 
     PROTO, 
-    FN_DEC, ARGS, VARIADIC, FN_CALL, RETURN,
+    FN_DEC, ARGS, VARIADIC, FN_CALL, RETURN, WRITE, READ,
+    LINK,
 	FN_ENTRY,
     SIZEOF, IS_NULLABLE,
     AS,
@@ -224,16 +227,22 @@ struct {
     char *asm_path;
     char *obj_path;
     char *exe_path;
+    expand(char *, libs);
 
     char *error_msg;
 
     expand(Ucg *, insts);
+    Ucg *read_fn;
+    Ucg *write_fn;
 } gb_ucg;
 
 void ucg_start(char *name) {
     // atexit(ucg_finish);
 
     gb_ucg.context = LLVMContextCreate();
+    gb_ucg.read_fn = NULL;
+    gb_ucg.write_fn = NULL;
+    zero_init(gb_ucg.libs);
     gb_ucg.module = LLVMModuleCreateWithNameInContext(name, gb_ucg.context);
     gb_ucg.builder = LLVMCreateBuilderInContext(gb_ucg.context);
 
@@ -267,7 +276,7 @@ void ucg_start(char *name) {
     gb_ucg.machine = LLVMCreateTargetMachine(target, triple,
                                              "", // CPU
                                              "", // Features
-                                             LLVMCodeGenLevelDefault, LLVMRelocDefault,
+                                             LLVMCodeGenLevelDefault, LLVMRelocPIC,
                                              LLVMCodeModelDefault);
 
     if (!gb_ucg.machine) {
@@ -346,9 +355,18 @@ void ucg_gen_bin(void) {
         llvm_emit(obj_path, LLVMObjectFile);
     }
 
+    char **argv = arena_alloc(gb_ucg.libs_count + 5, sizeof(char *));
+    int argc = 0;
+    argv[argc++] = "clang";
+    argv[argc++] = obj_path;
+    argv[argc++] = "-o";
+    argv[argc++] = gb_ucg.exe_path;
+    for (int i = 0; i < gb_ucg.libs_count; i++)
+        argv[argc++] = gb_ucg.libs[i];
+
     pid_t pid = fork();
     if (pid == 0) {
-        execlp("clang", "clang", obj_path, "-o", gb_ucg.exe_path, NULL);
+        execvp("clang", argv);
         _exit(127);
     }
     int status;
@@ -418,7 +436,9 @@ void llvm_fn_dec(Ucg *ir) {
 							ir->fn.varg
 						); // clang-format on
 
-    ir->elem = LLVMAddFunction(gb_ucg.module, ir->name, ir->rtype);
+    ir->elem = LLVMGetNamedFunction(gb_ucg.module, ir->name);
+    if (ir->elem == NULL || LLVMGlobalGetValueType(ir->elem) != ir->rtype)
+        ir->elem = LLVMAddFunction(gb_ucg.module, ir->name, ir->rtype);
     // // printf("declare %s, has %zu params\n", ir->name, ir->fn.params_count);
     for (int i = 0; i < ir->fn.params_count; i++) {
         Ucg *param = ir->fn.params[i];
@@ -532,6 +552,10 @@ void llvm_val_create(Ucg *ir) {
         ir->elem = LLVMConstReal(llvm_type(to_create), to_create->num.real);
         break;
     }
+    case REF: {
+        ir->elem = LLVMConstNull(llvm_type(to_create));
+        break;
+    }
     case STRUCT: {
         Value agg = LLVMConstNull(llvm_type(to_create));
         for (int i = 0; i < ir->arr.items_count; i++) {
@@ -616,6 +640,23 @@ void llvm_struct_body(Ucg *ir) {
     for (int i = 0; i < count; i++)
         types[i] = llvm_type(ir->obj.attrs[i]);
     LLVMStructSetBody(ir->rtype, types, count, 0);
+}
+
+char *ucg_string_text(Ucg *value) {
+    if (value->type != VAL_CREATE || value->to_create->type != ARRAY)
+        return NULL;
+    Ucg *arr = value->to_create;
+    char *text = arena_alloc(arr->arr.items_count * 2 + 1, sizeof(char));
+    int len = 0;
+    for (int i = 0; i < arr->arr.items_count; i++) {
+        char c = arr->arr.items[i]->to_create->num.value;
+        if (c == '\0')
+            break;
+        if (c == '%')
+            text[len++] = '%';
+        text[len++] = c;
+    }
+    return text;
 }
 
 void llvm_ref(Ucg *ir) {
@@ -1129,6 +1170,13 @@ Ucg *ucg_global(char *name, Ucg *data_type) {
     return new;
 }
 
+Ucg *ucg_null(Ucg *ref_type) {
+    Ucg *new = ucg_new(VAL_CREATE);
+    new->to_create = ref_type;
+    append(gb_ucg.insts, new);
+    return new;
+}
+
 Ucg *ucg_struct(char *name) {
     Ucg *new = ucg_new(STRUCT);
     new->name = name;
@@ -1160,6 +1208,118 @@ Ucg *ucg_type_of(Ucg *place) {
     if (place->type == POINT_TO)
         return ucg_type_of(place->to_point)->to_ref;
     return place->data_type;
+}
+
+Ucg *ucg_value_type(Ucg *value) {
+    switch (value->type) { // clang-format off
+    case DREF:       return ucg_type_of(value->to_dref);
+    case VAL_CREATE: return value->to_create;
+    case FN_CALL:    return value->to_call->fn.ret;
+    case AS:         return value->to_type;
+    case NEG:        return ucg_value_type(value->right);
+    case LT: case GT: case EQ: case LE: case GE: case NQ:
+                     return ucg_i1_type();
+    default:         return ucg_value_type(value->left); // clang-format on
+    }
+}
+
+Ucg *ucg_write(Ucg *fd, Ucg **values, int values_count) {
+    if (gb_ucg.write_fn == NULL)
+        gb_ucg.write_fn = ucg_proto2("dprintf", ucg_i32_type(), ucg_param("fd", ucg_i32_type()),
+                                     ucg_param("format", ucg_string_type()), ucg_varg_type(), NULL);
+    Ucg **args = arena_alloc(values_count + 3, sizeof(Ucg *));
+    int args_count = 2;
+    char *layout = "";
+    for (int i = 0; i < values_count; i++) {
+        Ucg *value = ucg_value(values[i]);
+        char *text = ucg_string_text(value);
+        if (text) {
+            layout = format("%s%s", layout, text);
+            continue;
+        }
+        Ucg *type = ucg_value_type(value);
+        int bits = 1 << type->shift;
+        char *spec = "%s";
+        if (type->type == FLOAT) {
+            spec = "%f";
+            value = ucg_cast(value, ucg_float_type(64));
+        } else if (type->type == INT && bits == 1) {
+            Ucg *text_var = ucg_var("bool.text", ucg_string_type());
+            Ucg *stmt = ucg_if();
+            ucg_then(stmt, value);
+            ucg_assign(text_var, ucg_string_value("True"));
+            ucg_then(ucg_else(stmt), NULL);
+            ucg_assign(text_var, ucg_string_value("False"));
+            ucg_end(stmt);
+            value = text_var;
+        } else if (type->type == INT && bits == 8) {
+            spec = "%c";
+            value = ucg_cast(value, ucg_i32_type());
+        } else if (type->type == INT && bits == 64) {
+            spec = "%lld";
+        } else if (type->type == INT) {
+            spec = "%d";
+            value = ucg_cast(value, ucg_i32_type());
+        }
+        layout = format("%s%s", layout, spec);
+        args[args_count++] = value;
+    }
+    args[0] = fd;
+    args[1] = ucg_string_value(layout);
+    return ucg_fn_call(gb_ucg.write_fn, args, args_count);
+}
+
+Ucg *ucg_read(Ucg *fd) {
+    if (gb_ucg.read_fn == NULL) {
+        Ucg *str = ucg_string_type();
+        Ucg *i32 = ucg_i32_type();
+        Ucg *i64 = ucg_int_type(64);
+        Ucg *getline = ucg_proto2("getline", i64, // clang-format off
+                                  ucg_param("line", ucg_ref_type(str)),
+                                  ucg_param("cap", ucg_ref_type(i64)),
+                                  ucg_param("file", str), NULL); // clang-format on
+        Ucg *find = ucg_proto2("strchr", str, ucg_param("s", str), ucg_param("c", i32), NULL);
+        Ucg *copy = ucg_proto2("strdup", str, ucg_param("s", str), NULL);
+        Ucg *open = ucg_proto2("fdopen", str, ucg_param("fd", i32), ucg_param("mode", str), NULL);
+        Ucg *file = ucg_global("ura.read_file", str);
+        Ucg *file_fd = ucg_global("ura.read_fd", i32);
+
+        Ucg *fn = ucg_fn2("ura.read", str, ucg_param("fd", i32), NULL);
+        Ucg *fd_param = ucg_get_param(fn, 0);
+        Ucg *reopen = ucg_if();
+        {
+            ucg_then(reopen, ucg_op(OR, ucg_op(EQ, file, ucg_null(str)),
+                                    ucg_op(NQ, fd_param, file_fd)));
+            ucg_assign(file, ucg_fn_call2(open, fd_param, ucg_string_value("r"), NULL));
+            ucg_assign(file_fd, fd_param);
+        }
+        ucg_end(reopen);
+
+        Ucg *line = ucg_var("line", str);
+        Ucg *cap = ucg_var("cap", i64);
+        Ucg *len = ucg_var("len", i64);
+        ucg_assign(len, ucg_fn_call2(getline, ucg_ref(line), ucg_ref(cap), file, NULL));
+
+        Ucg *eof = ucg_if();
+        {
+            ucg_then(eof, ucg_op(LT, len, ucg_int_value(64, 1)));
+            ucg_ret(ucg_fn_call2(copy, ucg_string_value(""), NULL));
+        }
+        ucg_end(eof);
+
+        Ucg *newline = ucg_var("newline", str);
+        ucg_assign(newline, ucg_fn_call2(find, line, ucg_i32_value('\n'), NULL));
+        Ucg *found = ucg_if();
+        {
+            ucg_then(found, ucg_op(NQ, newline, ucg_null(str)));
+            ucg_assign(ucg_point_to(newline), ucg_char_value(0));
+        }
+        ucg_end(found);
+        ucg_ret(line);
+        ucg_end(fn);
+        gb_ucg.read_fn = fn;
+    }
+    return ucg_fn_call2(gb_ucg.read_fn, fd, NULL);
 }
 
 Ucg *ucg_struct_value(Ucg *st, Ucg **values) {
@@ -2352,6 +2512,43 @@ bool run_test(int p) {
         ucg_end(fn_main);
         break;
     }
+    case 27: {
+        Ucg *fn_main = ucg_fn2("main", ucg_i32_type(), NULL);
+        Ucg *hp = ucg_var("hp", ucg_i32_type());
+        Ucg *speed = ucg_var("speed", ucg_float_type(32));
+        Ucg *alive = ucg_var("alive", ucg_i1_type());
+        Ucg *grade = ucg_var("grade", ucg_char_type());
+        ucg_assign(hp, ucg_i32_value(100));
+        ucg_assign(speed, ucg_float_value(32, 1.5));
+        ucg_assign(alive, ucg_i1_value(1));
+        ucg_assign(grade, ucg_char_value('S'));
+        Ucg *values[] = {
+            ucg_string_value("hp: "), hp,
+            ucg_string_value(" speed: "), speed,
+            ucg_string_value(" alive: "), alive,
+            ucg_string_value(" grade: "), grade,
+            ucg_string_value(" 100%\n"),
+        };
+        ucg_write(ucg_i32_value(1), values, 9);
+        ucg_ret(ucg_i32_value(0));
+        ucg_end(fn_main);
+        break;
+    }
+    case 28: {
+        Ucg *fn_main = ucg_fn2("main", ucg_i32_type(), NULL);
+        Ucg *first = ucg_var("first", ucg_string_type());
+        Ucg *second = ucg_var("second", ucg_string_type());
+        ucg_assign(first, ucg_read(ucg_i32_value(0)));
+        ucg_assign(second, ucg_read(ucg_i32_value(0)));
+        Ucg *values[] = {
+            ucg_string_value("["), first, ucg_string_value("] ["),
+            second, ucg_string_value("]\n"),
+        };
+        ucg_write(ucg_i32_value(1), values, 5);
+        ucg_ret(ucg_i32_value(0));
+        ucg_end(fn_main);
+        break;
+    }
     default: {
         return false;
     }
@@ -2383,6 +2580,45 @@ void ucg_path(char *path) {
 
 void ucg_bin_path(char *path) {
     gb_ucg.exe_path = path;
+}
+
+char *ucg_find_lib_in(char *dir, char *name) {
+    DIR *d = dir ? opendir(dir) : NULL;
+    if (d == NULL)
+        return NULL;
+    char *prefix = format("lib%s", name);
+    size_t len = strlen(prefix);
+    char *found = NULL;
+    for (struct dirent *entry = readdir(d); entry && !found; entry = readdir(d)) {
+        char *file = entry->d_name;
+        if (!strncmp2(file, prefix, len))
+            continue;
+        if (file[len] != '.' && file[len] != '-')
+            continue;
+        if (!strstr(file, ".so") && !strstr(file, ".dylib"))
+            continue;
+        found = format("%s/%s", dir, file);
+    }
+    closedir(d);
+    return found;
+}
+
+char *ucg_find_lib(char *name) {
+    char *dirs[] = {
+        getenv("URA_LIB_PATH"),     "/usr/local/lib",           "/opt/homebrew/lib",
+        "/usr/lib/x86_64-linux-gnu", "/usr/lib/aarch64-linux-gnu", "/usr/lib64",
+        "/usr/lib",
+    };
+    for (size_t i = 0; i < sizeof(dirs) / sizeof(*dirs); i++) {
+        char *path = ucg_find_lib_in(dirs[i], name);
+        if (path)
+            return path;
+    }
+    return NULL;
+}
+
+void ucg_link(char *path) {
+    append(gb_ucg.libs, path);
 }
 
 bool compile_test(int p) {
@@ -2439,7 +2675,8 @@ const char *to_string(Type type) {
 		[LPARENT] = "LPARENT", [RPARENT] = "RPARENT",
 		[LBRACK] = "LBRACK", [RBRACK] = "RBRACK",
 		[LCBRACK] = "LCBRACK", [RCBRACK] = "RCBRACK",
-		[DOTS] = "DOTS", [COMA] = "COMA",
+		[DOTS] = "DOTS", [DOUBLE_DOTS] = "DOUBLE_DOTS", [COMA] = "COMA",
+		[OPERATOR] = "OPERATOR", [PUB] = "PUB",
 
 		[ARRAY] = "ARRAY", // [ARRAY_LIT] = "ARRAY_LIT",
 		[ACCESS] = "ACCESS",
@@ -2460,7 +2697,7 @@ const char *to_string(Type type) {
 		[PROTO] = "PROTO", [FN_ENTRY] = "FN_ENTRY",
 		[FN_DEC] = "FN_DEC", [ARGS] = "ARGS",
 		[VARIADIC] = "VARIADIC",
-		[FN_CALL] = "FN_CALL", [RETURN] = "RETURN",
+		[FN_CALL] = "FN_CALL", [RETURN] = "RETURN", [WRITE] = "WRITE", [READ] = "READ", [LINK] = "LINK",
 		[SIZEOF] = "SIZEOF", [IS_NULLABLE] = "IS_NULLABLE",
 
 		[IF] = "IF", [ELIF] = "ELIF", [ELSE] = "ELSE",
