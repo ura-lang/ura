@@ -138,6 +138,13 @@
 - 134 — struct: accessing an undefined field
 - 135 — struct: calling undefined method on struct
 - 136 — struct: a struct whose first field is a struct is not circular
+- 137 — struct: a struct as a parameter and as a return value
+- 138 — struct: assigning a struct copies it
+- 139 — struct: a struct declared inside a function
+- 140 — struct: a nested struct as a parameter and a copy
+- 141 — struct: a struct value {x: 10, y: 11}: missing attributes are zero, nested, returned
+- 142 — struct: a struct value with an unknown attribute
+- 143 — struct: a struct value given to an i32
 
 ---
 
@@ -276,7 +283,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 %User = type { i32, i32 }
 
@@ -284,11 +291,11 @@ define i32 @main() {
 entry:
   %u = alloca %User, align 8
   store %User zeroinitializer, %User* %u, align 4
-  %load.u.a = getelementptr inbounds %User, %User* %u, i32 0, i32 0
-  %load.load.u.a = load i32, i32* %load.u.a, align 4
-  %load.u.b = getelementptr inbounds %User, %User* %u, i32 0, i32 1
-  %load.load.u.b = load i32, i32* %load.u.b, align 4
-  %ADD = add i32 %load.load.u.a, %load.load.u.b
+  %u.a = getelementptr inbounds %User, %User* %u, i32 0, i32 0
+  %u.b = getelementptr inbounds %User, %User* %u, i32 0, i32 1
+  %"$u.a" = load i32, i32* %u.a, align 4
+  %"$u.b" = load i32, i32* %u.b, align 4
+  %ADD = add i32 %"$u.a", %"$u.b"
   ret i32 %ADD
 }
 ```
@@ -315,7 +322,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 %User = type { i32, i32 }
 
@@ -323,11 +330,11 @@ define i32 @main() {
 entry:
   %u = alloca %User, align 8
   store %User zeroinitializer, %User* %u, align 4
-  %load.u.b = getelementptr inbounds %User, %User* %u, i32 0, i32 1
-  store i32 7, i32* %load.u.b, align 4
-  %load.u.b1 = getelementptr inbounds %User, %User* %u, i32 0, i32 1
-  %load.load.u.b = load i32, i32* %load.u.b1, align 4
-  ret i32 %load.load.u.b
+  %u.b = getelementptr inbounds %User, %User* %u, i32 0, i32 1
+  store i32 7, i32* %u.b, align 4
+  %u.b1 = getelementptr inbounds %User, %User* %u, i32 0, i32 1
+  %"$u.b" = load i32, i32* %u.b1, align 4
+  ret i32 %"$u.b"
 }
 ```
 
@@ -354,7 +361,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 %User = type { i32, i32 }
 
@@ -362,16 +369,16 @@ define i32 @main() {
 entry:
   %u = alloca %User, align 8
   store %User zeroinitializer, %User* %u, align 4
-  %load.u.a = getelementptr inbounds %User, %User* %u, i32 0, i32 0
-  store i32 3, i32* %load.u.a, align 4
-  %load.u.b = getelementptr inbounds %User, %User* %u, i32 0, i32 1
-  store i32 4, i32* %load.u.b, align 4
-  %load.u.a1 = getelementptr inbounds %User, %User* %u, i32 0, i32 0
-  %load.load.u.a = load i32, i32* %load.u.a1, align 4
-  %MUL = mul i32 %load.load.u.a, 10
-  %load.u.b2 = getelementptr inbounds %User, %User* %u, i32 0, i32 1
-  %load.load.u.b = load i32, i32* %load.u.b2, align 4
-  %ADD = add i32 %MUL, %load.load.u.b
+  %u.a = getelementptr inbounds %User, %User* %u, i32 0, i32 0
+  store i32 3, i32* %u.a, align 4
+  %u.b = getelementptr inbounds %User, %User* %u, i32 0, i32 1
+  store i32 4, i32* %u.b, align 4
+  %u.a1 = getelementptr inbounds %User, %User* %u, i32 0, i32 0
+  %"$u.a" = load i32, i32* %u.a1, align 4
+  %MUL = mul i32 %"$u.a", 10
+  %u.b2 = getelementptr inbounds %User, %User* %u, i32 0, i32 1
+  %"$u.b" = load i32, i32* %u.b2, align 4
+  %ADD = add i32 %MUL, %"$u.b"
   ret i32 %ADD
 }
 ```
@@ -399,7 +406,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 %User = type { i32 }
 
@@ -407,19 +414,19 @@ define i32 @main() {
 entry:
   %u = alloca %User, align 8
   store %User zeroinitializer, %User* %u, align 4
-  %load.u.a = getelementptr inbounds %User, %User* %u, i32 0, i32 0
-  store i32 5, i32* %load.u.a, align 4
-  %load.u.a1 = getelementptr inbounds %User, %User* %u, i32 0, i32 0
-  %old = load i32, i32* %load.u.a1, align 4
-  %ADD_ASSIGN = add i32 %old, 2
-  store i32 %ADD_ASSIGN, i32* %load.u.a1, align 4
-  %load.u.a2 = getelementptr inbounds %User, %User* %u, i32 0, i32 0
-  %old3 = load i32, i32* %load.u.a2, align 4
-  %MUL_ASSIGN = mul i32 %old3, 3
-  store i32 %MUL_ASSIGN, i32* %load.u.a2, align 4
-  %load.u.a4 = getelementptr inbounds %User, %User* %u, i32 0, i32 0
-  %load.load.u.a = load i32, i32* %load.u.a4, align 4
-  ret i32 %load.load.u.a
+  %u.a = getelementptr inbounds %User, %User* %u, i32 0, i32 0
+  store i32 5, i32* %u.a, align 4
+  %u.a1 = getelementptr inbounds %User, %User* %u, i32 0, i32 0
+  %"$u.a" = load i32, i32* %u.a1, align 4
+  %ADD = add i32 %"$u.a", 2
+  store i32 %ADD, i32* %u.a1, align 4
+  %u.a2 = getelementptr inbounds %User, %User* %u, i32 0, i32 0
+  %"$u.a3" = load i32, i32* %u.a2, align 4
+  %MUL = mul i32 %"$u.a3", 3
+  store i32 %MUL, i32* %u.a2, align 4
+  %u.a4 = getelementptr inbounds %User, %User* %u, i32 0, i32 0
+  %"$u.a5" = load i32, i32* %u.a4, align 4
+  ret i32 %"$u.a5"
 }
 ```
 
@@ -446,7 +453,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 %User = type { i32 }
 
@@ -456,16 +463,16 @@ entry:
   %v = alloca %User, align 8
   store %User zeroinitializer, %User* %u, align 4
   store %User zeroinitializer, %User* %v, align 4
-  %load.u.a = getelementptr inbounds %User, %User* %u, i32 0, i32 0
-  store i32 1, i32* %load.u.a, align 4
-  %load.v.a = getelementptr inbounds %User, %User* %v, i32 0, i32 0
-  store i32 2, i32* %load.v.a, align 4
-  %load.u.a1 = getelementptr inbounds %User, %User* %u, i32 0, i32 0
-  %load.load.u.a = load i32, i32* %load.u.a1, align 4
-  %MUL = mul i32 %load.load.u.a, 10
-  %load.v.a2 = getelementptr inbounds %User, %User* %v, i32 0, i32 0
-  %load.load.v.a = load i32, i32* %load.v.a2, align 4
-  %ADD = add i32 %MUL, %load.load.v.a
+  %u.a = getelementptr inbounds %User, %User* %u, i32 0, i32 0
+  store i32 1, i32* %u.a, align 4
+  %v.a = getelementptr inbounds %User, %User* %v, i32 0, i32 0
+  store i32 2, i32* %v.a, align 4
+  %u.a1 = getelementptr inbounds %User, %User* %u, i32 0, i32 0
+  %"$u.a" = load i32, i32* %u.a1, align 4
+  %MUL = mul i32 %"$u.a", 10
+  %v.a2 = getelementptr inbounds %User, %User* %v, i32 0, i32 0
+  %"$v.a" = load i32, i32* %v.a2, align 4
+  %ADD = add i32 %MUL, %"$v.a"
   ret i32 %ADD
 }
 ```
@@ -497,7 +504,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 %Item = type { i32, i1, i8 }
 
@@ -505,26 +512,29 @@ define i32 @main() {
 entry:
   %it = alloca %Item, align 8
   store %Item zeroinitializer, %Item* %it, align 4
-  %load.it.id = getelementptr inbounds %Item, %Item* %it, i32 0, i32 0
-  store i32 4, i32* %load.it.id, align 4
-  %load.it.used = getelementptr inbounds %Item, %Item* %it, i32 0, i32 1
-  store i1 true, i1* %load.it.used, align 1
-  %load.it.tag = getelementptr inbounds %Item, %Item* %it, i32 0, i32 2
-  store i8 120, i8* %load.it.tag, align 1
-  %load.it.used1 = getelementptr inbounds %Item, %Item* %it, i32 0, i32 1
-  %load.load.it.used = load i1, i1* %load.it.used1, align 1
-  %load.it.tag2 = getelementptr inbounds %Item, %Item* %it, i32 0, i32 2
-  %load.load.it.tag = load i8, i8* %load.it.tag2, align 1
-  %EQ = icmp eq i8 %load.load.it.tag, 120
-  %AND = and i1 %load.load.it.used, %EQ
-  br i1 %AND, label %then, label %endif
+  %it.id = getelementptr inbounds %Item, %Item* %it, i32 0, i32 0
+  store i32 4, i32* %it.id, align 4
+  %it.used = getelementptr inbounds %Item, %Item* %it, i32 0, i32 1
+  store i1 true, i1* %it.used, align 1
+  %it.tag = getelementptr inbounds %Item, %Item* %it, i32 0, i32 2
+  store i8 120, i8* %it.tag, align 1
+  br label %if0
 
-then:                                             ; preds = %entry
-  %load.it.id3 = getelementptr inbounds %Item, %Item* %it, i32 0, i32 0
-  %load.load.it.id = load i32, i32* %load.it.id3, align 4
-  ret i32 %load.load.it.id
+if0:                                              ; preds = %entry
+  %it.used1 = getelementptr inbounds %Item, %Item* %it, i32 0, i32 1
+  %it.tag2 = getelementptr inbounds %Item, %Item* %it, i32 0, i32 2
+  %"$it.tag" = load i8, i8* %it.tag2, align 1
+  %EQ = icmp eq i8 %"$it.tag", 120
+  %"$it.used" = load i1, i1* %it.used1, align 1
+  %AND = and i1 %"$it.used", %EQ
+  br i1 %AND, label %if0.then, label %endif
 
-endif:                                            ; preds = %entry
+if0.then:                                         ; preds = %if0
+  %it.id3 = getelementptr inbounds %Item, %Item* %it, i32 0, i32 0
+  %"$it.id" = load i32, i32* %it.id3, align 4
+  ret i32 %"$it.id"
+
+endif:                                            ; preds = %if0
   ret i32 0
 }
 ```
@@ -557,7 +567,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 %Rect = type { %Point, %Point }
 %Point = type { i32, i32 }
@@ -566,26 +576,26 @@ define i32 @main() {
 entry:
   %r = alloca %Rect, align 8
   store %Rect zeroinitializer, %Rect* %r, align 4
-  %load.r.a = getelementptr inbounds %Rect, %Rect* %r, i32 0, i32 0
-  %load.load.r.a.x = getelementptr inbounds %Point, %Point* %load.r.a, i32 0, i32 0
-  store i32 1, i32* %load.load.r.a.x, align 4
-  %load.r.b = getelementptr inbounds %Rect, %Rect* %r, i32 0, i32 1
-  %load.load.r.b.x = getelementptr inbounds %Point, %Point* %load.r.b, i32 0, i32 0
-  store i32 5, i32* %load.load.r.b.x, align 4
-  %load.r.b1 = getelementptr inbounds %Rect, %Rect* %r, i32 0, i32 1
-  %load.load.r.b.y = getelementptr inbounds %Point, %Point* %load.r.b1, i32 0, i32 1
-  store i32 2, i32* %load.load.r.b.y, align 4
-  %load.r.b2 = getelementptr inbounds %Rect, %Rect* %r, i32 0, i32 1
-  %load.load.r.b.x3 = getelementptr inbounds %Point, %Point* %load.r.b2, i32 0, i32 0
-  %load.load.load.r.b.x = load i32, i32* %load.load.r.b.x3, align 4
-  %load.r.a4 = getelementptr inbounds %Rect, %Rect* %r, i32 0, i32 0
-  %load.load.r.a.x5 = getelementptr inbounds %Point, %Point* %load.r.a4, i32 0, i32 0
-  %load.load.load.r.a.x = load i32, i32* %load.load.r.a.x5, align 4
-  %SUB = sub i32 %load.load.load.r.b.x, %load.load.load.r.a.x
-  %load.r.b6 = getelementptr inbounds %Rect, %Rect* %r, i32 0, i32 1
-  %load.load.r.b.y7 = getelementptr inbounds %Point, %Point* %load.r.b6, i32 0, i32 1
-  %load.load.load.r.b.y = load i32, i32* %load.load.r.b.y7, align 4
-  %ADD = add i32 %SUB, %load.load.load.r.b.y
+  %r.a = getelementptr inbounds %Rect, %Rect* %r, i32 0, i32 0
+  %r.a.x = getelementptr inbounds %Point, %Point* %r.a, i32 0, i32 0
+  store i32 1, i32* %r.a.x, align 4
+  %r.b = getelementptr inbounds %Rect, %Rect* %r, i32 0, i32 1
+  %r.b.x = getelementptr inbounds %Point, %Point* %r.b, i32 0, i32 0
+  store i32 5, i32* %r.b.x, align 4
+  %r.b1 = getelementptr inbounds %Rect, %Rect* %r, i32 0, i32 1
+  %r.b.y = getelementptr inbounds %Point, %Point* %r.b1, i32 0, i32 1
+  store i32 2, i32* %r.b.y, align 4
+  %r.b2 = getelementptr inbounds %Rect, %Rect* %r, i32 0, i32 1
+  %r.b.x3 = getelementptr inbounds %Point, %Point* %r.b2, i32 0, i32 0
+  %r.a4 = getelementptr inbounds %Rect, %Rect* %r, i32 0, i32 0
+  %r.a.x5 = getelementptr inbounds %Point, %Point* %r.a4, i32 0, i32 0
+  %"$r.b.x" = load i32, i32* %r.b.x3, align 4
+  %"$r.a.x" = load i32, i32* %r.a.x5, align 4
+  %SUB = sub i32 %"$r.b.x", %"$r.a.x"
+  %r.b6 = getelementptr inbounds %Rect, %Rect* %r, i32 0, i32 1
+  %r.b.y7 = getelementptr inbounds %Point, %Point* %r.b6, i32 0, i32 1
+  %"$r.b.y" = load i32, i32* %r.b.y7, align 4
+  %ADD = add i32 %SUB, %"$r.b.y"
   ret i32 %ADD
 }
 ```
@@ -614,7 +624,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 %Counter = type { i32, i32 }
 
@@ -622,31 +632,31 @@ define i32 @main() {
 entry:
   %c = alloca %Counter, align 8
   store %Counter zeroinitializer, %Counter* %c, align 4
-  br label %cond
+  br label %while0
 
-cond:                                             ; preds = %then, %entry
-  %load.c.n = getelementptr inbounds %Counter, %Counter* %c, i32 0, i32 0
-  %load.load.c.n = load i32, i32* %load.c.n, align 4
-  %LT = icmp slt i32 %load.load.c.n, 4
-  br i1 %LT, label %then, label %endwhile
+while0:                                           ; preds = %while0.then, %entry
+  %c.n = getelementptr inbounds %Counter, %Counter* %c, i32 0, i32 0
+  %"$c.n" = load i32, i32* %c.n, align 4
+  %LT = icmp slt i32 %"$c.n", 4
+  br i1 %LT, label %while0.then, label %endloop
 
-then:                                             ; preds = %cond
-  %load.c.n1 = getelementptr inbounds %Counter, %Counter* %c, i32 0, i32 0
-  %old = load i32, i32* %load.c.n1, align 4
-  %ADD_ASSIGN = add i32 %old, 1
-  store i32 %ADD_ASSIGN, i32* %load.c.n1, align 4
-  %load.c.total = getelementptr inbounds %Counter, %Counter* %c, i32 0, i32 1
-  %load.c.n2 = getelementptr inbounds %Counter, %Counter* %c, i32 0, i32 0
-  %load.load.c.n3 = load i32, i32* %load.c.n2, align 4
-  %old4 = load i32, i32* %load.c.total, align 4
-  %ADD_ASSIGN5 = add i32 %old4, %load.load.c.n3
-  store i32 %ADD_ASSIGN5, i32* %load.c.total, align 4
-  br label %cond
+while0.then:                                      ; preds = %while0
+  %c.n1 = getelementptr inbounds %Counter, %Counter* %c, i32 0, i32 0
+  %"$c.n2" = load i32, i32* %c.n1, align 4
+  %ADD = add i32 %"$c.n2", 1
+  store i32 %ADD, i32* %c.n1, align 4
+  %c.total = getelementptr inbounds %Counter, %Counter* %c, i32 0, i32 1
+  %c.n3 = getelementptr inbounds %Counter, %Counter* %c, i32 0, i32 0
+  %"$c.n4" = load i32, i32* %c.n3, align 4
+  %"$c.total" = load i32, i32* %c.total, align 4
+  %ADD5 = add i32 %"$c.total", %"$c.n4"
+  store i32 %ADD5, i32* %c.total, align 4
+  br label %while0
 
-endwhile:                                         ; preds = %cond
-  %load.c.total6 = getelementptr inbounds %Counter, %Counter* %c, i32 0, i32 1
-  %load.load.c.total = load i32, i32* %load.c.total6, align 4
-  ret i32 %load.load.c.total
+endloop:                                          ; preds = %while0
+  %c.total6 = getelementptr inbounds %Counter, %Counter* %c, i32 0, i32 1
+  %"$c.total7" = load i32, i32* %c.total6, align 4
+  ret i32 %"$c.total7"
 }
 ```
 
@@ -734,41 +744,33 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 %User = type { i32, i8* }
-
-@str = private constant [4 x i8] c"ura\00"
-@str.1 = private constant [7 x i8] c"%s %d\0A\00"
 
 declare i32 @printf(i8*, ...)
 
 define i32 @main() {
 entry:
   %u = alloca %User, align 8
-  %s = alloca [4 x i8], align 1
-  %s1 = alloca [7 x i8], align 1
+  %arr = alloca [4 x i8], align 1
+  %arr1 = alloca [7 x i8], align 1
   store %User zeroinitializer, %User* %u, align 8
-  %load.u.id = getelementptr inbounds %User, %User* %u, i32 0, i32 0
-  store i32 42, i32* %load.u.id, align 4
-  %load.u.name = getelementptr inbounds %User, %User* %u, i32 0, i32 1
-  %dst = getelementptr inbounds [4 x i8], [4 x i8]* %s, i32 0, i32 0
-  call void @llvm.memcpy.p0i8.p0i8.i64(i8* align 1 %dst, i8* align 1 getelementptr inbounds ([4 x i8], [4 x i8]* @str, i32 0, i32 0), i64 4, i1 false)
-  store i8* %dst, i8** %load.u.name, align 8
-  %dst2 = getelementptr inbounds [7 x i8], [7 x i8]* %s1, i32 0, i32 0
-  call void @llvm.memcpy.p0i8.p0i8.i64(i8* align 1 %dst2, i8* align 1 getelementptr inbounds ([7 x i8], [7 x i8]* @str.1, i32 0, i32 0), i64 7, i1 false)
-  %load.u.name3 = getelementptr inbounds %User, %User* %u, i32 0, i32 1
-  %load.load.u.name = load i8*, i8** %load.u.name3, align 8
-  %load.u.id4 = getelementptr inbounds %User, %User* %u, i32 0, i32 0
-  %load.load.u.id = load i32, i32* %load.u.id4, align 4
-  %"printf(str,load.load.u.name,load.load.u.id)" = call i32 (i8*, ...) @printf(i8* %dst2, i8* %load.load.u.name, i32 %load.load.u.id)
+  %u.id = getelementptr inbounds %User, %User* %u, i32 0, i32 0
+  store i32 42, i32* %u.id, align 4
+  %u.name = getelementptr inbounds %User, %User* %u, i32 0, i32 1
+  store [4 x i8] c"ura\00", [4 x i8]* %arr, align 1
+  %0 = getelementptr inbounds [4 x i8], [4 x i8]* %arr, i32 0, i32 0
+  store i8* %0, i8** %u.name, align 8
+  store [7 x i8] c"%s %d\0A\00", [7 x i8]* %arr1, align 1
+  %1 = getelementptr inbounds [7 x i8], [7 x i8]* %arr1, i32 0, i32 0
+  %u.name2 = getelementptr inbounds %User, %User* %u, i32 0, i32 1
+  %u.id3 = getelementptr inbounds %User, %User* %u, i32 0, i32 0
+  %"$u.name" = load i8*, i8** %u.name2, align 8
+  %"$u.id" = load i32, i32* %u.id3, align 4
+  %call.printf = call i32 (i8*, ...) @printf(i8* %1, i8* %"$u.name", i32 %"$u.id")
   ret i32 0
 }
-
-; Function Attrs: argmemonly nofree nosync nounwind willreturn
-declare void @llvm.memcpy.p0i8.p0i8.i64(i8* noalias nocapture writeonly, i8* noalias nocapture readonly, i64, i1 immarg) #0
-
-attributes #0 = { argmemonly nofree nosync nounwind willreturn }
 ```
 
 ---
@@ -796,7 +798,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 %User = type { i32 }
 
@@ -806,21 +808,21 @@ entry:
   %u = alloca %User, align 8
   store i32 %0, i32* %a, align 4
   store %User zeroinitializer, %User* %u, align 4
-  %load.u.a = getelementptr inbounds %User, %User* %u, i32 0, i32 0
-  %load.a = load i32, i32* %a, align 4
-  store i32 %load.a, i32* %load.u.a, align 4
-  %load.u = load %User, %User* %u, align 4
-  ret %User %load.u
+  %u.a = getelementptr inbounds %User, %User* %u, i32 0, i32 0
+  %"$a" = load i32, i32* %a, align 4
+  store i32 %"$a", i32* %u.a, align 4
+  %"$u" = load %User, %User* %u, align 4
+  ret %User %"$u"
 }
 
 define i32 @main() {
 entry:
   %u = alloca %User, align 8
-  %"make(5)" = call %User @make(i32 5)
-  store %User %"make(5)", %User* %u, align 4
-  %load.u.a = getelementptr inbounds %User, %User* %u, i32 0, i32 0
-  %load.load.u.a = load i32, i32* %load.u.a, align 4
-  ret i32 %load.load.u.a
+  %call.make = call %User @make(i32 5)
+  store %User %call.make, %User* %u, align 4
+  %u.a = getelementptr inbounds %User, %User* %u, i32 0, i32 0
+  %"$u.a" = load i32, i32* %u.a, align 4
+  ret i32 %"$u.a"
 }
 ```
 
@@ -846,7 +848,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 %User = type { i32 }
 
@@ -856,12 +858,12 @@ entry:
   %p = alloca %User*, align 8
   store %User zeroinitializer, %User* %u, align 4
   store %User* %u, %User** %p, align 8
-  %dref.p = load %User*, %User** %p, align 8
-  %load.dref.p.a = getelementptr inbounds %User, %User* %dref.p, i32 0, i32 0
-  store i32 8, i32* %load.dref.p.a, align 4
-  %load.u.a = getelementptr inbounds %User, %User* %u, i32 0, i32 0
-  %load.load.u.a = load i32, i32* %load.u.a, align 4
-  ret i32 %load.load.u.a
+  %"*p" = load %User*, %User** %p, align 8
+  %"*p.a" = getelementptr inbounds %User, %User* %"*p", i32 0, i32 0
+  store i32 8, i32* %"*p.a", align 4
+  %u.a = getelementptr inbounds %User, %User* %u, i32 0, i32 0
+  %"$u.a" = load i32, i32* %u.a, align 4
+  ret i32 %"$u.a"
 }
 ```
 
@@ -889,7 +891,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 %User = type { i32 }
 
@@ -897,9 +899,9 @@ define void @set(%User* %0) {
 entry:
   %p = alloca %User*, align 8
   store %User* %0, %User** %p, align 8
-  %dref.p = load %User*, %User** %p, align 8
-  %load.dref.p.a = getelementptr inbounds %User, %User* %dref.p, i32 0, i32 0
-  store i32 3, i32* %load.dref.p.a, align 4
+  %"*p" = load %User*, %User** %p, align 8
+  %"*p.a" = getelementptr inbounds %User, %User* %"*p", i32 0, i32 0
+  store i32 3, i32* %"*p.a", align 4
   ret void
 }
 
@@ -908,9 +910,9 @@ entry:
   %u = alloca %User, align 8
   store %User zeroinitializer, %User* %u, align 4
   call void @set(%User* %u)
-  %load.u.a = getelementptr inbounds %User, %User* %u, i32 0, i32 0
-  %load.load.u.a = load i32, i32* %load.u.a, align 4
-  ret i32 %load.load.u.a
+  %u.a = getelementptr inbounds %User, %User* %u, i32 0, i32 0
+  %"$u.a" = load i32, i32* %u.a, align 4
+  ret i32 %"$u.a"
 }
 ```
 
@@ -940,7 +942,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 %User = type { i32, i32 }
 
@@ -948,13 +950,13 @@ define i32 @total(%User* %0) {
 entry:
   %p = alloca %User*, align 8
   store %User* %0, %User** %p, align 8
-  %dref.p = load %User*, %User** %p, align 8
-  %load.dref.p.a = getelementptr inbounds %User, %User* %dref.p, i32 0, i32 0
-  %load.load.dref.p.a = load i32, i32* %load.dref.p.a, align 4
-  %dref.p1 = load %User*, %User** %p, align 8
-  %load.dref.p.b = getelementptr inbounds %User, %User* %dref.p1, i32 0, i32 1
-  %load.load.dref.p.b = load i32, i32* %load.dref.p.b, align 4
-  %ADD = add i32 %load.load.dref.p.a, %load.load.dref.p.b
+  %"*p" = load %User*, %User** %p, align 8
+  %"*p.a" = getelementptr inbounds %User, %User* %"*p", i32 0, i32 0
+  %"*p1" = load %User*, %User** %p, align 8
+  %"*p.b" = getelementptr inbounds %User, %User* %"*p1", i32 0, i32 1
+  %"$*p.a" = load i32, i32* %"*p.a", align 4
+  %"$*p.b" = load i32, i32* %"*p.b", align 4
+  %ADD = add i32 %"$*p.a", %"$*p.b"
   ret i32 %ADD
 }
 
@@ -962,12 +964,12 @@ define i32 @main() {
 entry:
   %u = alloca %User, align 8
   store %User zeroinitializer, %User* %u, align 4
-  %load.u.a = getelementptr inbounds %User, %User* %u, i32 0, i32 0
-  store i32 2, i32* %load.u.a, align 4
-  %load.u.b = getelementptr inbounds %User, %User* %u, i32 0, i32 1
-  store i32 5, i32* %load.u.b, align 4
-  %"total(&u)" = call i32 @total(%User* %u)
-  ret i32 %"total(&u)"
+  %u.a = getelementptr inbounds %User, %User* %u, i32 0, i32 0
+  store i32 2, i32* %u.a, align 4
+  %u.b = getelementptr inbounds %User, %User* %u, i32 0, i32 1
+  store i32 5, i32* %u.b, align 4
+  %call.total = call i32 @total(%User* %u)
+  ret i32 %call.total
 }
 ```
 
@@ -995,7 +997,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 %User = type { i32 }
 
@@ -1003,20 +1005,20 @@ define i32 @User.get(%User* %0) {
 entry:
   %self = alloca %User*, align 8
   store %User* %0, %User** %self, align 8
-  %dref.self = load %User*, %User** %self, align 8
-  %load.dref.self.a = getelementptr inbounds %User, %User* %dref.self, i32 0, i32 0
-  %load.load.dref.self.a = load i32, i32* %load.dref.self.a, align 4
-  ret i32 %load.load.dref.self.a
+  %"*self" = load %User*, %User** %self, align 8
+  %"*self.a" = getelementptr inbounds %User, %User* %"*self", i32 0, i32 0
+  %"$*self.a" = load i32, i32* %"*self.a", align 4
+  ret i32 %"$*self.a"
 }
 
 define i32 @main() {
 entry:
   %u = alloca %User, align 8
   store %User zeroinitializer, %User* %u, align 4
-  %load.u.a = getelementptr inbounds %User, %User* %u, i32 0, i32 0
-  store i32 4, i32* %load.u.a, align 4
-  %"get(&load.u)" = call i32 @User.get(%User* %u)
-  ret i32 %"get(&load.u)"
+  %u.a = getelementptr inbounds %User, %User* %u, i32 0, i32 0
+  store i32 4, i32* %u.a, align 4
+  %call.User.get = call i32 @User.get(%User* %u)
+  ret i32 %call.User.get
 }
 ```
 
@@ -1044,7 +1046,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 %User = type { i32 }
 
@@ -1054,10 +1056,10 @@ entry:
   %n = alloca i32, align 4
   store %User* %0, %User** %self, align 8
   store i32 %1, i32* %n, align 4
-  %dref.self = load %User*, %User** %self, align 8
-  %load.dref.self.a = getelementptr inbounds %User, %User* %dref.self, i32 0, i32 0
-  %load.n = load i32, i32* %n, align 4
-  store i32 %load.n, i32* %load.dref.self.a, align 4
+  %"*self" = load %User*, %User** %self, align 8
+  %"*self.a" = getelementptr inbounds %User, %User* %"*self", i32 0, i32 0
+  %"$n" = load i32, i32* %n, align 4
+  store i32 %"$n", i32* %"*self.a", align 4
   ret void
 }
 
@@ -1066,9 +1068,9 @@ entry:
   %u = alloca %User, align 8
   store %User zeroinitializer, %User* %u, align 4
   call void @User.set(%User* %u, i32 9)
-  %load.u.a = getelementptr inbounds %User, %User* %u, i32 0, i32 0
-  %load.load.u.a = load i32, i32* %load.u.a, align 4
-  ret i32 %load.load.u.a
+  %u.a = getelementptr inbounds %User, %User* %u, i32 0, i32 0
+  %"$u.a" = load i32, i32* %u.a, align 4
+  ret i32 %"$u.a"
 }
 ```
 
@@ -1098,7 +1100,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 %User = type { i32 }
 
@@ -1106,26 +1108,26 @@ define i32 @User.bump(%User* %0) {
 entry:
   %self = alloca %User*, align 8
   store %User* %0, %User** %self, align 8
-  %dref.self = load %User*, %User** %self, align 8
-  %load.dref.self.a = getelementptr inbounds %User, %User* %dref.self, i32 0, i32 0
-  %old = load i32, i32* %load.dref.self.a, align 4
-  %ADD_ASSIGN = add i32 %old, 1
-  store i32 %ADD_ASSIGN, i32* %load.dref.self.a, align 4
-  %dref.self1 = load %User*, %User** %self, align 8
-  %load.dref.self.a2 = getelementptr inbounds %User, %User* %dref.self1, i32 0, i32 0
-  %load.load.dref.self.a = load i32, i32* %load.dref.self.a2, align 4
-  ret i32 %load.load.dref.self.a
+  %"*self" = load %User*, %User** %self, align 8
+  %"*self.a" = getelementptr inbounds %User, %User* %"*self", i32 0, i32 0
+  %"$*self.a" = load i32, i32* %"*self.a", align 4
+  %ADD = add i32 %"$*self.a", 1
+  store i32 %ADD, i32* %"*self.a", align 4
+  %"*self1" = load %User*, %User** %self, align 8
+  %"*self.a2" = getelementptr inbounds %User, %User* %"*self1", i32 0, i32 0
+  %"$*self.a3" = load i32, i32* %"*self.a2", align 4
+  ret i32 %"$*self.a3"
 }
 
 define i32 @main() {
 entry:
   %u = alloca %User, align 8
   store %User zeroinitializer, %User* %u, align 4
-  %load.u.a = getelementptr inbounds %User, %User* %u, i32 0, i32 0
-  store i32 5, i32* %load.u.a, align 4
-  %"bump(&load.u)" = call i32 @User.bump(%User* %u)
-  %"bump(&load.u)1" = call i32 @User.bump(%User* %u)
-  ret i32 %"bump(&load.u)1"
+  %u.a = getelementptr inbounds %User, %User* %u, i32 0, i32 0
+  store i32 5, i32* %u.a, align 4
+  %call.User.bump = call i32 @User.bump(%User* %u)
+  %call.User.bump1 = call i32 @User.bump(%User* %u)
+  ret i32 %call.User.bump1
 }
 ```
 
@@ -1153,7 +1155,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 %User = type { i32 }
 
@@ -1163,11 +1165,11 @@ entry:
   %n = alloca i32, align 4
   store %User* %0, %User** %self, align 8
   store i32 %1, i32* %n, align 4
-  %dref.self = load %User*, %User** %self, align 8
-  %load.dref.self.a = getelementptr inbounds %User, %User* %dref.self, i32 0, i32 0
-  %load.load.dref.self.a = load i32, i32* %load.dref.self.a, align 4
-  %load.n = load i32, i32* %n, align 4
-  %ADD = add i32 %load.load.dref.self.a, %load.n
+  %"*self" = load %User*, %User** %self, align 8
+  %"*self.a" = getelementptr inbounds %User, %User* %"*self", i32 0, i32 0
+  %"$*self.a" = load i32, i32* %"*self.a", align 4
+  %"$n" = load i32, i32* %n, align 4
+  %ADD = add i32 %"$*self.a", %"$n"
   ret i32 %ADD
 }
 
@@ -1175,10 +1177,10 @@ define i32 @main() {
 entry:
   %u = alloca %User, align 8
   store %User zeroinitializer, %User* %u, align 4
-  %load.u.a = getelementptr inbounds %User, %User* %u, i32 0, i32 0
-  store i32 5, i32* %load.u.a, align 4
-  %"add(&load.u,3)" = call i32 @User.add(%User* %u, i32 3)
-  ret i32 %"add(&load.u,3)"
+  %u.a = getelementptr inbounds %User, %User* %u, i32 0, i32 0
+  store i32 5, i32* %u.a, align 4
+  %call.User.add = call i32 @User.add(%User* %u, i32 3)
+  ret i32 %call.User.add
 }
 ```
 
@@ -1209,7 +1211,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 %User = type { i32 }
 
@@ -1217,19 +1219,19 @@ define i32 @User.get(%User* %0) {
 entry:
   %self = alloca %User*, align 8
   store %User* %0, %User** %self, align 8
-  %dref.self = load %User*, %User** %self, align 8
-  %load.dref.self.a = getelementptr inbounds %User, %User* %dref.self, i32 0, i32 0
-  %load.load.dref.self.a = load i32, i32* %load.dref.self.a, align 4
-  ret i32 %load.load.dref.self.a
+  %"*self" = load %User*, %User** %self, align 8
+  %"*self.a" = getelementptr inbounds %User, %User* %"*self", i32 0, i32 0
+  %"$*self.a" = load i32, i32* %"*self.a", align 4
+  ret i32 %"$*self.a"
 }
 
 define i32 @User.twice(%User* %0) {
 entry:
   %self = alloca %User*, align 8
   store %User* %0, %User** %self, align 8
-  %dref.self = load %User*, %User** %self, align 8
-  %"get(&load.dref.self)" = call i32 @User.get(%User* %dref.self)
-  %MUL = mul i32 %"get(&load.dref.self)", 2
+  %"*self" = load %User*, %User** %self, align 8
+  %call.User.get = call i32 @User.get(%User* %"*self")
+  %MUL = mul i32 %call.User.get, 2
   ret i32 %MUL
 }
 
@@ -1237,10 +1239,10 @@ define i32 @main() {
 entry:
   %u = alloca %User, align 8
   store %User zeroinitializer, %User* %u, align 4
-  %load.u.a = getelementptr inbounds %User, %User* %u, i32 0, i32 0
-  store i32 6, i32* %load.u.a, align 4
-  %"twice(&load.u)" = call i32 @User.twice(%User* %u)
-  ret i32 %"twice(&load.u)"
+  %u.a = getelementptr inbounds %User, %User* %u, i32 0, i32 0
+  store i32 6, i32* %u.a, align 4
+  %call.User.twice = call i32 @User.twice(%User* %u)
+  ret i32 %call.User.twice
 }
 ```
 
@@ -1270,7 +1272,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 %User = type { i32 }
 
@@ -1278,10 +1280,10 @@ define i1 @User.adult(%User* %0) {
 entry:
   %self = alloca %User*, align 8
   store %User* %0, %User** %self, align 8
-  %dref.self = load %User*, %User** %self, align 8
-  %load.dref.self.age = getelementptr inbounds %User, %User* %dref.self, i32 0, i32 0
-  %load.load.dref.self.age = load i32, i32* %load.dref.self.age, align 4
-  %GE = icmp sge i32 %load.load.dref.self.age, 18
+  %"*self" = load %User*, %User** %self, align 8
+  %"*self.age" = getelementptr inbounds %User, %User* %"*self", i32 0, i32 0
+  %"$*self.age" = load i32, i32* %"*self.age", align 4
+  %GE = icmp sge i32 %"$*self.age", 18
   ret i1 %GE
 }
 
@@ -1289,15 +1291,18 @@ define i32 @main() {
 entry:
   %u = alloca %User, align 8
   store %User zeroinitializer, %User* %u, align 4
-  %load.u.age = getelementptr inbounds %User, %User* %u, i32 0, i32 0
-  store i32 20, i32* %load.u.age, align 4
-  %"adult(&load.u)" = call i1 @User.adult(%User* %u)
-  br i1 %"adult(&load.u)", label %then, label %endif
+  %u.age = getelementptr inbounds %User, %User* %u, i32 0, i32 0
+  store i32 20, i32* %u.age, align 4
+  br label %if0
 
-then:                                             ; preds = %entry
+if0:                                              ; preds = %entry
+  %call.User.adult = call i1 @User.adult(%User* %u)
+  br i1 %call.User.adult, label %if0.then, label %endif
+
+if0.then:                                         ; preds = %if0
   ret i32 1
 
-endif:                                            ; preds = %entry
+endif:                                            ; preds = %if0
   ret i32 0
 }
 ```
@@ -1333,62 +1338,55 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 %Counter = type { i32 }
 
-@str = private constant [4 x i8] c"%d\0A\00"
+declare i32 @printf(i8*, ...)
 
 define void @Counter.tick(%Counter* %0) {
 entry:
   %self = alloca %Counter*, align 8
   store %Counter* %0, %Counter** %self, align 8
-  %dref.self = load %Counter*, %Counter** %self, align 8
-  %load.dref.self.n = getelementptr inbounds %Counter, %Counter* %dref.self, i32 0, i32 0
-  %old = load i32, i32* %load.dref.self.n, align 4
-  %ADD_ASSIGN = add i32 %old, 1
-  store i32 %ADD_ASSIGN, i32* %load.dref.self.n, align 4
+  %"*self" = load %Counter*, %Counter** %self, align 8
+  %"*self.n" = getelementptr inbounds %Counter, %Counter* %"*self", i32 0, i32 0
+  %"$*self.n" = load i32, i32* %"*self.n", align 4
+  %ADD = add i32 %"$*self.n", 1
+  store i32 %ADD, i32* %"*self.n", align 4
   ret void
 }
-
-declare i32 @printf(i8*, ...)
 
 define i32 @main() {
 entry:
   %c = alloca %Counter, align 8
   %i = alloca i32, align 4
-  %s = alloca [4 x i8], align 1
+  %arr = alloca [4 x i8], align 1
   store %Counter zeroinitializer, %Counter* %c, align 4
   store i32 0, i32* %i, align 4
-  br label %cond
+  br label %while0
 
-cond:                                             ; preds = %then, %entry
-  %load.i = load i32, i32* %i, align 4
-  %LT = icmp slt i32 %load.i, 3
-  br i1 %LT, label %then, label %endwhile
+while0:                                           ; preds = %while0.then, %entry
+  %"$i" = load i32, i32* %i, align 4
+  %LT = icmp slt i32 %"$i", 3
+  br i1 %LT, label %while0.then, label %endloop
 
-then:                                             ; preds = %cond
+while0.then:                                      ; preds = %while0
   call void @Counter.tick(%Counter* %c)
-  %old = load i32, i32* %i, align 4
-  %ADD_ASSIGN = add i32 %old, 1
-  store i32 %ADD_ASSIGN, i32* %i, align 4
-  br label %cond
+  %"$i1" = load i32, i32* %i, align 4
+  %ADD = add i32 %"$i1", 1
+  store i32 %ADD, i32* %i, align 4
+  br label %while0
 
-endwhile:                                         ; preds = %cond
-  %dst = getelementptr inbounds [4 x i8], [4 x i8]* %s, i32 0, i32 0
-  call void @llvm.memcpy.p0i8.p0i8.i64(i8* align 1 %dst, i8* align 1 getelementptr inbounds ([4 x i8], [4 x i8]* @str, i32 0, i32 0), i64 4, i1 false)
-  %load.c.n = getelementptr inbounds %Counter, %Counter* %c, i32 0, i32 0
-  %load.load.c.n = load i32, i32* %load.c.n, align 4
-  %"printf(str,load.load.c.n)" = call i32 (i8*, ...) @printf(i8* %dst, i32 %load.load.c.n)
-  %load.c.n1 = getelementptr inbounds %Counter, %Counter* %c, i32 0, i32 0
-  %load.load.c.n2 = load i32, i32* %load.c.n1, align 4
-  ret i32 %load.load.c.n2
+endloop:                                          ; preds = %while0
+  store [4 x i8] c"%d\0A\00", [4 x i8]* %arr, align 1
+  %0 = getelementptr inbounds [4 x i8], [4 x i8]* %arr, i32 0, i32 0
+  %c.n = getelementptr inbounds %Counter, %Counter* %c, i32 0, i32 0
+  %"$c.n" = load i32, i32* %c.n, align 4
+  %call.printf = call i32 (i8*, ...) @printf(i8* %0, i32 %"$c.n")
+  %c.n2 = getelementptr inbounds %Counter, %Counter* %c, i32 0, i32 0
+  %"$c.n3" = load i32, i32* %c.n2, align 4
+  ret i32 %"$c.n3"
 }
-
-; Function Attrs: argmemonly nofree nosync nounwind willreturn
-declare void @llvm.memcpy.p0i8.p0i8.i64(i8* noalias nocapture writeonly, i8* noalias nocapture readonly, i64, i1 immarg) #0
-
-attributes #0 = { argmemonly nofree nosync nounwind willreturn }
 ```
 
 ---
@@ -1423,7 +1421,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 %A = type { i32 }
 %B = type { i32 }
@@ -1432,20 +1430,20 @@ define i32 @A.get(%A* %0) {
 entry:
   %self = alloca %A*, align 8
   store %A* %0, %A** %self, align 8
-  %dref.self = load %A*, %A** %self, align 8
-  %load.dref.self.v = getelementptr inbounds %A, %A* %dref.self, i32 0, i32 0
-  %load.load.dref.self.v = load i32, i32* %load.dref.self.v, align 4
-  ret i32 %load.load.dref.self.v
+  %"*self" = load %A*, %A** %self, align 8
+  %"*self.v" = getelementptr inbounds %A, %A* %"*self", i32 0, i32 0
+  %"$*self.v" = load i32, i32* %"*self.v", align 4
+  ret i32 %"$*self.v"
 }
 
 define i32 @B.get(%B* %0) {
 entry:
   %self = alloca %B*, align 8
   store %B* %0, %B** %self, align 8
-  %dref.self = load %B*, %B** %self, align 8
-  %load.dref.self.v = getelementptr inbounds %B, %B* %dref.self, i32 0, i32 0
-  %load.load.dref.self.v = load i32, i32* %load.dref.self.v, align 4
-  %MUL = mul i32 %load.load.dref.self.v, 10
+  %"*self" = load %B*, %B** %self, align 8
+  %"*self.v" = getelementptr inbounds %B, %B* %"*self", i32 0, i32 0
+  %"$*self.v" = load i32, i32* %"*self.v", align 4
+  %MUL = mul i32 %"$*self.v", 10
   ret i32 %MUL
 }
 
@@ -1455,13 +1453,13 @@ entry:
   %b = alloca %B, align 8
   store %A zeroinitializer, %A* %a, align 4
   store %B zeroinitializer, %B* %b, align 4
-  %load.a.v = getelementptr inbounds %A, %A* %a, i32 0, i32 0
-  store i32 1, i32* %load.a.v, align 4
-  %load.b.v = getelementptr inbounds %B, %B* %b, i32 0, i32 0
-  store i32 2, i32* %load.b.v, align 4
-  %"get(&load.a)" = call i32 @A.get(%A* %a)
-  %"get(&load.b)" = call i32 @B.get(%B* %b)
-  %ADD = add i32 %"get(&load.a)", %"get(&load.b)"
+  %a.v = getelementptr inbounds %A, %A* %a, i32 0, i32 0
+  store i32 1, i32* %a.v, align 4
+  %b.v = getelementptr inbounds %B, %B* %b, i32 0, i32 0
+  store i32 2, i32* %b.v, align 4
+  %call.A.get = call i32 @A.get(%A* %a)
+  %call.B.get = call i32 @B.get(%B* %b)
+  %ADD = add i32 %call.A.get, %call.B.get
   ret i32 %ADD
 }
 ```
@@ -1494,7 +1492,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 %Point = type { i32 }
 %Rect = type { %Point, %Point }
@@ -1503,22 +1501,22 @@ define i32 @Point.get(%Point* %0) {
 entry:
   %self = alloca %Point*, align 8
   store %Point* %0, %Point** %self, align 8
-  %dref.self = load %Point*, %Point** %self, align 8
-  %load.dref.self.x = getelementptr inbounds %Point, %Point* %dref.self, i32 0, i32 0
-  %load.load.dref.self.x = load i32, i32* %load.dref.self.x, align 4
-  ret i32 %load.load.dref.self.x
+  %"*self" = load %Point*, %Point** %self, align 8
+  %"*self.x" = getelementptr inbounds %Point, %Point* %"*self", i32 0, i32 0
+  %"$*self.x" = load i32, i32* %"*self.x", align 4
+  ret i32 %"$*self.x"
 }
 
 define i32 @main() {
 entry:
   %r = alloca %Rect, align 8
   store %Rect zeroinitializer, %Rect* %r, align 4
-  %load.r.b = getelementptr inbounds %Rect, %Rect* %r, i32 0, i32 1
-  %load.load.r.b.x = getelementptr inbounds %Point, %Point* %load.r.b, i32 0, i32 0
-  store i32 7, i32* %load.load.r.b.x, align 4
-  %load.r.b1 = getelementptr inbounds %Rect, %Rect* %r, i32 0, i32 1
-  %"get(&load.load.r.b)" = call i32 @Point.get(%Point* %load.r.b1)
-  ret i32 %"get(&load.load.r.b)"
+  %r.b = getelementptr inbounds %Rect, %Rect* %r, i32 0, i32 1
+  %r.b.x = getelementptr inbounds %Point, %Point* %r.b, i32 0, i32 0
+  store i32 7, i32* %r.b.x, align 4
+  %r.b1 = getelementptr inbounds %Rect, %Rect* %r, i32 0, i32 1
+  %call.Point.get = call i32 @Point.get(%Point* %r.b1)
+  ret i32 %call.Point.get
 }
 ```
 
@@ -1551,7 +1549,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 %User = type { i32 }
 
@@ -1561,10 +1559,10 @@ entry:
   %n = alloca i32, align 4
   store %User* %0, %User** %self, align 8
   store i32 %1, i32* %n, align 4
-  %dref.self = load %User*, %User** %self, align 8
-  %load.dref.self.a = getelementptr inbounds %User, %User* %dref.self, i32 0, i32 0
-  %load.n = load i32, i32* %n, align 4
-  store i32 %load.n, i32* %load.dref.self.a, align 4
+  %"*self" = load %User*, %User** %self, align 8
+  %"*self.a" = getelementptr inbounds %User, %User* %"*self", i32 0, i32 0
+  %"$n" = load i32, i32* %n, align 4
+  store i32 %"$n", i32* %"*self.a", align 4
   ret void
 }
 
@@ -1572,9 +1570,9 @@ define void @User.set.1(%User* %0) {
 entry:
   %self = alloca %User*, align 8
   store %User* %0, %User** %self, align 8
-  %dref.self = load %User*, %User** %self, align 8
-  %load.dref.self.a = getelementptr inbounds %User, %User* %dref.self, i32 0, i32 0
-  store i32 1, i32* %load.dref.self.a, align 4
+  %"*self" = load %User*, %User** %self, align 8
+  %"*self.a" = getelementptr inbounds %User, %User* %"*self", i32 0, i32 0
+  store i32 1, i32* %"*self.a", align 4
   ret void
 }
 
@@ -1584,14 +1582,14 @@ entry:
   %first = alloca i32, align 4
   store %User zeroinitializer, %User* %u, align 4
   call void @User.set.1(%User* %u)
-  %load.u.a = getelementptr inbounds %User, %User* %u, i32 0, i32 0
-  %load.load.u.a = load i32, i32* %load.u.a, align 4
-  store i32 %load.load.u.a, i32* %first, align 4
+  %u.a = getelementptr inbounds %User, %User* %u, i32 0, i32 0
+  %"$u.a" = load i32, i32* %u.a, align 4
+  store i32 %"$u.a", i32* %first, align 4
   call void @User.set(%User* %u, i32 5)
-  %load.first = load i32, i32* %first, align 4
-  %load.u.a1 = getelementptr inbounds %User, %User* %u, i32 0, i32 0
-  %load.load.u.a2 = load i32, i32* %load.u.a1, align 4
-  %ADD = add i32 %load.first, %load.load.u.a2
+  %u.a1 = getelementptr inbounds %User, %User* %u, i32 0, i32 0
+  %"$first" = load i32, i32* %first, align 4
+  %"$u.a2" = load i32, i32* %u.a1, align 4
+  %ADD = add i32 %"$first", %"$u.a2"
   ret i32 %ADD
 }
 ```
@@ -1623,7 +1621,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 %User = type { i32 }
 
@@ -1631,29 +1629,29 @@ define i32 @User.get(%User* %0) {
 entry:
   %self = alloca %User*, align 8
   store %User* %0, %User** %self, align 8
-  %dref.self = load %User*, %User** %self, align 8
-  %load.dref.self.a = getelementptr inbounds %User, %User* %dref.self, i32 0, i32 0
-  %load.load.dref.self.a = load i32, i32* %load.dref.self.a, align 4
-  ret i32 %load.load.dref.self.a
+  %"*self" = load %User*, %User** %self, align 8
+  %"*self.a" = getelementptr inbounds %User, %User* %"*self", i32 0, i32 0
+  %"$*self.a" = load i32, i32* %"*self.a", align 4
+  ret i32 %"$*self.a"
 }
 
 define i32 @via(%User* %0) {
 entry:
   %p = alloca %User*, align 8
   store %User* %0, %User** %p, align 8
-  %dref.p = load %User*, %User** %p, align 8
-  %"get(&load.dref.p)" = call i32 @User.get(%User* %dref.p)
-  ret i32 %"get(&load.dref.p)"
+  %"*p" = load %User*, %User** %p, align 8
+  %call.User.get = call i32 @User.get(%User* %"*p")
+  ret i32 %call.User.get
 }
 
 define i32 @main() {
 entry:
   %u = alloca %User, align 8
   store %User zeroinitializer, %User* %u, align 4
-  %load.u.a = getelementptr inbounds %User, %User* %u, i32 0, i32 0
-  store i32 4, i32* %load.u.a, align 4
-  %"via(&u)" = call i32 @via(%User* %u)
-  ret i32 %"via(&u)"
+  %u.a = getelementptr inbounds %User, %User* %u, i32 0, i32 0
+  store i32 4, i32* %u.a, align 4
+  %call.via = call i32 @via(%User* %u)
+  ret i32 %call.via
 }
 ```
 
@@ -1685,7 +1683,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 %User = type { i32 }
 
@@ -1695,10 +1693,10 @@ entry:
   %n = alloca i32, align 4
   store %User* %0, %User** %self, align 8
   store i32 %1, i32* %n, align 4
-  %dref.self = load %User*, %User** %self, align 8
-  %load.dref.self.a = getelementptr inbounds %User, %User* %dref.self, i32 0, i32 0
-  %load.n = load i32, i32* %n, align 4
-  store i32 %load.n, i32* %load.dref.self.a, align 4
+  %"*self" = load %User*, %User** %self, align 8
+  %"*self.a" = getelementptr inbounds %User, %User* %"*self", i32 0, i32 0
+  %"$n" = load i32, i32* %n, align 4
+  store i32 %"$n", i32* %"*self.a", align 4
   ret void
 }
 
@@ -1706,8 +1704,8 @@ define void @reset(%User* %0) {
 entry:
   %p = alloca %User*, align 8
   store %User* %0, %User** %p, align 8
-  %dref.p = load %User*, %User** %p, align 8
-  call void @User.set(%User* %dref.p, i32 11)
+  %"*p" = load %User*, %User** %p, align 8
+  call void @User.set(%User* %"*p", i32 11)
   ret void
 }
 
@@ -1715,12 +1713,12 @@ define i32 @main() {
 entry:
   %u = alloca %User, align 8
   store %User zeroinitializer, %User* %u, align 4
-  %load.u.a = getelementptr inbounds %User, %User* %u, i32 0, i32 0
-  store i32 3, i32* %load.u.a, align 4
+  %u.a = getelementptr inbounds %User, %User* %u, i32 0, i32 0
+  store i32 3, i32* %u.a, align 4
   call void @reset(%User* %u)
-  %load.u.a1 = getelementptr inbounds %User, %User* %u, i32 0, i32 0
-  %load.load.u.a = load i32, i32* %load.u.a1, align 4
-  ret i32 %load.load.u.a
+  %u.a1 = getelementptr inbounds %User, %User* %u, i32 0, i32 0
+  %"$u.a" = load i32, i32* %u.a1, align 4
+  ret i32 %"$u.a"
 }
 ```
 
@@ -1758,7 +1756,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 %Pair = type { i32, i32 }
 
@@ -1767,20 +1765,20 @@ entry:
   %self = alloca %Pair*, align 8
   %t = alloca i32, align 4
   store %Pair* %0, %Pair** %self, align 8
-  %dref.self = load %Pair*, %Pair** %self, align 8
-  %load.dref.self.a = getelementptr inbounds %Pair, %Pair* %dref.self, i32 0, i32 0
-  %load.load.dref.self.a = load i32, i32* %load.dref.self.a, align 4
-  store i32 %load.load.dref.self.a, i32* %t, align 4
-  %dref.self1 = load %Pair*, %Pair** %self, align 8
-  %load.dref.self.a2 = getelementptr inbounds %Pair, %Pair* %dref.self1, i32 0, i32 0
-  %dref.self3 = load %Pair*, %Pair** %self, align 8
-  %load.dref.self.b = getelementptr inbounds %Pair, %Pair* %dref.self3, i32 0, i32 1
-  %load.load.dref.self.b = load i32, i32* %load.dref.self.b, align 4
-  store i32 %load.load.dref.self.b, i32* %load.dref.self.a2, align 4
-  %dref.self4 = load %Pair*, %Pair** %self, align 8
-  %load.dref.self.b5 = getelementptr inbounds %Pair, %Pair* %dref.self4, i32 0, i32 1
-  %load.t = load i32, i32* %t, align 4
-  store i32 %load.t, i32* %load.dref.self.b5, align 4
+  %"*self" = load %Pair*, %Pair** %self, align 8
+  %"*self.a" = getelementptr inbounds %Pair, %Pair* %"*self", i32 0, i32 0
+  %"$*self.a" = load i32, i32* %"*self.a", align 4
+  store i32 %"$*self.a", i32* %t, align 4
+  %"*self1" = load %Pair*, %Pair** %self, align 8
+  %"*self.a2" = getelementptr inbounds %Pair, %Pair* %"*self1", i32 0, i32 0
+  %"*self3" = load %Pair*, %Pair** %self, align 8
+  %"*self.b" = getelementptr inbounds %Pair, %Pair* %"*self3", i32 0, i32 1
+  %"$*self.b" = load i32, i32* %"*self.b", align 4
+  store i32 %"$*self.b", i32* %"*self.a2", align 4
+  %"*self4" = load %Pair*, %Pair** %self, align 8
+  %"*self.b5" = getelementptr inbounds %Pair, %Pair* %"*self4", i32 0, i32 1
+  %"$t" = load i32, i32* %t, align 4
+  store i32 %"$t", i32* %"*self.b5", align 4
   ret void
 }
 
@@ -1788,12 +1786,12 @@ define void @thrice(%Pair* %0) {
 entry:
   %p = alloca %Pair*, align 8
   store %Pair* %0, %Pair** %p, align 8
-  %dref.p = load %Pair*, %Pair** %p, align 8
-  call void @Pair.swap(%Pair* %dref.p)
-  %dref.p1 = load %Pair*, %Pair** %p, align 8
-  call void @Pair.swap(%Pair* %dref.p1)
-  %dref.p2 = load %Pair*, %Pair** %p, align 8
-  call void @Pair.swap(%Pair* %dref.p2)
+  %"*p" = load %Pair*, %Pair** %p, align 8
+  call void @Pair.swap(%Pair* %"*p")
+  %"*p1" = load %Pair*, %Pair** %p, align 8
+  call void @Pair.swap(%Pair* %"*p1")
+  %"*p2" = load %Pair*, %Pair** %p, align 8
+  call void @Pair.swap(%Pair* %"*p2")
   ret void
 }
 
@@ -1801,17 +1799,17 @@ define i32 @main() {
 entry:
   %x = alloca %Pair, align 8
   store %Pair zeroinitializer, %Pair* %x, align 4
-  %load.x.a = getelementptr inbounds %Pair, %Pair* %x, i32 0, i32 0
-  store i32 1, i32* %load.x.a, align 4
-  %load.x.b = getelementptr inbounds %Pair, %Pair* %x, i32 0, i32 1
-  store i32 2, i32* %load.x.b, align 4
+  %x.a = getelementptr inbounds %Pair, %Pair* %x, i32 0, i32 0
+  store i32 1, i32* %x.a, align 4
+  %x.b = getelementptr inbounds %Pair, %Pair* %x, i32 0, i32 1
+  store i32 2, i32* %x.b, align 4
   call void @thrice(%Pair* %x)
-  %load.x.a1 = getelementptr inbounds %Pair, %Pair* %x, i32 0, i32 0
-  %load.load.x.a = load i32, i32* %load.x.a1, align 4
-  %MUL = mul i32 %load.load.x.a, 10
-  %load.x.b2 = getelementptr inbounds %Pair, %Pair* %x, i32 0, i32 1
-  %load.load.x.b = load i32, i32* %load.x.b2, align 4
-  %ADD = add i32 %MUL, %load.load.x.b
+  %x.a1 = getelementptr inbounds %Pair, %Pair* %x, i32 0, i32 0
+  %"$x.a" = load i32, i32* %x.a1, align 4
+  %MUL = mul i32 %"$x.a", 10
+  %x.b2 = getelementptr inbounds %Pair, %Pair* %x, i32 0, i32 1
+  %"$x.b" = load i32, i32* %x.b2, align 4
+  %ADD = add i32 %MUL, %"$x.b"
   ret i32 %ADD
 }
 ```
@@ -1854,7 +1852,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 %Point = type { i32, i32 }
 %Rect = type { %Point, %Point }
@@ -1867,18 +1865,18 @@ entry:
   store %Point* %0, %Point** %self, align 8
   store i32 %1, i32* %dx, align 4
   store i32 %2, i32* %dy, align 4
-  %dref.self = load %Point*, %Point** %self, align 8
-  %load.dref.self.x = getelementptr inbounds %Point, %Point* %dref.self, i32 0, i32 0
-  %load.dx = load i32, i32* %dx, align 4
-  %old = load i32, i32* %load.dref.self.x, align 4
-  %ADD_ASSIGN = add i32 %old, %load.dx
-  store i32 %ADD_ASSIGN, i32* %load.dref.self.x, align 4
-  %dref.self1 = load %Point*, %Point** %self, align 8
-  %load.dref.self.y = getelementptr inbounds %Point, %Point* %dref.self1, i32 0, i32 1
-  %load.dy = load i32, i32* %dy, align 4
-  %old2 = load i32, i32* %load.dref.self.y, align 4
-  %ADD_ASSIGN3 = add i32 %old2, %load.dy
-  store i32 %ADD_ASSIGN3, i32* %load.dref.self.y, align 4
+  %"*self" = load %Point*, %Point** %self, align 8
+  %"*self.x" = getelementptr inbounds %Point, %Point* %"*self", i32 0, i32 0
+  %"$dx" = load i32, i32* %dx, align 4
+  %"$*self.x" = load i32, i32* %"*self.x", align 4
+  %ADD = add i32 %"$*self.x", %"$dx"
+  store i32 %ADD, i32* %"*self.x", align 4
+  %"*self1" = load %Point*, %Point** %self, align 8
+  %"*self.y" = getelementptr inbounds %Point, %Point* %"*self1", i32 0, i32 1
+  %"$dy" = load i32, i32* %dy, align 4
+  %"$*self.y" = load i32, i32* %"*self.y", align 4
+  %ADD2 = add i32 %"$*self.y", %"$dy"
+  store i32 %ADD2, i32* %"*self.y", align 4
   ret void
 }
 
@@ -1888,16 +1886,16 @@ entry:
   %d = alloca i32, align 4
   store %Rect* %0, %Rect** %self, align 8
   store i32 %1, i32* %d, align 4
-  %dref.self = load %Rect*, %Rect** %self, align 8
-  %load.dref.self.a = getelementptr inbounds %Rect, %Rect* %dref.self, i32 0, i32 0
-  %load.d = load i32, i32* %d, align 4
-  %load.d1 = load i32, i32* %d, align 4
-  call void @Point.move(%Point* %load.dref.self.a, i32 %load.d, i32 %load.d1)
-  %dref.self2 = load %Rect*, %Rect** %self, align 8
-  %load.dref.self.b = getelementptr inbounds %Rect, %Rect* %dref.self2, i32 0, i32 1
-  %load.d3 = load i32, i32* %d, align 4
-  %load.d4 = load i32, i32* %d, align 4
-  call void @Point.move(%Point* %load.dref.self.b, i32 %load.d3, i32 %load.d4)
+  %"*self" = load %Rect*, %Rect** %self, align 8
+  %"*self.a" = getelementptr inbounds %Rect, %Rect* %"*self", i32 0, i32 0
+  %"$d" = load i32, i32* %d, align 4
+  %"$d1" = load i32, i32* %d, align 4
+  call void @Point.move(%Point* %"*self.a", i32 %"$d", i32 %"$d1")
+  %"*self2" = load %Rect*, %Rect** %self, align 8
+  %"*self.b" = getelementptr inbounds %Rect, %Rect* %"*self2", i32 0, i32 1
+  %"$d3" = load i32, i32* %d, align 4
+  %"$d4" = load i32, i32* %d, align 4
+  call void @Point.move(%Point* %"*self.b", i32 %"$d3", i32 %"$d4")
   ret void
 }
 
@@ -1905,24 +1903,24 @@ define i32 @Rect.area(%Rect* %0) {
 entry:
   %self = alloca %Rect*, align 8
   store %Rect* %0, %Rect** %self, align 8
-  %dref.self = load %Rect*, %Rect** %self, align 8
-  %load.dref.self.b = getelementptr inbounds %Rect, %Rect* %dref.self, i32 0, i32 1
-  %load.load.dref.self.b.x = getelementptr inbounds %Point, %Point* %load.dref.self.b, i32 0, i32 0
-  %load.load.load.dref.self.b.x = load i32, i32* %load.load.dref.self.b.x, align 4
-  %dref.self1 = load %Rect*, %Rect** %self, align 8
-  %load.dref.self.a = getelementptr inbounds %Rect, %Rect* %dref.self1, i32 0, i32 0
-  %load.load.dref.self.a.x = getelementptr inbounds %Point, %Point* %load.dref.self.a, i32 0, i32 0
-  %load.load.load.dref.self.a.x = load i32, i32* %load.load.dref.self.a.x, align 4
-  %SUB = sub i32 %load.load.load.dref.self.b.x, %load.load.load.dref.self.a.x
-  %dref.self2 = load %Rect*, %Rect** %self, align 8
-  %load.dref.self.b3 = getelementptr inbounds %Rect, %Rect* %dref.self2, i32 0, i32 1
-  %load.load.dref.self.b.y = getelementptr inbounds %Point, %Point* %load.dref.self.b3, i32 0, i32 1
-  %load.load.load.dref.self.b.y = load i32, i32* %load.load.dref.self.b.y, align 4
-  %dref.self4 = load %Rect*, %Rect** %self, align 8
-  %load.dref.self.a5 = getelementptr inbounds %Rect, %Rect* %dref.self4, i32 0, i32 0
-  %load.load.dref.self.a.y = getelementptr inbounds %Point, %Point* %load.dref.self.a5, i32 0, i32 1
-  %load.load.load.dref.self.a.y = load i32, i32* %load.load.dref.self.a.y, align 4
-  %SUB6 = sub i32 %load.load.load.dref.self.b.y, %load.load.load.dref.self.a.y
+  %"*self" = load %Rect*, %Rect** %self, align 8
+  %"*self.b" = getelementptr inbounds %Rect, %Rect* %"*self", i32 0, i32 1
+  %"*self.b.x" = getelementptr inbounds %Point, %Point* %"*self.b", i32 0, i32 0
+  %"*self1" = load %Rect*, %Rect** %self, align 8
+  %"*self.a" = getelementptr inbounds %Rect, %Rect* %"*self1", i32 0, i32 0
+  %"*self.a.x" = getelementptr inbounds %Point, %Point* %"*self.a", i32 0, i32 0
+  %"$*self.b.x" = load i32, i32* %"*self.b.x", align 4
+  %"$*self.a.x" = load i32, i32* %"*self.a.x", align 4
+  %SUB = sub i32 %"$*self.b.x", %"$*self.a.x"
+  %"*self2" = load %Rect*, %Rect** %self, align 8
+  %"*self.b3" = getelementptr inbounds %Rect, %Rect* %"*self2", i32 0, i32 1
+  %"*self.b.y" = getelementptr inbounds %Point, %Point* %"*self.b3", i32 0, i32 1
+  %"*self4" = load %Rect*, %Rect** %self, align 8
+  %"*self.a5" = getelementptr inbounds %Rect, %Rect* %"*self4", i32 0, i32 0
+  %"*self.a.y" = getelementptr inbounds %Point, %Point* %"*self.a5", i32 0, i32 1
+  %"$*self.b.y" = load i32, i32* %"*self.b.y", align 4
+  %"$*self.a.y" = load i32, i32* %"*self.a.y", align 4
+  %SUB6 = sub i32 %"$*self.b.y", %"$*self.a.y"
   %MUL = mul i32 %SUB, %SUB6
   ret i32 %MUL
 }
@@ -1931,14 +1929,14 @@ define i32 @main() {
 entry:
   %r = alloca %Rect, align 8
   store %Rect zeroinitializer, %Rect* %r, align 4
-  %load.r.b = getelementptr inbounds %Rect, %Rect* %r, i32 0, i32 1
-  call void @Point.move(%Point* %load.r.b, i32 4, i32 5)
+  %r.b = getelementptr inbounds %Rect, %Rect* %r, i32 0, i32 1
+  call void @Point.move(%Point* %r.b, i32 4, i32 5)
   call void @Rect.shift(%Rect* %r, i32 10)
-  %"area(&load.r)" = call i32 @Rect.area(%Rect* %r)
-  %load.r.a = getelementptr inbounds %Rect, %Rect* %r, i32 0, i32 0
-  %load.load.r.a.x = getelementptr inbounds %Point, %Point* %load.r.a, i32 0, i32 0
-  %load.load.load.r.a.x = load i32, i32* %load.load.r.a.x, align 4
-  %ADD = add i32 %"area(&load.r)", %load.load.load.r.a.x
+  %call.Rect.area = call i32 @Rect.area(%Rect* %r)
+  %r.a = getelementptr inbounds %Rect, %Rect* %r, i32 0, i32 0
+  %r.a.x = getelementptr inbounds %Point, %Point* %r.a, i32 0, i32 0
+  %"$r.a.x" = load i32, i32* %r.a.x, align 4
+  %ADD = add i32 %call.Rect.area, %"$r.a.x"
   ret i32 %ADD
 }
 ```
@@ -2725,7 +2723,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 %Math = type { i32 }
 
@@ -2735,25 +2733,28 @@ entry:
   %n = alloca i32, align 4
   store %Math* %0, %Math** %self, align 8
   store i32 %1, i32* %n, align 4
-  %dref.self = load %Math*, %Math** %self, align 8
-  %load.dref.self.calls = getelementptr inbounds %Math, %Math* %dref.self, i32 0, i32 0
-  %old = load i32, i32* %load.dref.self.calls, align 4
-  %ADD_ASSIGN = add i32 %old, 1
-  store i32 %ADD_ASSIGN, i32* %load.dref.self.calls, align 4
-  %load.n = load i32, i32* %n, align 4
-  %LE = icmp sle i32 %load.n, 1
-  br i1 %LE, label %then, label %endif
+  %"*self" = load %Math*, %Math** %self, align 8
+  %"*self.calls" = getelementptr inbounds %Math, %Math* %"*self", i32 0, i32 0
+  %"$*self.calls" = load i32, i32* %"*self.calls", align 4
+  %ADD = add i32 %"$*self.calls", 1
+  store i32 %ADD, i32* %"*self.calls", align 4
+  br label %if0
 
-then:                                             ; preds = %entry
+if0:                                              ; preds = %entry
+  %"$n" = load i32, i32* %n, align 4
+  %LE = icmp sle i32 %"$n", 1
+  br i1 %LE, label %if0.then, label %endif
+
+if0.then:                                         ; preds = %if0
   ret i32 1
 
-endif:                                            ; preds = %entry
-  %load.n1 = load i32, i32* %n, align 4
-  %dref.self2 = load %Math*, %Math** %self, align 8
-  %load.n3 = load i32, i32* %n, align 4
-  %SUB = sub i32 %load.n3, 1
-  %"fact(&load.dref.self,load.n - 1)" = call i32 @Math.fact(%Math* %dref.self2, i32 %SUB)
-  %MUL = mul i32 %load.n1, %"fact(&load.dref.self,load.n - 1)"
+endif:                                            ; preds = %if0
+  %"*self1" = load %Math*, %Math** %self, align 8
+  %"$n2" = load i32, i32* %n, align 4
+  %SUB = sub i32 %"$n2", 1
+  %call.Math.fact = call i32 @Math.fact(%Math* %"*self1", i32 %SUB)
+  %"$n3" = load i32, i32* %n, align 4
+  %MUL = mul i32 %"$n3", %call.Math.fact
   ret i32 %MUL
 }
 
@@ -2762,12 +2763,12 @@ entry:
   %m = alloca %Math, align 8
   %r = alloca i32, align 4
   store %Math zeroinitializer, %Math* %m, align 4
-  %"fact(&load.m,5)" = call i32 @Math.fact(%Math* %m, i32 5)
-  store i32 %"fact(&load.m,5)", i32* %r, align 4
-  %load.r = load i32, i32* %r, align 4
-  %load.m.calls = getelementptr inbounds %Math, %Math* %m, i32 0, i32 0
-  %load.load.m.calls = load i32, i32* %load.m.calls, align 4
-  %ADD = add i32 %load.r, %load.load.m.calls
+  %call.Math.fact = call i32 @Math.fact(%Math* %m, i32 5)
+  store i32 %call.Math.fact, i32* %r, align 4
+  %m.calls = getelementptr inbounds %Math, %Math* %m, i32 0, i32 0
+  %"$r" = load i32, i32* %r, align 4
+  %"$m.calls" = load i32, i32* %m.calls, align 4
+  %ADD = add i32 %"$r", %"$m.calls"
   ret i32 %ADD
 }
 ```
@@ -2801,7 +2802,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 %Counter = type { i32 }
 
@@ -2811,17 +2812,17 @@ entry:
   %other = alloca %Counter*, align 8
   store %Counter* %0, %Counter** %self, align 8
   store %Counter* %1, %Counter** %other, align 8
-  %dref.self = load %Counter*, %Counter** %self, align 8
-  %load.dref.self.n = getelementptr inbounds %Counter, %Counter* %dref.self, i32 0, i32 0
-  %dref.other = load %Counter*, %Counter** %other, align 8
-  %load.dref.other.n = getelementptr inbounds %Counter, %Counter* %dref.other, i32 0, i32 0
-  %load.load.dref.other.n = load i32, i32* %load.dref.other.n, align 4
-  %old = load i32, i32* %load.dref.self.n, align 4
-  %ADD_ASSIGN = add i32 %old, %load.load.dref.other.n
-  store i32 %ADD_ASSIGN, i32* %load.dref.self.n, align 4
-  %dref.other1 = load %Counter*, %Counter** %other, align 8
-  %load.dref.other.n2 = getelementptr inbounds %Counter, %Counter* %dref.other1, i32 0, i32 0
-  store i32 0, i32* %load.dref.other.n2, align 4
+  %"*self" = load %Counter*, %Counter** %self, align 8
+  %"*self.n" = getelementptr inbounds %Counter, %Counter* %"*self", i32 0, i32 0
+  %"*other" = load %Counter*, %Counter** %other, align 8
+  %"*other.n" = getelementptr inbounds %Counter, %Counter* %"*other", i32 0, i32 0
+  %"$*other.n" = load i32, i32* %"*other.n", align 4
+  %"$*self.n" = load i32, i32* %"*self.n", align 4
+  %ADD = add i32 %"$*self.n", %"$*other.n"
+  store i32 %ADD, i32* %"*self.n", align 4
+  %"*other1" = load %Counter*, %Counter** %other, align 8
+  %"*other.n2" = getelementptr inbounds %Counter, %Counter* %"*other1", i32 0, i32 0
+  store i32 0, i32* %"*other.n2", align 4
   ret void
 }
 
@@ -2831,18 +2832,18 @@ entry:
   %b = alloca %Counter, align 8
   store %Counter zeroinitializer, %Counter* %a, align 4
   store %Counter zeroinitializer, %Counter* %b, align 4
-  %load.a.n = getelementptr inbounds %Counter, %Counter* %a, i32 0, i32 0
-  store i32 4, i32* %load.a.n, align 4
-  %load.b.n = getelementptr inbounds %Counter, %Counter* %b, i32 0, i32 0
-  store i32 6, i32* %load.b.n, align 4
+  %a.n = getelementptr inbounds %Counter, %Counter* %a, i32 0, i32 0
+  store i32 4, i32* %a.n, align 4
+  %b.n = getelementptr inbounds %Counter, %Counter* %b, i32 0, i32 0
+  store i32 6, i32* %b.n, align 4
   call void @Counter.absorb(%Counter* %a, %Counter* %b)
   call void @Counter.absorb(%Counter* %a, %Counter* %b)
-  %load.a.n1 = getelementptr inbounds %Counter, %Counter* %a, i32 0, i32 0
-  %load.load.a.n = load i32, i32* %load.a.n1, align 4
-  %MUL = mul i32 %load.load.a.n, 10
-  %load.b.n2 = getelementptr inbounds %Counter, %Counter* %b, i32 0, i32 0
-  %load.load.b.n = load i32, i32* %load.b.n2, align 4
-  %ADD = add i32 %MUL, %load.load.b.n
+  %a.n1 = getelementptr inbounds %Counter, %Counter* %a, i32 0, i32 0
+  %"$a.n" = load i32, i32* %a.n1, align 4
+  %MUL = mul i32 %"$a.n", 10
+  %b.n2 = getelementptr inbounds %Counter, %Counter* %b, i32 0, i32 0
+  %"$b.n" = load i32, i32* %b.n2, align 4
+  %ADD = add i32 %MUL, %"$b.n"
   ret i32 %ADD
 }
 ```
@@ -3735,7 +3736,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 %Point = type { i32 }
 
@@ -3743,13 +3744,13 @@ define i32 @bump(%Point %0) {
 entry:
   %p = alloca %Point, align 8
   store %Point %0, %Point* %p, align 4
-  %load.p.x = getelementptr inbounds %Point, %Point* %p, i32 0, i32 0
-  %old = load i32, i32* %load.p.x, align 4
-  %ADD_ASSIGN = add i32 %old, 5
-  store i32 %ADD_ASSIGN, i32* %load.p.x, align 4
-  %load.p.x1 = getelementptr inbounds %Point, %Point* %p, i32 0, i32 0
-  %load.load.p.x = load i32, i32* %load.p.x1, align 4
-  ret i32 %load.load.p.x
+  %p.x = getelementptr inbounds %Point, %Point* %p, i32 0, i32 0
+  %"$p.x" = load i32, i32* %p.x, align 4
+  %ADD = add i32 %"$p.x", 5
+  store i32 %ADD, i32* %p.x, align 4
+  %p.x1 = getelementptr inbounds %Point, %Point* %p, i32 0, i32 0
+  %"$p.x2" = load i32, i32* %p.x1, align 4
+  ret i32 %"$p.x2"
 }
 
 define i32 @main() {
@@ -3757,16 +3758,16 @@ entry:
   %a = alloca %Point, align 8
   %r = alloca i32, align 4
   store %Point zeroinitializer, %Point* %a, align 4
-  %load.a.x = getelementptr inbounds %Point, %Point* %a, i32 0, i32 0
-  store i32 1, i32* %load.a.x, align 4
-  %load.a = load %Point, %Point* %a, align 4
-  %"bump(load.a)" = call i32 @bump(%Point %load.a)
-  store i32 %"bump(load.a)", i32* %r, align 4
-  %load.r = load i32, i32* %r, align 4
-  %MUL = mul i32 %load.r, 10
-  %load.a.x1 = getelementptr inbounds %Point, %Point* %a, i32 0, i32 0
-  %load.load.a.x = load i32, i32* %load.a.x1, align 4
-  %ADD = add i32 %MUL, %load.load.a.x
+  %a.x = getelementptr inbounds %Point, %Point* %a, i32 0, i32 0
+  store i32 1, i32* %a.x, align 4
+  %"$a" = load %Point, %Point* %a, align 4
+  %call.bump = call i32 @bump(%Point %"$a")
+  store i32 %call.bump, i32* %r, align 4
+  %"$r" = load i32, i32* %r, align 4
+  %MUL = mul i32 %"$r", 10
+  %a.x1 = getelementptr inbounds %Point, %Point* %a, i32 0, i32 0
+  %"$a.x" = load i32, i32* %a.x1, align 4
+  %ADD = add i32 %MUL, %"$a.x"
   ret i32 %ADD
 }
 ```
@@ -4451,7 +4452,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 %Acc = type { i32 }
 
@@ -4459,10 +4460,10 @@ define i32 @Acc.get(%Acc* %0) {
 entry:
   %self = alloca %Acc*, align 8
   store %Acc* %0, %Acc** %self, align 8
-  %dref.self = load %Acc*, %Acc** %self, align 8
-  %load.dref.self.v = getelementptr inbounds %Acc, %Acc* %dref.self, i32 0, i32 0
-  %load.load.dref.self.v = load i32, i32* %load.dref.self.v, align 4
-  ret i32 %load.load.dref.self.v
+  %"*self" = load %Acc*, %Acc** %self, align 8
+  %"*self.v" = getelementptr inbounds %Acc, %Acc* %"*self", i32 0, i32 0
+  %"$*self.v" = load i32, i32* %"*self.v", align 4
+  ret i32 %"$*self.v"
 }
 
 define i32 @Acc.add(%Acc* %0, i32 %1) {
@@ -4471,16 +4472,16 @@ entry:
   %k = alloca i32, align 4
   store %Acc* %0, %Acc** %self, align 8
   store i32 %1, i32* %k, align 4
-  %dref.self = load %Acc*, %Acc** %self, align 8
-  %load.dref.self.v = getelementptr inbounds %Acc, %Acc* %dref.self, i32 0, i32 0
-  %load.k = load i32, i32* %k, align 4
-  %old = load i32, i32* %load.dref.self.v, align 4
-  %ADD_ASSIGN = add i32 %old, %load.k
-  store i32 %ADD_ASSIGN, i32* %load.dref.self.v, align 4
-  %dref.self1 = load %Acc*, %Acc** %self, align 8
-  %load.dref.self.v2 = getelementptr inbounds %Acc, %Acc* %dref.self1, i32 0, i32 0
-  %load.load.dref.self.v = load i32, i32* %load.dref.self.v2, align 4
-  ret i32 %load.load.dref.self.v
+  %"*self" = load %Acc*, %Acc** %self, align 8
+  %"*self.v" = getelementptr inbounds %Acc, %Acc* %"*self", i32 0, i32 0
+  %"$k" = load i32, i32* %k, align 4
+  %"$*self.v" = load i32, i32* %"*self.v", align 4
+  %ADD = add i32 %"$*self.v", %"$k"
+  store i32 %ADD, i32* %"*self.v", align 4
+  %"*self1" = load %Acc*, %Acc** %self, align 8
+  %"*self.v2" = getelementptr inbounds %Acc, %Acc* %"*self1", i32 0, i32 0
+  %"$*self.v3" = load i32, i32* %"*self.v2", align 4
+  ret i32 %"$*self.v3"
 }
 
 define i32 @main() {
@@ -4489,18 +4490,18 @@ entry:
   %b = alloca %Acc, align 8
   store %Acc zeroinitializer, %Acc* %a, align 4
   store %Acc zeroinitializer, %Acc* %b, align 4
-  %load.b.v = getelementptr inbounds %Acc, %Acc* %b, i32 0, i32 0
-  store i32 5, i32* %load.b.v, align 4
-  %"get(&load.b)" = call i32 @Acc.get(%Acc* %b)
-  %"add(&load.a,get(&load.b))" = call i32 @Acc.add(%Acc* %a, i32 %"get(&load.b)")
-  %"add(&load.b,add(&load.a,get(&load.b)))" = call i32 @Acc.add(%Acc* %b, i32 %"add(&load.a,get(&load.b))")
-  %"add(&load.a,add(&load.b,add(&load.a,get(&load.b))))" = call i32 @Acc.add(%Acc* %a, i32 %"add(&load.b,add(&load.a,get(&load.b)))")
-  %load.a.v = getelementptr inbounds %Acc, %Acc* %a, i32 0, i32 0
-  %load.load.a.v = load i32, i32* %load.a.v, align 4
-  %MUL = mul i32 %load.load.a.v, 10
-  %load.b.v1 = getelementptr inbounds %Acc, %Acc* %b, i32 0, i32 0
-  %load.load.b.v = load i32, i32* %load.b.v1, align 4
-  %ADD = add i32 %MUL, %load.load.b.v
+  %b.v = getelementptr inbounds %Acc, %Acc* %b, i32 0, i32 0
+  store i32 5, i32* %b.v, align 4
+  %call.Acc.get = call i32 @Acc.get(%Acc* %b)
+  %call.Acc.add = call i32 @Acc.add(%Acc* %a, i32 %call.Acc.get)
+  %call.Acc.add1 = call i32 @Acc.add(%Acc* %b, i32 %call.Acc.add)
+  %call.Acc.add2 = call i32 @Acc.add(%Acc* %a, i32 %call.Acc.add1)
+  %a.v = getelementptr inbounds %Acc, %Acc* %a, i32 0, i32 0
+  %"$a.v" = load i32, i32* %a.v, align 4
+  %MUL = mul i32 %"$a.v", 10
+  %b.v3 = getelementptr inbounds %Acc, %Acc* %b, i32 0, i32 0
+  %"$b.v" = load i32, i32* %b.v3, align 4
+  %ADD = add i32 %MUL, %"$b.v"
   ret i32 %ADD
 }
 ```
@@ -4847,7 +4848,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 %Ping = type { i32 }
 %Pong = type { i32 }
@@ -4860,24 +4861,27 @@ entry:
   store %Ping* %0, %Ping** %self, align 8
   store %Pong* %1, %Pong** %o, align 8
   store i32 %2, i32* %n, align 4
-  %dref.self = load %Ping*, %Ping** %self, align 8
-  %load.dref.self.hits = getelementptr inbounds %Ping, %Ping* %dref.self, i32 0, i32 0
-  %old = load i32, i32* %load.dref.self.hits, align 4
-  %ADD_ASSIGN = add i32 %old, 1
-  store i32 %ADD_ASSIGN, i32* %load.dref.self.hits, align 4
-  %load.n = load i32, i32* %n, align 4
-  %GT = icmp sgt i32 %load.n, 0
-  br i1 %GT, label %then, label %endif
+  %"*self" = load %Ping*, %Ping** %self, align 8
+  %"*self.hits" = getelementptr inbounds %Ping, %Ping* %"*self", i32 0, i32 0
+  %"$*self.hits" = load i32, i32* %"*self.hits", align 4
+  %ADD = add i32 %"$*self.hits", 1
+  store i32 %ADD, i32* %"*self.hits", align 4
+  br label %if0
 
-then:                                             ; preds = %entry
-  %dref.o = load %Pong*, %Pong** %o, align 8
-  %dref.self1 = load %Ping*, %Ping** %self, align 8
-  %load.n2 = load i32, i32* %n, align 4
-  %SUB = sub i32 %load.n2, 1
-  call void @Pong.hit(%Pong* %dref.o, %Ping* %dref.self1, i32 %SUB)
+if0:                                              ; preds = %entry
+  %"$n" = load i32, i32* %n, align 4
+  %GT = icmp sgt i32 %"$n", 0
+  br i1 %GT, label %if0.then, label %endif
+
+if0.then:                                         ; preds = %if0
+  %"*o" = load %Pong*, %Pong** %o, align 8
+  %"*self1" = load %Ping*, %Ping** %self, align 8
+  %"$n2" = load i32, i32* %n, align 4
+  %SUB = sub i32 %"$n2", 1
+  call void @Pong.hit(%Pong* %"*o", %Ping* %"*self1", i32 %SUB)
   br label %endif
 
-endif:                                            ; preds = %then, %entry
+endif:                                            ; preds = %if0.then, %if0
   ret void
 }
 
@@ -4889,24 +4893,27 @@ entry:
   store %Pong* %0, %Pong** %self, align 8
   store %Ping* %1, %Ping** %o, align 8
   store i32 %2, i32* %n, align 4
-  %dref.self = load %Pong*, %Pong** %self, align 8
-  %load.dref.self.hits = getelementptr inbounds %Pong, %Pong* %dref.self, i32 0, i32 0
-  %old = load i32, i32* %load.dref.self.hits, align 4
-  %ADD_ASSIGN = add i32 %old, 1
-  store i32 %ADD_ASSIGN, i32* %load.dref.self.hits, align 4
-  %load.n = load i32, i32* %n, align 4
-  %GT = icmp sgt i32 %load.n, 0
-  br i1 %GT, label %then, label %endif
+  %"*self" = load %Pong*, %Pong** %self, align 8
+  %"*self.hits" = getelementptr inbounds %Pong, %Pong* %"*self", i32 0, i32 0
+  %"$*self.hits" = load i32, i32* %"*self.hits", align 4
+  %ADD = add i32 %"$*self.hits", 1
+  store i32 %ADD, i32* %"*self.hits", align 4
+  br label %if1
 
-then:                                             ; preds = %entry
-  %dref.o = load %Ping*, %Ping** %o, align 8
-  %dref.self1 = load %Pong*, %Pong** %self, align 8
-  %load.n2 = load i32, i32* %n, align 4
-  %SUB = sub i32 %load.n2, 1
-  call void @Ping.hit(%Ping* %dref.o, %Pong* %dref.self1, i32 %SUB)
+if1:                                              ; preds = %entry
+  %"$n" = load i32, i32* %n, align 4
+  %GT = icmp sgt i32 %"$n", 0
+  br i1 %GT, label %if1.then, label %endif
+
+if1.then:                                         ; preds = %if1
+  %"*o" = load %Ping*, %Ping** %o, align 8
+  %"*self1" = load %Pong*, %Pong** %self, align 8
+  %"$n2" = load i32, i32* %n, align 4
+  %SUB = sub i32 %"$n2", 1
+  call void @Ping.hit(%Ping* %"*o", %Pong* %"*self1", i32 %SUB)
   br label %endif
 
-endif:                                            ; preds = %then, %entry
+endif:                                            ; preds = %if1.then, %if1
   ret void
 }
 
@@ -4917,12 +4924,12 @@ entry:
   store %Ping zeroinitializer, %Ping* %a, align 4
   store %Pong zeroinitializer, %Pong* %b, align 4
   call void @Ping.hit(%Ping* %a, %Pong* %b, i32 5)
-  %load.a.hits = getelementptr inbounds %Ping, %Ping* %a, i32 0, i32 0
-  %load.load.a.hits = load i32, i32* %load.a.hits, align 4
-  %MUL = mul i32 %load.load.a.hits, 10
-  %load.b.hits = getelementptr inbounds %Pong, %Pong* %b, i32 0, i32 0
-  %load.load.b.hits = load i32, i32* %load.b.hits, align 4
-  %ADD = add i32 %MUL, %load.load.b.hits
+  %a.hits = getelementptr inbounds %Ping, %Ping* %a, i32 0, i32 0
+  %"$a.hits" = load i32, i32* %a.hits, align 4
+  %MUL = mul i32 %"$a.hits", 10
+  %b.hits = getelementptr inbounds %Pong, %Pong* %b, i32 0, i32 0
+  %"$b.hits" = load i32, i32* %b.hits, align 4
+  %ADD = add i32 %MUL, %"$b.hits"
   ret i32 %ADD
 }
 ```
@@ -6494,10 +6501,10 @@ fn main() i32:
 ### llvm ir
 
 ```llvm
-; ModuleID = 'ura-module'
-source_filename = "ura-module"
+; ModuleID = 'ura'
+source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 %User = type { i32, i32 }
 
@@ -6505,6 +6512,8 @@ define i32 @main() {
 entry:
   %c = alloca i32, align 4
   %u = alloca %User, align 8
+  store i32 0, i32* %c, align 4
+  store %User zeroinitializer, %User* %u, align 4
   ret i32 0
 }
 ```
@@ -6527,10 +6536,10 @@ fn main() i32:
 ### llvm ir
 
 ```llvm
-; ModuleID = 'ura-module'
-source_filename = "ura-module"
+; ModuleID = 'ura'
+source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 %User = type { i32, i32 }
 
@@ -6538,6 +6547,8 @@ define i32 @main() {
 entry:
   %c = alloca i32, align 4
   %u = alloca %User, align 8
+  store i32 0, i32* %c, align 4
+  store %User zeroinitializer, %User* %u, align 4
   %u.b = getelementptr inbounds %User, %User* %u, i32 0, i32 1
   store i32 10, i32* %u.b, align 4
   ret i32 0
@@ -6563,10 +6574,10 @@ fn main() i32:
 ### llvm ir
 
 ```llvm
-; ModuleID = 'ura-module'
-source_filename = "ura-module"
+; ModuleID = 'ura'
+source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 %User = type { i32 }
 
@@ -6574,13 +6585,13 @@ define i32 @User.method(%User* %0) {
 entry:
   %self = alloca %User*, align 8
   store %User* %0, %User** %self, align 8
-  %self1 = load %User*, %User** %self, align 8
-  %self.a = getelementptr inbounds %User, %User* %self1, i32 0, i32 0
-  store i32 10, i32* %self.a, align 4
-  %self2 = load %User*, %User** %self, align 8
-  %self.a3 = getelementptr inbounds %User, %User* %self2, i32 0, i32 0
-  %self.a4 = load i32, i32* %self.a3, align 4
-  ret i32 %self.a4
+  %"*self" = load %User*, %User** %self, align 8
+  %"*self.a" = getelementptr inbounds %User, %User* %"*self", i32 0, i32 0
+  store i32 10, i32* %"*self.a", align 4
+  %"*self1" = load %User*, %User** %self, align 8
+  %"*self.a2" = getelementptr inbounds %User, %User* %"*self1", i32 0, i32 0
+  %"$*self.a" = load i32, i32* %"*self.a2", align 4
+  ret i32 %"$*self.a"
 }
 
 define i32 @main() {
@@ -6612,10 +6623,10 @@ fn main() i32:
 ### llvm ir
 
 ```llvm
-; ModuleID = 'ura-module'
-source_filename = "ura-module"
+; ModuleID = 'ura'
+source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 %User = type { i32 }
 
@@ -6625,10 +6636,10 @@ entry:
   %n = alloca i32, align 4
   store %User* %0, %User** %self, align 8
   store i32 %1, i32* %n, align 4
-  %n1 = load i32, i32* %n, align 4
-  %self2 = load %User*, %User** %self, align 8
-  %self.a = getelementptr inbounds %User, %User* %self2, i32 0, i32 0
-  store i32 %n1, i32* %self.a, align 4
+  %"*self" = load %User*, %User** %self, align 8
+  %"*self.a" = getelementptr inbounds %User, %User* %"*self", i32 0, i32 0
+  %"$n" = load i32, i32* %n, align 4
+  store i32 %"$n", i32* %"*self.a", align 4
   ret void
 }
 
@@ -6636,19 +6647,20 @@ define void @User.set.1(%User* %0) {
 entry:
   %self = alloca %User*, align 8
   store %User* %0, %User** %self, align 8
-  %self1 = load %User*, %User** %self, align 8
-  %self.a = getelementptr inbounds %User, %User* %self1, i32 0, i32 0
-  store i32 1, i32* %self.a, align 4
+  %"*self" = load %User*, %User** %self, align 8
+  %"*self.a" = getelementptr inbounds %User, %User* %"*self", i32 0, i32 0
+  store i32 1, i32* %"*self.a", align 4
   ret void
 }
 
 define i32 @main() {
 entry:
   %u = alloca %User, align 8
+  store %User zeroinitializer, %User* %u, align 4
   call void @User.set.1(%User* %u)
   %u.a = getelementptr inbounds %User, %User* %u, i32 0, i32 0
-  %u.a1 = load i32, i32* %u.a, align 4
-  ret i32 %u.a1
+  %"$u.a" = load i32, i32* %u.a, align 4
+  ret i32 %"$u.a"
 }
 ```
 
@@ -7854,5 +7866,432 @@ fn main() i32:
     b.tag.name = "two"
     output("last:  ", b, "\n")
     return 0
+```
+
+---
+
+## 137 — struct: a struct as a parameter and as a return value
+
+```ura
+// expect: 21   (3 + 4 + 14)
+struct Point:
+    x i32
+    y i32
+
+fn sum(p Point) i32:
+    return p.x + p.y
+
+fn scale(p Point, k i32) Point:
+    p.x *= k
+    p.y *= k
+    return p
+
+fn main() i32:
+    a Point
+    a.x = 3
+    a.y = 4
+    b Point = scale(a, 2)
+    return sum(a) + sum(b)
+```
+
+### llvm ir
+
+```llvm
+; ModuleID = 'ura'
+source_filename = "ura"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
+target triple = "x86_64-unknown-linux-gnu"
+
+%Point = type { i32, i32 }
+
+define i32 @sum(%Point %0) {
+entry:
+  %p = alloca %Point, align 8
+  store %Point %0, %Point* %p, align 4
+  %p.x = getelementptr inbounds %Point, %Point* %p, i32 0, i32 0
+  %p.y = getelementptr inbounds %Point, %Point* %p, i32 0, i32 1
+  %"$p.x" = load i32, i32* %p.x, align 4
+  %"$p.y" = load i32, i32* %p.y, align 4
+  %ADD = add i32 %"$p.x", %"$p.y"
+  ret i32 %ADD
+}
+
+define %Point @scale(%Point %0, i32 %1) {
+entry:
+  %p = alloca %Point, align 8
+  %k = alloca i32, align 4
+  store %Point %0, %Point* %p, align 4
+  store i32 %1, i32* %k, align 4
+  %p.x = getelementptr inbounds %Point, %Point* %p, i32 0, i32 0
+  %"$k" = load i32, i32* %k, align 4
+  %"$p.x" = load i32, i32* %p.x, align 4
+  %MUL = mul i32 %"$p.x", %"$k"
+  store i32 %MUL, i32* %p.x, align 4
+  %p.y = getelementptr inbounds %Point, %Point* %p, i32 0, i32 1
+  %"$k1" = load i32, i32* %k, align 4
+  %"$p.y" = load i32, i32* %p.y, align 4
+  %MUL2 = mul i32 %"$p.y", %"$k1"
+  store i32 %MUL2, i32* %p.y, align 4
+  %"$p" = load %Point, %Point* %p, align 4
+  ret %Point %"$p"
+}
+
+define i32 @main() {
+entry:
+  %a = alloca %Point, align 8
+  %b = alloca %Point, align 8
+  store %Point zeroinitializer, %Point* %a, align 4
+  %a.x = getelementptr inbounds %Point, %Point* %a, i32 0, i32 0
+  store i32 3, i32* %a.x, align 4
+  %a.y = getelementptr inbounds %Point, %Point* %a, i32 0, i32 1
+  store i32 4, i32* %a.y, align 4
+  %"$a" = load %Point, %Point* %a, align 4
+  %call.scale = call %Point @scale(%Point %"$a", i32 2)
+  store %Point %call.scale, %Point* %b, align 4
+  %"$a1" = load %Point, %Point* %a, align 4
+  %call.sum = call i32 @sum(%Point %"$a1")
+  %"$b" = load %Point, %Point* %b, align 4
+  %call.sum2 = call i32 @sum(%Point %"$b")
+  %ADD = add i32 %call.sum, %call.sum2
+  ret i32 %ADD
+}
+```
+
+---
+
+## 138 — struct: assigning a struct copies it
+
+```ura
+// expect: 15   (a stays 1 + 2, b is 5 + 7)
+struct Point:
+    x i32
+    y i32
+
+fn main() i32:
+    a Point
+    a.x = 1
+    a.y = 2
+    b Point
+    b = a
+    b.x = 5
+    b.y += 5
+    return a.x + a.y + b.x + b.y
+```
+
+### llvm ir
+
+```llvm
+; ModuleID = 'ura'
+source_filename = "ura"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
+target triple = "x86_64-unknown-linux-gnu"
+
+%Point = type { i32, i32 }
+
+define i32 @main() {
+entry:
+  %a = alloca %Point, align 8
+  %b = alloca %Point, align 8
+  store %Point zeroinitializer, %Point* %a, align 4
+  %a.x = getelementptr inbounds %Point, %Point* %a, i32 0, i32 0
+  store i32 1, i32* %a.x, align 4
+  %a.y = getelementptr inbounds %Point, %Point* %a, i32 0, i32 1
+  store i32 2, i32* %a.y, align 4
+  %"$a" = load %Point, %Point* %a, align 4
+  store %Point %"$a", %Point* %b, align 4
+  %b.x = getelementptr inbounds %Point, %Point* %b, i32 0, i32 0
+  store i32 5, i32* %b.x, align 4
+  %b.y = getelementptr inbounds %Point, %Point* %b, i32 0, i32 1
+  %"$b.y" = load i32, i32* %b.y, align 4
+  %ADD = add i32 %"$b.y", 5
+  store i32 %ADD, i32* %b.y, align 4
+  %a.x1 = getelementptr inbounds %Point, %Point* %a, i32 0, i32 0
+  %a.y2 = getelementptr inbounds %Point, %Point* %a, i32 0, i32 1
+  %"$a.x" = load i32, i32* %a.x1, align 4
+  %"$a.y" = load i32, i32* %a.y2, align 4
+  %ADD3 = add i32 %"$a.x", %"$a.y"
+  %b.x4 = getelementptr inbounds %Point, %Point* %b, i32 0, i32 0
+  %"$b.x" = load i32, i32* %b.x4, align 4
+  %ADD5 = add i32 %ADD3, %"$b.x"
+  %b.y6 = getelementptr inbounds %Point, %Point* %b, i32 0, i32 1
+  %"$b.y7" = load i32, i32* %b.y6, align 4
+  %ADD8 = add i32 %ADD5, %"$b.y7"
+  ret i32 %ADD8
+}
+```
+
+---
+
+## 139 — struct: a struct declared inside a function
+
+```ura
+// expect: 9
+fn main() i32:
+    struct Pair:
+        a i32
+        b i32
+    p Pair
+    p.a = 4
+    p.b = 5
+    return p.a + p.b
+```
+
+### llvm ir
+
+```llvm
+; ModuleID = 'ura'
+source_filename = "ura"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
+target triple = "x86_64-unknown-linux-gnu"
+
+%Pair = type { i32, i32 }
+
+define i32 @main() {
+entry:
+  %p = alloca %Pair, align 8
+  store %Pair zeroinitializer, %Pair* %p, align 4
+  %p.a = getelementptr inbounds %Pair, %Pair* %p, i32 0, i32 0
+  store i32 4, i32* %p.a, align 4
+  %p.b = getelementptr inbounds %Pair, %Pair* %p, i32 0, i32 1
+  store i32 5, i32* %p.b, align 4
+  %p.a1 = getelementptr inbounds %Pair, %Pair* %p, i32 0, i32 0
+  %p.b2 = getelementptr inbounds %Pair, %Pair* %p, i32 0, i32 1
+  %"$p.a" = load i32, i32* %p.a1, align 4
+  %"$p.b" = load i32, i32* %p.b2, align 4
+  %ADD = add i32 %"$p.a", %"$p.b"
+  ret i32 %ADD
+}
+```
+
+---
+
+## 140 — struct: a nested struct as a parameter and a copy
+
+```ura
+// expect: 10   (width 4 + height 6)
+struct Point:
+    x i32
+    y i32
+
+struct Rect:
+    min Point
+    max Point
+
+fn size(r Rect) i32:
+    return (r.max.x - r.min.x) + (r.max.y - r.min.y)
+
+fn main() i32:
+    r Rect
+    r.min.x = 1
+    r.min.y = 2
+    r.max.x = 5
+    r.max.y = 8
+    c Rect = r
+    return size(c)
+```
+
+### llvm ir
+
+```llvm
+; ModuleID = 'ura'
+source_filename = "ura"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
+target triple = "x86_64-unknown-linux-gnu"
+
+%Rect = type { %Point, %Point }
+%Point = type { i32, i32 }
+
+define i32 @size(%Rect %0) {
+entry:
+  %r = alloca %Rect, align 8
+  store %Rect %0, %Rect* %r, align 4
+  %r.max = getelementptr inbounds %Rect, %Rect* %r, i32 0, i32 1
+  %r.max.x = getelementptr inbounds %Point, %Point* %r.max, i32 0, i32 0
+  %r.min = getelementptr inbounds %Rect, %Rect* %r, i32 0, i32 0
+  %r.min.x = getelementptr inbounds %Point, %Point* %r.min, i32 0, i32 0
+  %"$r.max.x" = load i32, i32* %r.max.x, align 4
+  %"$r.min.x" = load i32, i32* %r.min.x, align 4
+  %SUB = sub i32 %"$r.max.x", %"$r.min.x"
+  %r.max1 = getelementptr inbounds %Rect, %Rect* %r, i32 0, i32 1
+  %r.max.y = getelementptr inbounds %Point, %Point* %r.max1, i32 0, i32 1
+  %r.min2 = getelementptr inbounds %Rect, %Rect* %r, i32 0, i32 0
+  %r.min.y = getelementptr inbounds %Point, %Point* %r.min2, i32 0, i32 1
+  %"$r.max.y" = load i32, i32* %r.max.y, align 4
+  %"$r.min.y" = load i32, i32* %r.min.y, align 4
+  %SUB3 = sub i32 %"$r.max.y", %"$r.min.y"
+  %ADD = add i32 %SUB, %SUB3
+  ret i32 %ADD
+}
+
+define i32 @main() {
+entry:
+  %r = alloca %Rect, align 8
+  %c = alloca %Rect, align 8
+  store %Rect zeroinitializer, %Rect* %r, align 4
+  %r.min = getelementptr inbounds %Rect, %Rect* %r, i32 0, i32 0
+  %r.min.x = getelementptr inbounds %Point, %Point* %r.min, i32 0, i32 0
+  store i32 1, i32* %r.min.x, align 4
+  %r.min1 = getelementptr inbounds %Rect, %Rect* %r, i32 0, i32 0
+  %r.min.y = getelementptr inbounds %Point, %Point* %r.min1, i32 0, i32 1
+  store i32 2, i32* %r.min.y, align 4
+  %r.max = getelementptr inbounds %Rect, %Rect* %r, i32 0, i32 1
+  %r.max.x = getelementptr inbounds %Point, %Point* %r.max, i32 0, i32 0
+  store i32 5, i32* %r.max.x, align 4
+  %r.max2 = getelementptr inbounds %Rect, %Rect* %r, i32 0, i32 1
+  %r.max.y = getelementptr inbounds %Point, %Point* %r.max2, i32 0, i32 1
+  store i32 8, i32* %r.max.y, align 4
+  %"$r" = load %Rect, %Rect* %r, align 4
+  store %Rect %"$r", %Rect* %c, align 4
+  %"$c" = load %Rect, %Rect* %c, align 4
+  %call.size = call i32 @size(%Rect %"$c")
+  ret i32 %call.size
+}
+```
+
+---
+
+## 141 — struct: a struct value {x: 10, y: 11}: missing attributes are zero, nested, returned
+
+```ura
+// expect: 39   (10 + 11 + 3 + 0 + 1 + 2 + 5 + 7)
+struct Point:
+    x i32
+    y i32
+
+struct Rect:
+    min Point
+    max Point
+
+fn origin() Point:
+    return {x: 0, y: 0}
+
+fn main() i32:
+    p Point = {x: 10, y: 11}
+    q Point = {x: 3}
+    r Rect = {
+        min: {x: 1, y: 2},
+        max: {x: 5, y: 7},
+    }
+    o Point = origin()
+    return p.x + p.y + q.x + q.y + r.min.x + r.min.y + r.max.x + r.max.y + o.x
+```
+
+### llvm ir
+
+```llvm
+; ModuleID = 'ura'
+source_filename = "ura"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
+target triple = "x86_64-unknown-linux-gnu"
+
+%Point = type { i32, i32 }
+%Rect = type { %Point, %Point }
+
+define %Point @origin() {
+entry:
+  ret %Point zeroinitializer
+}
+
+define i32 @main() {
+entry:
+  %p = alloca %Point, align 8
+  %q = alloca %Point, align 8
+  %r = alloca %Rect, align 8
+  %o = alloca %Point, align 8
+  store %Point { i32 10, i32 11 }, %Point* %p, align 4
+  store %Point { i32 3, i32 0 }, %Point* %q, align 4
+  store %Rect { %Point { i32 1, i32 2 }, %Point { i32 5, i32 7 } }, %Rect* %r, align 4
+  %call.origin = call %Point @origin()
+  store %Point %call.origin, %Point* %o, align 4
+  %p.x = getelementptr inbounds %Point, %Point* %p, i32 0, i32 0
+  %p.y = getelementptr inbounds %Point, %Point* %p, i32 0, i32 1
+  %"$p.x" = load i32, i32* %p.x, align 4
+  %"$p.y" = load i32, i32* %p.y, align 4
+  %ADD = add i32 %"$p.x", %"$p.y"
+  %q.x = getelementptr inbounds %Point, %Point* %q, i32 0, i32 0
+  %"$q.x" = load i32, i32* %q.x, align 4
+  %ADD1 = add i32 %ADD, %"$q.x"
+  %q.y = getelementptr inbounds %Point, %Point* %q, i32 0, i32 1
+  %"$q.y" = load i32, i32* %q.y, align 4
+  %ADD2 = add i32 %ADD1, %"$q.y"
+  %r.min = getelementptr inbounds %Rect, %Rect* %r, i32 0, i32 0
+  %r.min.x = getelementptr inbounds %Point, %Point* %r.min, i32 0, i32 0
+  %"$r.min.x" = load i32, i32* %r.min.x, align 4
+  %ADD3 = add i32 %ADD2, %"$r.min.x"
+  %r.min4 = getelementptr inbounds %Rect, %Rect* %r, i32 0, i32 0
+  %r.min.y = getelementptr inbounds %Point, %Point* %r.min4, i32 0, i32 1
+  %"$r.min.y" = load i32, i32* %r.min.y, align 4
+  %ADD5 = add i32 %ADD3, %"$r.min.y"
+  %r.max = getelementptr inbounds %Rect, %Rect* %r, i32 0, i32 1
+  %r.max.x = getelementptr inbounds %Point, %Point* %r.max, i32 0, i32 0
+  %"$r.max.x" = load i32, i32* %r.max.x, align 4
+  %ADD6 = add i32 %ADD5, %"$r.max.x"
+  %r.max7 = getelementptr inbounds %Rect, %Rect* %r, i32 0, i32 1
+  %r.max.y = getelementptr inbounds %Point, %Point* %r.max7, i32 0, i32 1
+  %"$r.max.y" = load i32, i32* %r.max.y, align 4
+  %ADD8 = add i32 %ADD6, %"$r.max.y"
+  %o.x = getelementptr inbounds %Point, %Point* %o, i32 0, i32 0
+  %"$o.x" = load i32, i32* %o.x, align 4
+  %ADD9 = add i32 %ADD8, %"$o.x"
+  ret i32 %ADD9
+}
+```
+
+---
+
+## 142 — struct: a struct value with an unknown attribute
+
+```ura
+// error: 'Point' has no attribute 'z'
+struct Point:
+    x i32
+    y i32
+
+fn main() i32:
+    p Point = {x: 1, z: 2}
+    return p.x
+```
+
+### stderr
+
+```
+error: test.ura:7:22 'Point' has no attribute 'z'
+  |
+7 |     p Point = {x: 1, z: 2}
+  |                      ^
+error: aborting due to 1 error
+```
+
+### status
+
+```
+1
+```
+
+---
+
+## 143 — struct: a struct value given to an i32
+
+```ura
+// error: expected 'i32', found a struct value
+fn main() i32:
+    n i32 = {x: 1}
+    return n
+```
+
+### stderr
+
+```
+error: test.ura:3:13 expected 'i32', found a struct value
+  |
+3 |     n i32 = {x: 1}
+  |             ^
+error: aborting due to 1 error
+```
+
+### status
+
+```
+1
 ```
 
