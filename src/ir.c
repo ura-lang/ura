@@ -61,7 +61,7 @@ enum Type {
     
     // ID become VAR, after getting declared
     ID, VAR, 
-	PARAM,
+	PARAM, GLOBAL,
     DECLARE,
     INIT_VAR,
     DREF,
@@ -97,7 +97,7 @@ enum Type {
 
     GT, LT, GE, LE, EQ, NQ,
 
-    AND, OR, NOT,
+    AND, OR, NOT, NEG,
 
     PROTO, 
     FN_DEC, ARGS, VARIADIC, FN_CALL, RETURN,
@@ -133,6 +133,7 @@ struct Ucg {
         Value elem;
         Bloc bloc;
         Bloc then;
+        Bloc caller_bloc; 
     };
 
     struct {
@@ -208,6 +209,8 @@ struct {
 
     char *dir;
     char *ll_path;
+    char *asm_path;
+    char *obj_path;
     char *exe_path;
 
     char *error_msg;
@@ -286,51 +289,50 @@ void ucg_finish(void) {
 }
 
 void ucg_gen_ll(void) {
-    if (gb_ucg.ll_path == NULL)
-        gb_ucg.ll_path = format("%s/build/out.ll", gb_ucg.dir);
-
     mkdir2(dirname2(gb_ucg.ll_path));
 
     char *error = NULL;
 
-    if (LLVMVerifyModule(gb_ucg.module, LLVMReturnStatusAction, &error)) {
-        eprint("%s:%d LLVM verification failed:\n%s\n", FILE, LINE, error);
-        LLVMDisposeMessage(error);
-    }
     if (LLVMPrintModuleToFile(gb_ucg.module, gb_ucg.ll_path, &error)) {
         eprint("%s:%d LLVM IR error: \n%s\n", FILE, LINE, error);
         LLVMDisposeMessage(error);
     }
-    // gb_ucg.error_msg = error;
-    // if (error)
-    //     exit(1);
-    LLVMDisposeMessage(error);
 }
 
-void ucg_gen_bin(void) {
-    if (gb_ucg.exe_path == NULL)
-        gb_ucg.exe_path = format("%s/exe.out", gb_ucg.dir);
+bool llvm_verify(void) {
+    char *error = NULL;
+    bool failed = LLVMVerifyModule(gb_ucg.module, LLVMReturnStatusAction, &error);
+    if (failed)
+        eprint("%s:%d LLVM verification failed:\n%s\n", FILE, LINE, error);
+    LLVMDisposeMessage(error);
+    return !failed;
+}
 
-    char *obj_path = format("%s.o", gb_ucg.exe_path);
-
-    mkdir2(dirname2(gb_ucg.exe_path));
+void llvm_emit(char *path, LLVMCodeGenFileType type) {
+    mkdir2(dirname2(path));
 
     char *error = NULL;
 
     // clang-format off
 	assert(gb_ucg.machine);
 	assert(gb_ucg.module);
-	assert(obj_path);
-	// assert(gb_ucg.machine);
 
     if (LLVMTargetMachineEmitToFile(gb_ucg.machine,
-									gb_ucg.module, obj_path,
-                                    LLVMObjectFile, &error)) {
+									gb_ucg.module, path,
+                                    type, &error)) {
         eprint("LLVM codegen error: %s\n", error);
         LLVMDisposeMessage(error);
         exit(1);
     }
     // clang-format on
+}
+
+void ucg_gen_bin(void) {
+    char *obj_path = gb_ucg.obj_path;
+    if (obj_path == NULL) {
+        obj_path = format("%s.o", gb_ucg.exe_path);
+        llvm_emit(obj_path, LLVMObjectFile);
+    }
 
     pid_t pid = fork();
     if (pid == 0) {
@@ -343,6 +345,22 @@ void ucg_gen_bin(void) {
         eprint("Linking failed\n");
         exit(1);
     }
+    if (gb_ucg.obj_path == NULL)
+        remove(obj_path);
+}
+
+void ucg_gen(void) {
+    bool valid = llvm_verify();
+    if (gb_ucg.ll_path)
+        ucg_gen_ll();
+    if (!valid)
+        exit(1);
+    if (gb_ucg.asm_path)
+        llvm_emit(gb_ucg.asm_path, LLVMAssemblyFile);
+    if (gb_ucg.obj_path)
+        llvm_emit(gb_ucg.obj_path, LLVMObjectFile);
+    if (gb_ucg.exe_path)
+        ucg_gen_bin();
 }
 
 void ucg_run_bin(void) {
@@ -422,6 +440,20 @@ bool is_bloc_terminated() {
     return bloc != NULL && LLVMGetBasicBlockTerminator(bloc) != NULL;
 }
 
+void llvm_end_fn(Ucg *fn) {
+    if (!is_bloc_terminated()) {
+        if (fn->fn.ret->type == VOID)
+            LLVMBuildRetVoid(gb_ucg.builder);
+        else {
+            // TODO: struct type
+            TypeRef rtype = llvm_type(fn->fn.ret);
+            LLVMBuildRet(gb_ucg.builder, LLVMConstNull(rtype));
+        }
+    }
+    if (fn->caller_bloc)
+        llvm_set_pos(fn->caller_bloc);
+}
+
 void llvm_ret(Ucg *ir) {
     if (is_bloc_terminated())
         return;
@@ -441,6 +473,7 @@ TypeRef llvm_type(Ucg *ir) {
     case VAL_CREATE:	return llvm_type(ir->to_create);
     case DECLARE:		return llvm_type(ir->data_type);
     case PARAM:			return llvm_type(ir->data_type);
+    case GLOBAL:		return llvm_type(ir->data_type);
 	case ARRAY: {
 		Ucg* elem = ir->arr.elem;
 		int count = ir->arr.items_count;
@@ -530,6 +563,13 @@ void llvm_declare_var(Ucg *ir) {
     ir->elem = llvm_alloc(ir->rtype, ir->name);
 }
 
+void llvm_declare_global(Ucg *ir) {
+    ir->rtype = llvm_type(ir->data_type);
+    assert(ir->name);
+    ir->elem = LLVMAddGlobal(gb_ucg.module, ir->rtype, ir->name);
+    LLVMSetInitializer(ir->elem, LLVMConstNull(ir->rtype));
+}
+
 void llvm_declare_param(Ucg *ir) {
     ir->rtype = llvm_type(ir->data_type);
     Value elem = llvm_alloc(ir->rtype, ir->name);
@@ -596,6 +636,10 @@ void llvm_op(Ucg *ir) {
     ir->elem = value;
 }
 
+void llvm_neg(Ucg *ir) {
+    ir->elem = LLVMBuildNeg(gb_ucg.builder, ir->right->elem, "NEG");
+}
+
 Value llvm_parent_bloc() {
     assert(gb_ucg.builder);
     assert(LLVMGetInsertBlock(gb_ucg.builder));
@@ -604,6 +648,10 @@ Value llvm_parent_bloc() {
 
 Bloc llvm_bloc(Value fn, char *name) {
     return LLVMAppendBasicBlockInContext(gb_ucg.context, fn, name);
+}
+
+Bloc llvm_get_pos(void) {
+    return LLVMGetInsertBlock(gb_ucg.builder);
 }
 
 void llvm_set_pos(Bloc bloc) {
@@ -825,7 +873,7 @@ __attribute__((sentinel)) Ucg *ucg_fn2(char *name, Ucg *ret, ...) {
     return new;
 }
 
-Ucg *ucg_fn(char *name, Ucg *ret, Ucg **params, int params_count) {
+Ucg *ucg_proto(char *name, Ucg *ret, Ucg **params, int params_count) {
     Ucg *new = ucg_new(FN_DEC);
     new->name = name;
     new->fn.ret = ret;
@@ -838,9 +886,29 @@ Ucg *ucg_fn(char *name, Ucg *ret, Ucg **params, int params_count) {
             append(new->fn.params, param);
     }
     append(gb_ucg.insts, new);
-    Ucg *entry = ucg_new(FN_ENTRY);
-    entry->to_enter = new;
-    append(gb_ucg.insts, entry);
+    return new;
+}
+
+Ucg *ucg_entry(Ucg *fn) {
+    Ucg *new = ucg_new(FN_ENTRY);
+    new->to_enter = fn;
+    append(gb_ucg.insts, new);
+    return new;
+}
+
+Ucg *ucg_fn(char *name, Ucg *ret, Ucg **params, int params_count) {
+    Ucg *new = ucg_proto(name, ret, params, params_count);
+    ucg_entry(new);
+    return new;
+}
+
+Ucg *ucg_fn_call(Ucg *fn_dec, Ucg **args, int args_count) {
+    Ucg *new = ucg_new(FN_CALL);
+    new->name = format("call.%s", fn_dec->name);
+    new->to_call = fn_dec;
+    for (int i = 0; i < args_count; i++)
+        append(new->fn.params, ucg_value(args[i]));
+    append(gb_ucg.insts, new);
     return new;
 }
 
@@ -893,6 +961,14 @@ Ucg *ucg_var(char *name, Ucg *data_type) {
     return new;
 }
 
+Ucg *ucg_global(char *name, Ucg *data_type) {
+    Ucg *new = ucg_new(GLOBAL);
+    new->name = name;
+    new->data_type = data_type;
+    append(gb_ucg.insts, new);
+    return new;
+}
+
 Ucg *ucg_param(char *name, Ucg *data_type) {
     Ucg *new = ucg_new(PARAM);
     new->name = name;
@@ -902,7 +978,7 @@ Ucg *ucg_param(char *name, Ucg *data_type) {
 }
 
 bool is_locator(Ucg *ir) {
-    return ir->type == DECLARE || ir->type == PARAM;
+    return ir->type == DECLARE || ir->type == PARAM || ir->type == GLOBAL;
 }
 
 Ucg *ucg_value(Ucg *ir) {
@@ -940,6 +1016,13 @@ Ucg *ucg_op(Type type, Ucg *left, Ucg *right) {
 
 Ucg *ucg_assign(Ucg *left, Ucg *right) {
     return ucg_op(ASSIGN, left, right);
+}
+
+Ucg *ucg_neg(Ucg *value) {
+    Ucg *new = ucg_new(NEG);
+    new->right = ucg_value(value);
+    append(gb_ucg.insts, new);
+    return new;
 }
 
 Ucg *ucg_bloc(char *name) {
@@ -995,6 +1078,20 @@ Ucg *ucg_end(Ucg *stmt) {
     return new;
 }
 
+Ucg *ucg_brk(Ucg *loop) {
+    Ucg *new = ucg_new(BRK);
+    new->stmt = loop;
+    append(gb_ucg.insts, new);
+    return new;
+}
+
+Ucg *ucg_cnt(Ucg *loop) {
+    Ucg *new = ucg_new(CNT);
+    new->stmt = loop;
+    append(gb_ucg.insts, new);
+    return new;
+}
+
 void print_ucg(Ucg *inst, char end) {
     char *text = "";
 
@@ -1032,6 +1129,10 @@ void ucg_compile() {
         switch (curr->type) {
         case FN_DEC: {
             llvm_fn_dec(curr);
+            break;
+        }
+        case GLOBAL: {
+            llvm_declare_global(curr);
             break;
         }
         case FN_ENTRY: {
@@ -1091,7 +1192,11 @@ void ucg_compile() {
             // llvm_fn_dec(curr);
             break;
         }
+        case GLOBAL: {
+            break;
+        }
         case FN_ENTRY: {
+            curr->to_enter->caller_bloc = llvm_get_pos();
             llvm_set_pos(curr->bloc);
             Ucg *fn = curr->to_enter;
             // assert()
@@ -1157,19 +1262,23 @@ void ucg_compile() {
             // position at
             Ucg *stmt = curr->to_end;
             if (stmt->type == FN_DEC) {
-                if (is_bloc_terminated())
-                    break;
-                if (stmt->fn.ret->type == VOID)
-                    LLVMBuildRetVoid(gb_ucg.builder);
-                else {
-                    // TODO: struct type
-                    TypeRef rtype = llvm_type(stmt->fn.ret);
-                    LLVMBuildRet(gb_ucg.builder, LLVMConstNull(rtype));
-                }
+                llvm_end_fn(stmt);
                 break;
             }
             llvm_jmp(stmt->type == LOOP ? stmt->bloc : curr->bloc);
             llvm_set_pos(curr->bloc);
+            break;
+        }
+        case BRK: {
+            llvm_jmp(curr->stmt->end->bloc);
+            break;
+        }
+        case NEG: {
+            llvm_neg(curr);
+            break;
+        }
+        case CNT: {
+            llvm_jmp(curr->stmt->bloc);
             break;
         }
         default: { // clang-format off
@@ -1760,6 +1869,98 @@ bool run_test(int p) {
         ucg_end(fn_main);
         break;
     }
+    case 17: {
+        Ucg *fn_main = ucg_fn2("main", ucg_i32_type(), NULL);
+        Ucg *a = ucg_var("a", ucg_i32_type());
+        ucg_assign(a, ucg_i32_value(0));
+
+        Ucg *loop = ucg_loop();
+        {
+            ucg_then(loop, ucg_op(LT, a, ucg_i32_value(10)));
+            Ucg *stmt = ucg_if();
+            {
+                ucg_then(stmt, ucg_op(EQ, a, ucg_i32_value(3)));
+                ucg_brk(loop);
+            }
+            ucg_end(stmt);
+            ucg_op(ADD_ASSIGN, a, ucg_i32_value(1));
+        }
+        ucg_end(loop);
+
+        ucg_ret(a);
+        ucg_end(fn_main);
+        break;
+    }
+    case 18: {
+        Ucg *fn_main = ucg_fn2("main", ucg_i32_type(), NULL);
+        Ucg *i = ucg_var("i", ucg_i32_type());
+        Ucg *sum = ucg_var("sum", ucg_i32_type());
+        ucg_assign(i, ucg_i32_value(0));
+        ucg_assign(sum, ucg_i32_value(0));
+
+        Ucg *loop = ucg_loop();
+        {
+            ucg_then(loop, ucg_op(LT, i, ucg_i32_value(10)));
+            ucg_op(ADD_ASSIGN, i, ucg_i32_value(1));
+            Ucg *stmt = ucg_if();
+            {
+                ucg_then(stmt, ucg_op(EQ, ucg_op(MOD, i, ucg_i32_value(2)), ucg_i32_value(0)));
+                ucg_cnt(loop);
+            }
+            ucg_end(stmt);
+            ucg_op(ADD_ASSIGN, sum, i);
+        }
+        ucg_end(loop);
+
+        ucg_ret(sum);
+        ucg_end(fn_main);
+        break;
+    }
+    case 19: {
+        Ucg *count = ucg_global("count", ucg_i32_type());
+
+        Ucg *tick = ucg_fn2("tick", ucg_void_type(), NULL);
+        ucg_op(ADD_ASSIGN, count, ucg_i32_value(1));
+        ucg_end(tick);
+
+        Ucg *fn_main = ucg_fn2("main", ucg_i32_type(), NULL);
+        Ucg *i = ucg_var("i", ucg_i32_type());
+        ucg_assign(count, ucg_i32_value(0));
+        ucg_assign(i, ucg_i32_value(0));
+
+        Ucg *loop = ucg_loop();
+        {
+            ucg_then(loop, ucg_op(LT, i, ucg_i32_value(4)));
+            ucg_fn_call2(tick, NULL);
+            ucg_op(ADD_ASSIGN, i, ucg_i32_value(1));
+        }
+        ucg_end(loop);
+
+        ucg_ret(count);
+        ucg_end(fn_main);
+        break;
+    }
+    case 20: {
+        Ucg *fn_main = ucg_fn2("main", ucg_i32_type(), NULL);
+        Ucg *a = ucg_var("a", ucg_i32_type());
+        ucg_assign(a, ucg_i32_value(5));
+        ucg_ret(ucg_op(ADD, ucg_neg(a), ucg_i32_value(12)));
+        ucg_end(fn_main);
+        break;
+    }
+    case 21: {
+        Ucg *fn_main = ucg_fn2("main", ucg_i32_type(), NULL);
+        Ucg *a = ucg_var("a", ucg_i32_type());
+        ucg_assign(a, ucg_i32_value(3));
+
+        Ucg *help = ucg_fn2("help", ucg_i32_type(), NULL);
+        ucg_ret(ucg_i32_value(4));
+        ucg_end(help);
+
+        ucg_ret(ucg_op(ADD, a, ucg_fn_call(help, NULL, 0)));
+        ucg_end(fn_main);
+        break;
+    }
     default: {
         return false;
     }
@@ -1800,21 +2001,22 @@ bool compile_test(int p) {
     print_ucgs();
     ucg_compile();
     ucg_path("build/out.ll");
-    ucg_gen_ll();
-    // ucg_gen_bin();
+    ucg_bin_path(r ? "build/exe.out" : NULL);
+    ucg_gen();
+    if (r)
+        ucg_run_bin();
     ucg_finish();
     return r;
 }
-#if 0
-int main() {
+#if UCG
+int main(int ac, char **av) {
     mkdir2("build");
 
-#    if 0
-    compile_test(16);
-#    else
-    for (int i = 0; compile_test(i); i++)
-        ;
-#    endif
+    if (ac > 1)
+        compile_test(atoi(av[1]));
+    else
+        for (int i = 0; compile_test(i); i++)
+            ;
 }
 #endif
 
@@ -1826,7 +2028,7 @@ const char *to_string(Type type) {
 		[ID] = "ID", [SCOPE] = "SCOPE", [URA] = "URA",
 
 		[VAR] = "VAR", [DECLARE] = "DECLARE", [INIT_VAR] = "INIT_VAR",
-		[ARG] = "ARG", [PARAM] = "PARAM",
+		[ARG] = "ARG", [PARAM] = "PARAM", [GLOBAL] = "GLOBAL",
 
 		[VAL_CREATE] = "VAL_CREATE",
 		[TEMPLATE] = "TEMPLATE", [TEMPLATE_TYPE] = "TEMPLATE_TYPE",
@@ -1861,7 +2063,7 @@ const char *to_string(Type type) {
 		[GT] = "GT", [LT] = "LT", [GE] = "GE",
 		[LE] = "LE", [EQ] = "EQ", [NQ] = "NQ",
 
-		[AND] = "AND", [OR] = "OR", [NOT] = "NOT",
+		[AND] = "AND", [OR] = "OR", [NOT] = "NOT", [NEG] = "NEG",
 
 		[PROTO] = "PROTO", [FN_ENTRY] = "FN_ENTRY",
 		[FN_DEC] = "FN_DEC", [ARGS] = "ARGS",

@@ -89,7 +89,7 @@
 - 085 — tokenizer error: unknown escape
 - 086 — tokenizer error: unclosed comment
 - 087 — tokenizer error: number too big for i32
-- 088 — tokenizer error: indentation that is not a multiple of 4
+- 088 — tokenizer: indentation that is not a multiple of 4 works
 - 089 — tokenizer error: two errors in one file: both are shown
 - 090 — parser error: missing : after a function header
 - 091 — parser error: missing ( after a function name
@@ -156,7 +156,7 @@
 - 152 — calls: use a void result
 - 153 — types: string into i8
 - 154 — types: bool into i32
-- 155 — types: number into b1
+- 155 — types: number into bool
 - 156 — types: number too big for i8
 - 157 — types: wrong return type
 - 158 — types: value returned from a void fn
@@ -243,6 +243,13 @@
 - 239 — variable: redeclaring a global
 - 240 — variable: a bool takes only True or False
 - 241 — variable: assigning a string or a struct to an integer
+- 242 — proto: a string passed to a fn with an i8[] param
+- 243 — variables: unary minus on a variable and a parameter
+- 244 — global scope: a top-level statement runs before main
+- 245 — function: early bare return in a void function
+- 246 — bool: i1 and bool are the same type
+- 247 — tokenizer: a block comment over two lines, /*/ does not close it
+- 248 — calls: arguments over several lines
 
 ---
 
@@ -261,14 +268,14 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
   %a = alloca i32, align 4
   store i32 10, i32* %a, align 4
-  %load.a = load i32, i32* %a, align 4
-  ret i32 %load.a
+  %"$a" = load i32, i32* %a, align 4
+  ret i32 %"$a"
 }
 ```
 
@@ -290,15 +297,15 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
   %a = alloca i32, align 4
   store i32 10, i32* %a, align 4
   store i32 20, i32* %a, align 4
-  %load.a = load i32, i32* %a, align 4
-  ret i32 %load.a
+  %"$a" = load i32, i32* %a, align 4
+  ret i32 %"$a"
 }
 ```
 
@@ -321,22 +328,22 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
   %a = alloca i32, align 4
   %b = alloca i32, align 4
   store i32 10, i32* %a, align 4
-  %load.a = load i32, i32* %a, align 4
-  %MUL = mul i32 %load.a, 2
+  %"$a" = load i32, i32* %a, align 4
+  %MUL = mul i32 %"$a", 2
   store i32 %MUL, i32* %b, align 4
-  %load.a1 = load i32, i32* %a, align 4
-  %load.b = load i32, i32* %b, align 4
-  %ADD = add i32 %load.a1, %load.b
+  %"$a1" = load i32, i32* %a, align 4
+  %"$b" = load i32, i32* %b, align 4
+  %ADD = add i32 %"$a1", %"$b"
   store i32 %ADD, i32* %a, align 4
-  %load.a2 = load i32, i32* %a, align 4
-  ret i32 %load.a2
+  %"$a2" = load i32, i32* %a, align 4
+  ret i32 %"$a2"
 }
 ```
 
@@ -364,39 +371,39 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
   %a = alloca i32, align 4
   %b = alloca i32, align 4
   store i32 10, i32* %a, align 4
-  %load.a = load i32, i32* %a, align 4
-  %MUL = mul i32 %load.a, 2
+  %"$a" = load i32, i32* %a, align 4
+  %MUL = mul i32 %"$a", 2
   store i32 %MUL, i32* %b, align 4
-  %load.a1 = load i32, i32* %a, align 4
-  %load.b = load i32, i32* %b, align 4
-  %ADD = add i32 %load.a1, %load.b
+  %"$a1" = load i32, i32* %a, align 4
+  %"$b" = load i32, i32* %b, align 4
+  %ADD = add i32 %"$a1", %"$b"
   store i32 %ADD, i32* %a, align 4
-  %old = load i32, i32* %a, align 4
-  %ADD_ASSIGN = add i32 %old, 5
-  store i32 %ADD_ASSIGN, i32* %a, align 4
-  %old2 = load i32, i32* %a, align 4
-  %SUB_ASSIGN = sub i32 %old2, 3
-  store i32 %SUB_ASSIGN, i32* %a, align 4
-  %old3 = load i32, i32* %a, align 4
-  %MUL_ASSIGN = mul i32 %old3, 2
-  store i32 %MUL_ASSIGN, i32* %a, align 4
-  %old4 = load i32, i32* %a, align 4
-  %DIV_ASSIGN = sdiv i32 %old4, 4
-  store i32 %DIV_ASSIGN, i32* %a, align 4
-  %old5 = load i32, i32* %a, align 4
-  %MOD_ASSIGN = srem i32 %old5, 5
-  store i32 %MOD_ASSIGN, i32* %a, align 4
-  %load.a6 = load i32, i32* %a, align 4
-  %load.b7 = load i32, i32* %b, align 4
-  %ADD8 = add i32 %load.a6, %load.b7
-  ret i32 %ADD8
+  %"$a2" = load i32, i32* %a, align 4
+  %ADD3 = add i32 %"$a2", 5
+  store i32 %ADD3, i32* %a, align 4
+  %"$a4" = load i32, i32* %a, align 4
+  %SUB = sub i32 %"$a4", 3
+  store i32 %SUB, i32* %a, align 4
+  %"$a5" = load i32, i32* %a, align 4
+  %MUL6 = mul i32 %"$a5", 2
+  store i32 %MUL6, i32* %a, align 4
+  %"$a7" = load i32, i32* %a, align 4
+  %DIV = sdiv i32 %"$a7", 4
+  store i32 %DIV, i32* %a, align 4
+  %"$a8" = load i32, i32* %a, align 4
+  %MOD = srem i32 %"$a8", 5
+  store i32 %MOD, i32* %a, align 4
+  %"$a9" = load i32, i32* %a, align 4
+  %"$b10" = load i32, i32* %b, align 4
+  %ADD11 = add i32 %"$a9", %"$b10"
+  ret i32 %ADD11
 }
 ```
 
@@ -417,7 +424,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
@@ -449,28 +456,28 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
   %x = alloca i32, align 4
   %b = alloca i1, align 1
   %c = alloca i8, align 1
-  store i32 0, i32* %x, align 4
-  store i1 false, i1* %b, align 1
-  store i8 0, i8* %c, align 1
-  %load.b = load i1, i1* %b, align 1
-  %load.c = load i8, i8* %c, align 1
-  %NQ = icmp ne i8 %load.c, 0
-  %OR = or i1 %load.b, %NQ
-  br i1 %OR, label %then, label %endif
+  br label %if0
 
-then:                                             ; preds = %entry
+if0:                                              ; preds = %entry
+  %"$c" = load i8, i8* %c, align 1
+  %NQ = icmp ne i8 %"$c", 0
+  %"$b" = load i1, i1* %b, align 1
+  %OR = or i1 %"$b", %NQ
+  br i1 %OR, label %if0.then, label %endif
+
+if0.then:                                         ; preds = %if0
   ret i32 1
 
-endif:                                            ; preds = %entry
-  %load.x = load i32, i32* %x, align 4
-  ret i32 %load.x
+endif:                                            ; preds = %if0
+  %"$x" = load i32, i32* %x, align 4
+  ret i32 %"$x"
 }
 ```
 
@@ -493,19 +500,22 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
   %flag = alloca i1, align 1
   store i1 true, i1* %flag, align 1
-  %load.flag = load i1, i1* %flag, align 1
-  br i1 %load.flag, label %then, label %endif
+  br label %if0
 
-then:                                             ; preds = %entry
+if0:                                              ; preds = %entry
+  %"$flag" = load i1, i1* %flag, align 1
+  br i1 %"$flag", label %if0.then, label %endif
+
+if0.then:                                         ; preds = %if0
   ret i32 1
 
-endif:                                            ; preds = %entry
+endif:                                            ; preds = %if0
   ret i32 0
 }
 ```
@@ -529,19 +539,22 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
   %flag = alloca i1, align 1
   store i1 false, i1* %flag, align 1
-  %load.flag = load i1, i1* %flag, align 1
-  br i1 %load.flag, label %then, label %endif
+  br label %if0
 
-then:                                             ; preds = %entry
+if0:                                              ; preds = %entry
+  %"$flag" = load i1, i1* %flag, align 1
+  br i1 %"$flag", label %if0.then, label %endif
+
+if0.then:                                         ; preds = %if0
   ret i32 1
 
-endif:                                            ; preds = %entry
+endif:                                            ; preds = %if0
   ret i32 0
 }
 ```
@@ -575,7 +588,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
@@ -583,57 +596,69 @@ entry:
   %big = alloca i1, align 1
   %n = alloca i32, align 4
   store i32 5, i32* %a, align 4
-  %load.a = load i32, i32* %a, align 4
-  %GT = icmp sgt i32 %load.a, 3
+  %"$a" = load i32, i32* %a, align 4
+  %GT = icmp sgt i32 %"$a", 3
   store i1 %GT, i1* %big, align 1
   store i32 0, i32* %n, align 4
-  %load.big = load i1, i1* %big, align 1
-  br i1 %load.big, label %then, label %endif
+  br label %if0
 
-then:                                             ; preds = %entry
-  %old = load i32, i32* %n, align 4
-  %ADD_ASSIGN = add i32 %old, 1
-  store i32 %ADD_ASSIGN, i32* %n, align 4
+if0:                                              ; preds = %entry
+  %"$big" = load i1, i1* %big, align 1
+  br i1 %"$big", label %if0.then, label %endif
+
+if0.then:                                         ; preds = %if0
+  %"$n" = load i32, i32* %n, align 4
+  %ADD = add i32 %"$n", 1
+  store i32 %ADD, i32* %n, align 4
   br label %endif
 
-endif:                                            ; preds = %then, %entry
-  %load.a1 = load i32, i32* %a, align 4
-  %GT2 = icmp sgt i32 %load.a1, 9
-  store i1 %GT2, i1* %big, align 1
-  %load.big5 = load i1, i1* %big, align 1
-  br i1 %load.big5, label %then4, label %endif3
+endif:                                            ; preds = %if0.then, %if0
+  %"$a4" = load i32, i32* %a, align 4
+  %GT5 = icmp sgt i32 %"$a4", 9
+  store i1 %GT5, i1* %big, align 1
+  br label %if1
 
-then4:                                            ; preds = %endif
-  %old6 = load i32, i32* %n, align 4
-  %ADD_ASSIGN7 = add i32 %old6, 10
-  store i32 %ADD_ASSIGN7, i32* %n, align 4
+if1:                                              ; preds = %endif
+  %"$big6" = load i1, i1* %big, align 1
+  br i1 %"$big6", label %if1.then, label %endif1
+
+if1.then:                                         ; preds = %if1
+  %"$n7" = load i32, i32* %n, align 4
+  %ADD8 = add i32 %"$n7", 10
+  store i32 %ADD8, i32* %n, align 4
+  br label %endif1
+
+endif1:                                           ; preds = %if1.then, %if1
+  store i1 false, i1* %big, align 1
+  br label %if2
+
+if2:                                              ; preds = %endif1
+  %"$big9" = load i1, i1* %big, align 1
+  br i1 %"$big9", label %if2.then, label %endif2
+
+if2.then:                                         ; preds = %if2
+  %"$n10" = load i32, i32* %n, align 4
+  %ADD11 = add i32 %"$n10", 100
+  store i32 %ADD11, i32* %n, align 4
+  br label %endif2
+
+endif2:                                           ; preds = %if2.then, %if2
+  br label %if3
+
+if3:                                              ; preds = %endif2
+  %"$big12" = load i1, i1* %big, align 1
+  %EQ = icmp eq i1 %"$big12", false
+  br i1 %EQ, label %if3.then, label %endif3
+
+if3.then:                                         ; preds = %if3
+  %"$n13" = load i32, i32* %n, align 4
+  %ADD14 = add i32 %"$n13", 1
+  store i32 %ADD14, i32* %n, align 4
   br label %endif3
 
-endif3:                                           ; preds = %then4, %endif
-  store i1 false, i1* %big, align 1
-  %load.big10 = load i1, i1* %big, align 1
-  br i1 %load.big10, label %then9, label %endif8
-
-then9:                                            ; preds = %endif3
-  %old11 = load i32, i32* %n, align 4
-  %ADD_ASSIGN12 = add i32 %old11, 100
-  store i32 %ADD_ASSIGN12, i32* %n, align 4
-  br label %endif8
-
-endif8:                                           ; preds = %then9, %endif3
-  %load.big15 = load i1, i1* %big, align 1
-  %EQ = icmp eq i1 %load.big15, false
-  br i1 %EQ, label %then14, label %endif13
-
-then14:                                           ; preds = %endif8
-  %old16 = load i32, i32* %n, align 4
-  %ADD_ASSIGN17 = add i32 %old16, 1
-  store i32 %ADD_ASSIGN17, i32* %n, align 4
-  br label %endif13
-
-endif13:                                          ; preds = %then14, %endif8
-  %load.n = load i32, i32* %n, align 4
-  ret i32 %load.n
+endif3:                                           ; preds = %if3.then, %if3
+  %"$n15" = load i32, i32* %n, align 4
+  ret i32 %"$n15"
 }
 ```
 
@@ -666,14 +691,14 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i1 @is_even(i32 %0) {
 entry:
   %n = alloca i32, align 4
   store i32 %0, i32* %n, align 4
-  %load.n = load i32, i32* %n, align 4
-  %MOD = srem i32 %load.n, 2
+  %"$n" = load i32, i32* %n, align 4
+  %MOD = srem i32 %"$n", 2
   %EQ = icmp eq i32 %MOD, 0
   ret i1 %EQ
 }
@@ -684,9 +709,9 @@ entry:
   %b = alloca i1, align 1
   store i1 %0, i1* %a, align 1
   store i1 %1, i1* %b, align 1
-  %load.a = load i1, i1* %a, align 1
-  %load.b = load i1, i1* %b, align 1
-  %AND = and i1 %load.a, %load.b
+  %"$a" = load i1, i1* %a, align 1
+  %"$b" = load i1, i1* %b, align 1
+  %AND = and i1 %"$a", %"$b"
   ret i1 %AND
 }
 
@@ -694,42 +719,51 @@ define i32 @main() {
 entry:
   %n = alloca i32, align 4
   store i32 0, i32* %n, align 4
-  %"is_even(4)" = call i1 @is_even(i32 4)
-  br i1 %"is_even(4)", label %then, label %endif
+  br label %if0
 
-then:                                             ; preds = %entry
-  %old = load i32, i32* %n, align 4
-  %ADD_ASSIGN = add i32 %old, 1
-  store i32 %ADD_ASSIGN, i32* %n, align 4
+if0:                                              ; preds = %entry
+  %call.is_even = call i1 @is_even(i32 4)
+  br i1 %call.is_even, label %if0.then, label %endif
+
+if0.then:                                         ; preds = %if0
+  %"$n" = load i32, i32* %n, align 4
+  %ADD = add i32 %"$n", 1
+  store i32 %ADD, i32* %n, align 4
   br label %endif
 
-endif:                                            ; preds = %then, %entry
-  %"is_even(2)" = call i1 @is_even(i32 2)
-  %"is_even(6)" = call i1 @is_even(i32 6)
-  %"both(is_even(2),is_even(6))" = call i1 @both(i1 %"is_even(2)", i1 %"is_even(6)")
-  br i1 %"both(is_even(2),is_even(6))", label %then2, label %endif1
+endif:                                            ; preds = %if0.then, %if0
+  br label %if1
 
-then2:                                            ; preds = %endif
-  %old3 = load i32, i32* %n, align 4
-  %ADD_ASSIGN4 = add i32 %old3, 2
-  store i32 %ADD_ASSIGN4, i32* %n, align 4
+if1:                                              ; preds = %endif
+  %call.is_even3 = call i1 @is_even(i32 2)
+  %call.is_even4 = call i1 @is_even(i32 6)
+  %call.both = call i1 @both(i1 %call.is_even3, i1 %call.is_even4)
+  br i1 %call.both, label %if1.then, label %endif1
+
+if1.then:                                         ; preds = %if1
+  %"$n5" = load i32, i32* %n, align 4
+  %ADD6 = add i32 %"$n5", 2
+  store i32 %ADD6, i32* %n, align 4
   br label %endif1
 
-endif1:                                           ; preds = %then2, %endif
-  %"is_even(2)7" = call i1 @is_even(i32 2)
-  %"is_even(7)" = call i1 @is_even(i32 7)
-  %"both(is_even(2),is_even(7))" = call i1 @both(i1 %"is_even(2)7", i1 %"is_even(7)")
-  br i1 %"both(is_even(2),is_even(7))", label %then6, label %endif5
+endif1:                                           ; preds = %if1.then, %if1
+  br label %if2
 
-then6:                                            ; preds = %endif1
-  %old8 = load i32, i32* %n, align 4
-  %ADD_ASSIGN9 = add i32 %old8, 10
-  store i32 %ADD_ASSIGN9, i32* %n, align 4
-  br label %endif5
+if2:                                              ; preds = %endif1
+  %call.is_even7 = call i1 @is_even(i32 2)
+  %call.is_even8 = call i1 @is_even(i32 7)
+  %call.both9 = call i1 @both(i1 %call.is_even7, i1 %call.is_even8)
+  br i1 %call.both9, label %if2.then, label %endif2
 
-endif5:                                           ; preds = %then6, %endif1
-  %load.n = load i32, i32* %n, align 4
-  ret i32 %load.n
+if2.then:                                         ; preds = %if2
+  %"$n10" = load i32, i32* %n, align 4
+  %ADD11 = add i32 %"$n10", 10
+  store i32 %ADD11, i32* %n, align 4
+  br label %endif2
+
+endif2:                                           ; preds = %if2.then, %if2
+  %"$n12" = load i32, i32* %n, align 4
+  ret i32 %"$n12"
 }
 ```
 
@@ -756,7 +790,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
@@ -766,32 +800,38 @@ entry:
   store i1 false, i1* %a, align 1
   store i1 true, i1* %b, align 1
   store i32 0, i32* %n, align 4
-  %load.a = load i1, i1* %a, align 1
-  %load.b = load i1, i1* %b, align 1
-  %OR = or i1 %load.a, %load.b
-  br i1 %OR, label %then, label %endif
+  br label %if0
 
-then:                                             ; preds = %entry
-  %old = load i32, i32* %n, align 4
-  %ADD_ASSIGN = add i32 %old, 5
-  store i32 %ADD_ASSIGN, i32* %n, align 4
+if0:                                              ; preds = %entry
+  %"$a" = load i1, i1* %a, align 1
+  %"$b" = load i1, i1* %b, align 1
+  %OR = or i1 %"$a", %"$b"
+  br i1 %OR, label %if0.then, label %endif
+
+if0.then:                                         ; preds = %if0
+  %"$n" = load i32, i32* %n, align 4
+  %ADD = add i32 %"$n", 5
+  store i32 %ADD, i32* %n, align 4
   br label %endif
 
-endif:                                            ; preds = %then, %entry
-  %load.a3 = load i1, i1* %a, align 1
-  %load.b4 = load i1, i1* %b, align 1
-  %AND = and i1 %load.a3, %load.b4
-  br i1 %AND, label %then2, label %endif1
+endif:                                            ; preds = %if0.then, %if0
+  br label %if1
 
-then2:                                            ; preds = %endif
-  %old5 = load i32, i32* %n, align 4
-  %ADD_ASSIGN6 = add i32 %old5, 50
-  store i32 %ADD_ASSIGN6, i32* %n, align 4
+if1:                                              ; preds = %endif
+  %"$a2" = load i1, i1* %a, align 1
+  %"$b3" = load i1, i1* %b, align 1
+  %AND = and i1 %"$a2", %"$b3"
+  br i1 %AND, label %if1.then, label %endif1
+
+if1.then:                                         ; preds = %if1
+  %"$n4" = load i32, i32* %n, align 4
+  %ADD5 = add i32 %"$n4", 50
+  store i32 %ADD5, i32* %n, align 4
   br label %endif1
 
-endif1:                                           ; preds = %then2, %endif
-  %load.n = load i32, i32* %n, align 4
-  ret i32 %load.n
+endif1:                                           ; preds = %if1.then, %if1
+  %"$n6" = load i32, i32* %n, align 4
+  ret i32 %"$n6"
 }
 ```
 
@@ -816,7 +856,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
@@ -824,24 +864,24 @@ entry:
   %going = alloca i1, align 1
   store i32 0, i32* %i, align 4
   store i1 true, i1* %going, align 1
-  br label %cond
+  br label %while0
 
-cond:                                             ; preds = %then, %entry
-  %load.going = load i1, i1* %going, align 1
-  br i1 %load.going, label %then, label %endwhile
+while0:                                           ; preds = %while0.then, %entry
+  %"$going" = load i1, i1* %going, align 1
+  br i1 %"$going", label %while0.then, label %endloop
 
-then:                                             ; preds = %cond
-  %old = load i32, i32* %i, align 4
-  %ADD_ASSIGN = add i32 %old, 1
-  store i32 %ADD_ASSIGN, i32* %i, align 4
-  %load.i = load i32, i32* %i, align 4
-  %LT = icmp slt i32 %load.i, 4
+while0.then:                                      ; preds = %while0
+  %"$i" = load i32, i32* %i, align 4
+  %ADD = add i32 %"$i", 1
+  store i32 %ADD, i32* %i, align 4
+  %"$i1" = load i32, i32* %i, align 4
+  %LT = icmp slt i32 %"$i1", 4
   store i1 %LT, i1* %going, align 1
-  br label %cond
+  br label %while0
 
-endwhile:                                         ; preds = %cond
-  %load.i1 = load i32, i32* %i, align 4
-  ret i32 %load.i1
+endloop:                                          ; preds = %while0
+  %"$i2" = load i32, i32* %i, align 4
+  ret i32 %"$i2"
 }
 ```
 
@@ -864,19 +904,21 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
   %flag = alloca i1, align 1
-  store i1 false, i1* %flag, align 1
-  %load.flag = load i1, i1* %flag, align 1
-  br i1 %load.flag, label %then, label %endif
+  br label %if0
 
-then:                                             ; preds = %entry
+if0:                                              ; preds = %entry
+  %"$flag" = load i1, i1* %flag, align 1
+  br i1 %"$flag", label %if0.then, label %endif
+
+if0.then:                                         ; preds = %if0
   ret i32 1
 
-endif:                                            ; preds = %entry
+endif:                                            ; preds = %if0
   ret i32 7
 }
 ```
@@ -899,19 +941,22 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
   %flag = alloca i1, align 1
   store i1 true, i1* %flag, align 1
-  %load.flag = load i1, i1* %flag, align 1
-  br i1 %load.flag, label %then, label %endif
+  br label %if0
 
-then:                                             ; preds = %entry
+if0:                                              ; preds = %entry
+  %"$flag" = load i1, i1* %flag, align 1
+  br i1 %"$flag", label %if0.then, label %endif
+
+if0.then:                                         ; preds = %if0
   ret i32 1
 
-endif:                                            ; preds = %entry
+endif:                                            ; preds = %if0
   ret i32 0
 }
 ```
@@ -938,9 +983,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
-
-@str = private constant [7 x i8] c"%c %c\0A\00"
+target triple = "x86_64-unknown-linux-gnu"
 
 declare i32 @printf(i8*, ...)
 
@@ -948,21 +991,16 @@ define i32 @main() {
 entry:
   %c1 = alloca i8, align 1
   %c2 = alloca i8, align 1
-  %s = alloca [7 x i8], align 1
+  %arr = alloca [7 x i8], align 1
   store i8 97, i8* %c1, align 1
   store i8 98, i8* %c2, align 1
-  %dst = getelementptr inbounds [7 x i8], [7 x i8]* %s, i32 0, i32 0
-  call void @llvm.memcpy.p0i8.p0i8.i64(i8* align 1 %dst, i8* align 1 getelementptr inbounds ([7 x i8], [7 x i8]* @str, i32 0, i32 0), i64 7, i1 false)
-  %load.c1 = load i8, i8* %c1, align 1
-  %load.c2 = load i8, i8* %c2, align 1
-  %"printf(str,load.c1,load.c2)" = call i32 (i8*, ...) @printf(i8* %dst, i8 %load.c1, i8 %load.c2)
+  store [7 x i8] c"%c %c\0A\00", [7 x i8]* %arr, align 1
+  %0 = getelementptr inbounds [7 x i8], [7 x i8]* %arr, i32 0, i32 0
+  %"$c1" = load i8, i8* %c1, align 1
+  %"$c2" = load i8, i8* %c2, align 1
+  %call.printf = call i32 (i8*, ...) @printf(i8* %0, i8 %"$c1", i8 %"$c2")
   ret i32 0
 }
-
-; Function Attrs: argmemonly nofree nosync nounwind willreturn
-declare void @llvm.memcpy.p0i8.p0i8.i64(i8* noalias nocapture writeonly, i8* noalias nocapture readonly, i64, i1 immarg) #0
-
-attributes #0 = { argmemonly nofree nosync nounwind willreturn }
 ```
 
 ---
@@ -989,7 +1027,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
@@ -997,41 +1035,50 @@ entry:
   %n = alloca i32, align 4
   store i8 120, i8* %c, align 1
   store i32 0, i32* %n, align 4
-  %load.c = load i8, i8* %c, align 1
-  %EQ = icmp eq i8 %load.c, 120
-  br i1 %EQ, label %then, label %endif
+  br label %if0
 
-then:                                             ; preds = %entry
-  %old = load i32, i32* %n, align 4
-  %ADD_ASSIGN = add i32 %old, 1
-  store i32 %ADD_ASSIGN, i32* %n, align 4
+if0:                                              ; preds = %entry
+  %"$c" = load i8, i8* %c, align 1
+  %EQ = icmp eq i8 %"$c", 120
+  br i1 %EQ, label %if0.then, label %endif
+
+if0.then:                                         ; preds = %if0
+  %"$n" = load i32, i32* %n, align 4
+  %ADD = add i32 %"$n", 1
+  store i32 %ADD, i32* %n, align 4
   br label %endif
 
-endif:                                            ; preds = %then, %entry
-  %load.c3 = load i8, i8* %c, align 1
-  %NQ = icmp ne i8 %load.c3, 121
-  br i1 %NQ, label %then2, label %endif1
+endif:                                            ; preds = %if0.then, %if0
+  br label %if1
 
-then2:                                            ; preds = %endif
-  %old4 = load i32, i32* %n, align 4
-  %ADD_ASSIGN5 = add i32 %old4, 1
-  store i32 %ADD_ASSIGN5, i32* %n, align 4
+if1:                                              ; preds = %endif
+  %"$c3" = load i8, i8* %c, align 1
+  %NQ = icmp ne i8 %"$c3", 121
+  br i1 %NQ, label %if1.then, label %endif1
+
+if1.then:                                         ; preds = %if1
+  %"$n4" = load i32, i32* %n, align 4
+  %ADD5 = add i32 %"$n4", 1
+  store i32 %ADD5, i32* %n, align 4
   br label %endif1
 
-endif1:                                           ; preds = %then2, %endif
-  %load.c8 = load i8, i8* %c, align 1
-  %EQ9 = icmp eq i8 %load.c8, 122
-  br i1 %EQ9, label %then7, label %endif6
+endif1:                                           ; preds = %if1.then, %if1
+  br label %if2
 
-then7:                                            ; preds = %endif1
-  %old10 = load i32, i32* %n, align 4
-  %ADD_ASSIGN11 = add i32 %old10, 10
-  store i32 %ADD_ASSIGN11, i32* %n, align 4
-  br label %endif6
+if2:                                              ; preds = %endif1
+  %"$c6" = load i8, i8* %c, align 1
+  %EQ7 = icmp eq i8 %"$c6", 122
+  br i1 %EQ7, label %if2.then, label %endif2
 
-endif6:                                           ; preds = %then7, %endif1
-  %load.n = load i32, i32* %n, align 4
-  ret i32 %load.n
+if2.then:                                         ; preds = %if2
+  %"$n8" = load i32, i32* %n, align 4
+  %ADD9 = add i32 %"$n8", 10
+  store i32 %ADD9, i32* %n, align 4
+  br label %endif2
+
+endif2:                                           ; preds = %if2.then, %if2
+  %"$n10" = load i32, i32* %n, align 4
+  ret i32 %"$n10"
 }
 ```
 
@@ -1059,7 +1106,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
@@ -1067,44 +1114,53 @@ entry:
   %n = alloca i32, align 4
   store i8 109, i8* %c, align 1
   store i32 0, i32* %n, align 4
-  %load.c = load i8, i8* %c, align 1
-  %GT = icmp sgt i8 %load.c, 97
-  br i1 %GT, label %then, label %endif
+  br label %if0
 
-then:                                             ; preds = %entry
-  %old = load i32, i32* %n, align 4
-  %ADD_ASSIGN = add i32 %old, 1
-  store i32 %ADD_ASSIGN, i32* %n, align 4
+if0:                                              ; preds = %entry
+  %"$c" = load i8, i8* %c, align 1
+  %GT = icmp sgt i8 %"$c", 97
+  br i1 %GT, label %if0.then, label %endif
+
+if0.then:                                         ; preds = %if0
+  %"$n" = load i32, i32* %n, align 4
+  %ADD = add i32 %"$n", 1
+  store i32 %ADD, i32* %n, align 4
   br label %endif
 
-endif:                                            ; preds = %then, %entry
-  %load.c3 = load i8, i8* %c, align 1
-  %LT = icmp slt i8 %load.c3, 122
-  br i1 %LT, label %then2, label %endif1
+endif:                                            ; preds = %if0.then, %if0
+  br label %if1
 
-then2:                                            ; preds = %endif
-  %old4 = load i32, i32* %n, align 4
-  %ADD_ASSIGN5 = add i32 %old4, 1
-  store i32 %ADD_ASSIGN5, i32* %n, align 4
+if1:                                              ; preds = %endif
+  %"$c3" = load i8, i8* %c, align 1
+  %LT = icmp slt i8 %"$c3", 122
+  br i1 %LT, label %if1.then, label %endif1
+
+if1.then:                                         ; preds = %if1
+  %"$n4" = load i32, i32* %n, align 4
+  %ADD5 = add i32 %"$n4", 1
+  store i32 %ADD5, i32* %n, align 4
   br label %endif1
 
-endif1:                                           ; preds = %then2, %endif
-  %load.c8 = load i8, i8* %c, align 1
-  %GE = icmp sge i8 %load.c8, 109
-  %load.c9 = load i8, i8* %c, align 1
-  %LE = icmp sle i8 %load.c9, 109
+endif1:                                           ; preds = %if1.then, %if1
+  br label %if2
+
+if2:                                              ; preds = %endif1
+  %"$c6" = load i8, i8* %c, align 1
+  %GE = icmp sge i8 %"$c6", 109
+  %"$c7" = load i8, i8* %c, align 1
+  %LE = icmp sle i8 %"$c7", 109
   %AND = and i1 %GE, %LE
-  br i1 %AND, label %then7, label %endif6
+  br i1 %AND, label %if2.then, label %endif2
 
-then7:                                            ; preds = %endif1
-  %old10 = load i32, i32* %n, align 4
-  %ADD_ASSIGN11 = add i32 %old10, 1
-  store i32 %ADD_ASSIGN11, i32* %n, align 4
-  br label %endif6
+if2.then:                                         ; preds = %if2
+  %"$n8" = load i32, i32* %n, align 4
+  %ADD9 = add i32 %"$n8", 1
+  store i32 %ADD9, i32* %n, align 4
+  br label %endif2
 
-endif6:                                           ; preds = %then7, %endif1
-  %load.n = load i32, i32* %n, align 4
-  ret i32 %load.n
+endif2:                                           ; preds = %if2.then, %if2
+  %"$n10" = load i32, i32* %n, align 4
+  ret i32 %"$n10"
 }
 ```
 
@@ -1132,11 +1188,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
-
-@str = private constant [6 x i8] c"[%c]\0A\00"
-@str.1 = private constant [6 x i8] c"[%c]\0A\00"
-@str.2 = private constant [11 x i8] c"[%c] [%c]\0A\00"
+target triple = "x86_64-unknown-linux-gnu"
 
 declare i32 @printf(i8*, ...)
 
@@ -1144,29 +1196,24 @@ define i32 @main() {
 entry:
   %nl = alloca i8, align 1
   %tab = alloca i8, align 1
-  %s = alloca [6 x i8], align 1
-  %s1 = alloca [6 x i8], align 1
-  %s3 = alloca [11 x i8], align 1
+  %arr = alloca [6 x i8], align 1
+  %arr1 = alloca [6 x i8], align 1
+  %arr3 = alloca [11 x i8], align 1
   store i8 10, i8* %nl, align 1
   store i8 9, i8* %tab, align 1
-  %dst = getelementptr inbounds [6 x i8], [6 x i8]* %s, i32 0, i32 0
-  call void @llvm.memcpy.p0i8.p0i8.i64(i8* align 1 %dst, i8* align 1 getelementptr inbounds ([6 x i8], [6 x i8]* @str, i32 0, i32 0), i64 6, i1 false)
-  %load.nl = load i8, i8* %nl, align 1
-  %"printf(str,load.nl)" = call i32 (i8*, ...) @printf(i8* %dst, i8 %load.nl)
-  %dst2 = getelementptr inbounds [6 x i8], [6 x i8]* %s1, i32 0, i32 0
-  call void @llvm.memcpy.p0i8.p0i8.i64(i8* align 1 %dst2, i8* align 1 getelementptr inbounds ([6 x i8], [6 x i8]* @str.1, i32 0, i32 0), i64 6, i1 false)
-  %load.tab = load i8, i8* %tab, align 1
-  %"printf(str,load.tab)" = call i32 (i8*, ...) @printf(i8* %dst2, i8 %load.tab)
-  %dst4 = getelementptr inbounds [11 x i8], [11 x i8]* %s3, i32 0, i32 0
-  call void @llvm.memcpy.p0i8.p0i8.i64(i8* align 1 %dst4, i8* align 1 getelementptr inbounds ([11 x i8], [11 x i8]* @str.2, i32 0, i32 0), i64 11, i1 false)
-  %"printf(str,''','\\')" = call i32 (i8*, ...) @printf(i8* %dst4, i8 39, i8 92)
+  store [6 x i8] c"[%c]\0A\00", [6 x i8]* %arr, align 1
+  %0 = getelementptr inbounds [6 x i8], [6 x i8]* %arr, i32 0, i32 0
+  %"$nl" = load i8, i8* %nl, align 1
+  %call.printf = call i32 (i8*, ...) @printf(i8* %0, i8 %"$nl")
+  store [6 x i8] c"[%c]\0A\00", [6 x i8]* %arr1, align 1
+  %1 = getelementptr inbounds [6 x i8], [6 x i8]* %arr1, i32 0, i32 0
+  %"$tab" = load i8, i8* %tab, align 1
+  %call.printf2 = call i32 (i8*, ...) @printf(i8* %1, i8 %"$tab")
+  store [11 x i8] c"[%c] [%c]\0A\00", [11 x i8]* %arr3, align 1
+  %2 = getelementptr inbounds [11 x i8], [11 x i8]* %arr3, i32 0, i32 0
+  %call.printf4 = call i32 (i8*, ...) @printf(i8* %2, i8 39, i8 92)
   ret i32 0
 }
-
-; Function Attrs: argmemonly nofree nosync nounwind willreturn
-declare void @llvm.memcpy.p0i8.p0i8.i64(i8* noalias nocapture writeonly, i8* noalias nocapture readonly, i64, i1 immarg) #0
-
-attributes #0 = { argmemonly nofree nosync nounwind willreturn }
 ```
 
 ---
@@ -1191,29 +1238,22 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
-
-@str = private constant [4 x i8] c"%c\0A\00"
+target triple = "x86_64-unknown-linux-gnu"
 
 declare i32 @printf(i8*, ...)
 
 define i32 @main() {
 entry:
   %c = alloca i8, align 1
-  %s = alloca [4 x i8], align 1
+  %arr = alloca [4 x i8], align 1
   store i8 112, i8* %c, align 1
   store i8 113, i8* %c, align 1
-  %dst = getelementptr inbounds [4 x i8], [4 x i8]* %s, i32 0, i32 0
-  call void @llvm.memcpy.p0i8.p0i8.i64(i8* align 1 %dst, i8* align 1 getelementptr inbounds ([4 x i8], [4 x i8]* @str, i32 0, i32 0), i64 4, i1 false)
-  %load.c = load i8, i8* %c, align 1
-  %"printf(str,load.c)" = call i32 (i8*, ...) @printf(i8* %dst, i8 %load.c)
+  store [4 x i8] c"%c\0A\00", [4 x i8]* %arr, align 1
+  %0 = getelementptr inbounds [4 x i8], [4 x i8]* %arr, i32 0, i32 0
+  %"$c" = load i8, i8* %c, align 1
+  %call.printf = call i32 (i8*, ...) @printf(i8* %0, i8 %"$c")
   ret i32 0
 }
-
-; Function Attrs: argmemonly nofree nosync nounwind willreturn
-declare void @llvm.memcpy.p0i8.p0i8.i64(i8* noalias nocapture writeonly, i8* noalias nocapture readonly, i64, i1 immarg) #0
-
-attributes #0 = { argmemonly nofree nosync nounwind willreturn }
 ```
 
 ---
@@ -1247,11 +1287,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
-
-@str = private constant [3 x i8] c"%c\00"
-@str.1 = private constant [2 x i8] c" \00"
-@str.2 = private constant [2 x i8] c"\0A\00"
+target triple = "x86_64-unknown-linux-gnu"
 
 declare i32 @printf(i8*, ...)
 
@@ -1259,49 +1295,47 @@ define i8 @answer(i1 %0) {
 entry:
   %yes = alloca i1, align 1
   store i1 %0, i1* %yes, align 1
-  %load.yes = load i1, i1* %yes, align 1
-  br i1 %load.yes, label %then, label %endif
+  br label %if0
 
-then:                                             ; preds = %entry
+if0:                                              ; preds = %entry
+  %"$yes" = load i1, i1* %yes, align 1
+  br i1 %"$yes", label %if0.then, label %endif
+
+if0.then:                                         ; preds = %if0
   ret i8 89
 
-endif:                                            ; preds = %entry
+endif:                                            ; preds = %if0
   ret i8 78
 }
 
 define void @show(i8 %0) {
 entry:
   %c = alloca i8, align 1
-  %s = alloca [3 x i8], align 1
+  %arr = alloca [3 x i8], align 1
   store i8 %0, i8* %c, align 1
-  %dst = getelementptr inbounds [3 x i8], [3 x i8]* %s, i32 0, i32 0
-  call void @llvm.memcpy.p0i8.p0i8.i64(i8* align 1 %dst, i8* align 1 getelementptr inbounds ([3 x i8], [3 x i8]* @str, i32 0, i32 0), i64 3, i1 false)
-  %load.c = load i8, i8* %c, align 1
-  %"printf(str,load.c)" = call i32 (i8*, ...) @printf(i8* %dst, i8 %load.c)
+  store [3 x i8] c"%c\00", [3 x i8]* %arr, align 1
+  %1 = getelementptr inbounds [3 x i8], [3 x i8]* %arr, i32 0, i32 0
+  %"$c" = load i8, i8* %c, align 1
+  %call.printf = call i32 (i8*, ...) @printf(i8* %1, i8 %"$c")
   ret void
 }
 
 define i32 @main() {
 entry:
-  %s = alloca [2 x i8], align 1
-  %s1 = alloca [2 x i8], align 1
-  %"answer(True)" = call i8 @answer(i1 true)
-  call void @show(i8 %"answer(True)")
-  %dst = getelementptr inbounds [2 x i8], [2 x i8]* %s, i32 0, i32 0
-  call void @llvm.memcpy.p0i8.p0i8.i64(i8* align 1 %dst, i8* align 1 getelementptr inbounds ([2 x i8], [2 x i8]* @str.1, i32 0, i32 0), i64 2, i1 false)
-  %"printf(str)" = call i32 (i8*, ...) @printf(i8* %dst)
-  %"answer(False)" = call i8 @answer(i1 false)
-  call void @show(i8 %"answer(False)")
-  %dst2 = getelementptr inbounds [2 x i8], [2 x i8]* %s1, i32 0, i32 0
-  call void @llvm.memcpy.p0i8.p0i8.i64(i8* align 1 %dst2, i8* align 1 getelementptr inbounds ([2 x i8], [2 x i8]* @str.2, i32 0, i32 0), i64 2, i1 false)
-  %"printf(str)3" = call i32 (i8*, ...) @printf(i8* %dst2)
+  %arr = alloca [2 x i8], align 1
+  %arr2 = alloca [2 x i8], align 1
+  %call.answer = call i8 @answer(i1 true)
+  call void @show(i8 %call.answer)
+  store [2 x i8] c" \00", [2 x i8]* %arr, align 1
+  %0 = getelementptr inbounds [2 x i8], [2 x i8]* %arr, i32 0, i32 0
+  %call.printf = call i32 (i8*, ...) @printf(i8* %0)
+  %call.answer1 = call i8 @answer(i1 false)
+  call void @show(i8 %call.answer1)
+  store [2 x i8] c"\0A\00", [2 x i8]* %arr2, align 1
+  %1 = getelementptr inbounds [2 x i8], [2 x i8]* %arr2, i32 0, i32 0
+  %call.printf3 = call i32 (i8*, ...) @printf(i8* %1)
   ret i32 0
 }
-
-; Function Attrs: argmemonly nofree nosync nounwind willreturn
-declare void @llvm.memcpy.p0i8.p0i8.i64(i8* noalias nocapture writeonly, i8* noalias nocapture readonly, i64, i1 immarg) #0
-
-attributes #0 = { argmemonly nofree nosync nounwind willreturn }
 ```
 
 ---
@@ -1332,7 +1366,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
@@ -1340,53 +1374,56 @@ entry:
   %n = alloca i32, align 4
   store i8 97, i8* %c, align 1
   store i32 0, i32* %n, align 4
-  br label %cond
+  br label %while0
 
-cond:                                             ; preds = %endif, %entry
-  %load.c = load i8, i8* %c, align 1
-  %NQ = icmp ne i8 %load.c, 101
-  br i1 %NQ, label %then, label %endwhile
+while0:                                           ; preds = %endif, %entry
+  %"$c" = load i8, i8* %c, align 1
+  %NQ = icmp ne i8 %"$c", 101
+  br i1 %NQ, label %while0.then, label %endloop
 
-then:                                             ; preds = %cond
-  %old = load i32, i32* %n, align 4
-  %ADD_ASSIGN = add i32 %old, 1
-  store i32 %ADD_ASSIGN, i32* %n, align 4
-  %load.n = load i32, i32* %n, align 4
-  %EQ = icmp eq i32 %load.n, 1
-  br i1 %EQ, label %then1, label %next
+while0.then:                                      ; preds = %while0
+  %"$n" = load i32, i32* %n, align 4
+  %ADD = add i32 %"$n", 1
+  store i32 %ADD, i32* %n, align 4
+  br label %if1
 
-endwhile:                                         ; preds = %cond
-  %load.n10 = load i32, i32* %n, align 4
-  ret i32 %load.n10
+if1:                                              ; preds = %while0.then
+  %"$n1" = load i32, i32* %n, align 4
+  %EQ = icmp eq i32 %"$n1", 1
+  br i1 %EQ, label %if1.then, label %elif2
 
-then1:                                            ; preds = %then
+if1.then:                                         ; preds = %if1
   store i8 98, i8* %c, align 1
   br label %endif
 
-next:                                             ; preds = %then
-  %load.n4 = load i32, i32* %n, align 4
-  %EQ5 = icmp eq i32 %load.n4, 2
-  br i1 %EQ5, label %then2, label %next3
+elif2:                                            ; preds = %if1
+  %"$n2" = load i32, i32* %n, align 4
+  %EQ3 = icmp eq i32 %"$n2", 2
+  br i1 %EQ3, label %elif2.then, label %elif3
 
-then2:                                            ; preds = %next
+elif2.then:                                       ; preds = %elif2
   store i8 99, i8* %c, align 1
   br label %endif
 
-next3:                                            ; preds = %next
-  %load.n8 = load i32, i32* %n, align 4
-  %EQ9 = icmp eq i32 %load.n8, 3
-  br i1 %EQ9, label %then6, label %next7
+elif3:                                            ; preds = %elif2
+  %"$n4" = load i32, i32* %n, align 4
+  %EQ5 = icmp eq i32 %"$n4", 3
+  br i1 %EQ5, label %elif3.then, label %else4
 
-then6:                                            ; preds = %next3
+elif3.then:                                       ; preds = %elif3
   store i8 100, i8* %c, align 1
   br label %endif
 
-next7:                                            ; preds = %next3
+else4:                                            ; preds = %elif3
   store i8 101, i8* %c, align 1
   br label %endif
 
-endif:                                            ; preds = %next7, %then6, %then2, %then1
-  br label %cond
+endif:                                            ; preds = %else4, %elif3.then, %elif2.then, %if1.then
+  br label %while0
+
+endloop:                                          ; preds = %while0
+  %"$n6" = load i32, i32* %n, align 4
+  ret i32 %"$n6"
 }
 ```
 
@@ -1409,20 +1446,22 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
   %c = alloca i8, align 1
-  store i8 0, i8* %c, align 1
-  %load.c = load i8, i8* %c, align 1
-  %EQ = icmp eq i8 %load.c, 0
-  br i1 %EQ, label %then, label %endif
+  br label %if0
 
-then:                                             ; preds = %entry
+if0:                                              ; preds = %entry
+  %"$c" = load i8, i8* %c, align 1
+  %EQ = icmp eq i8 %"$c", 0
+  br i1 %EQ, label %if0.then, label %endif
+
+if0.then:                                         ; preds = %if0
   ret i32 1
 
-endif:                                            ; preds = %entry
+endif:                                            ; preds = %if0
   ret i32 0
 }
 ```
@@ -1445,7 +1484,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 declare void @exit(i32)
 
@@ -1483,28 +1522,31 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @grade(i32 %0) {
 entry:
   %n = alloca i32, align 4
   store i32 %0, i32* %n, align 4
-  %load.n = load i32, i32* %n, align 4
-  %LT = icmp slt i32 %load.n, 10
-  br i1 %LT, label %then, label %next
+  br label %if0
 
-then:                                             ; preds = %entry
+if0:                                              ; preds = %entry
+  %"$n" = load i32, i32* %n, align 4
+  %LT = icmp slt i32 %"$n", 10
+  br i1 %LT, label %if0.then, label %elif1
+
+if0.then:                                         ; preds = %if0
   ret i32 1
 
-next:                                             ; preds = %entry
-  %load.n3 = load i32, i32* %n, align 4
-  %LT4 = icmp slt i32 %load.n3, 20
-  br i1 %LT4, label %then1, label %next2
+elif1:                                            ; preds = %if0
+  %"$n1" = load i32, i32* %n, align 4
+  %LT2 = icmp slt i32 %"$n1", 20
+  br i1 %LT2, label %elif1.then, label %else2
 
-then1:                                            ; preds = %next
+elif1.then:                                       ; preds = %elif1
   ret i32 2
 
-next2:                                            ; preds = %next
+else2:                                            ; preds = %elif1
   ret i32 3
 
 endif:                                            ; No predecessors!
@@ -1513,14 +1555,14 @@ endif:                                            ; No predecessors!
 
 define i32 @main() {
 entry:
-  %"grade(5)" = call i32 @grade(i32 5)
-  %MUL = mul i32 %"grade(5)", 100
-  %"grade(15)" = call i32 @grade(i32 15)
-  %MUL1 = mul i32 %"grade(15)", 10
-  %ADD = add i32 %MUL, %MUL1
-  %"grade(25)" = call i32 @grade(i32 25)
-  %ADD2 = add i32 %ADD, %"grade(25)"
-  ret i32 %ADD2
+  %call.grade = call i32 @grade(i32 5)
+  %MUL = mul i32 %call.grade, 100
+  %call.grade1 = call i32 @grade(i32 15)
+  %MUL2 = mul i32 %call.grade1, 10
+  %ADD = add i32 %MUL, %MUL2
+  %call.grade3 = call i32 @grade(i32 25)
+  %ADD4 = add i32 %ADD, %call.grade3
+  ret i32 %ADD4
 }
 ```
 
@@ -1556,7 +1598,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
@@ -1564,85 +1606,106 @@ entry:
   %n = alloca i32, align 4
   store i32 5, i32* %a, align 4
   store i32 0, i32* %n, align 4
-  %load.a = load i32, i32* %a, align 4
-  %EQ = icmp eq i32 %load.a, 5
-  br i1 %EQ, label %then, label %endif
+  br label %if0
 
-then:                                             ; preds = %entry
-  %old = load i32, i32* %n, align 4
-  %ADD_ASSIGN = add i32 %old, 1
-  store i32 %ADD_ASSIGN, i32* %n, align 4
+if0:                                              ; preds = %entry
+  %"$a" = load i32, i32* %a, align 4
+  %EQ = icmp eq i32 %"$a", 5
+  br i1 %EQ, label %if0.then, label %endif
+
+if0.then:                                         ; preds = %if0
+  %"$n" = load i32, i32* %n, align 4
+  %ADD = add i32 %"$n", 1
+  store i32 %ADD, i32* %n, align 4
   br label %endif
 
-endif:                                            ; preds = %then, %entry
-  %load.a3 = load i32, i32* %a, align 4
-  %NQ = icmp ne i32 %load.a3, 4
-  br i1 %NQ, label %then2, label %endif1
+endif:                                            ; preds = %if0.then, %if0
+  br label %if1
 
-then2:                                            ; preds = %endif
-  %old4 = load i32, i32* %n, align 4
-  %ADD_ASSIGN5 = add i32 %old4, 1
-  store i32 %ADD_ASSIGN5, i32* %n, align 4
+if1:                                              ; preds = %endif
+  %"$a7" = load i32, i32* %a, align 4
+  %NQ = icmp ne i32 %"$a7", 4
+  br i1 %NQ, label %if1.then, label %endif1
+
+if1.then:                                         ; preds = %if1
+  %"$n8" = load i32, i32* %n, align 4
+  %ADD9 = add i32 %"$n8", 1
+  store i32 %ADD9, i32* %n, align 4
   br label %endif1
 
-endif1:                                           ; preds = %then2, %endif
-  %load.a8 = load i32, i32* %a, align 4
-  %LT = icmp slt i32 %load.a8, 6
-  br i1 %LT, label %then7, label %endif6
+endif1:                                           ; preds = %if1.then, %if1
+  br label %if2
 
-then7:                                            ; preds = %endif1
-  %old9 = load i32, i32* %n, align 4
-  %ADD_ASSIGN10 = add i32 %old9, 1
-  store i32 %ADD_ASSIGN10, i32* %n, align 4
+if2:                                              ; preds = %endif1
+  %"$a10" = load i32, i32* %a, align 4
+  %LT = icmp slt i32 %"$a10", 6
+  br i1 %LT, label %if2.then, label %endif2
+
+if2.then:                                         ; preds = %if2
+  %"$n11" = load i32, i32* %n, align 4
+  %ADD12 = add i32 %"$n11", 1
+  store i32 %ADD12, i32* %n, align 4
+  br label %endif2
+
+endif2:                                           ; preds = %if2.then, %if2
+  br label %if3
+
+if3:                                              ; preds = %endif2
+  %"$a13" = load i32, i32* %a, align 4
+  %LE = icmp sle i32 %"$a13", 5
+  br i1 %LE, label %if3.then, label %endif3
+
+if3.then:                                         ; preds = %if3
+  %"$n14" = load i32, i32* %n, align 4
+  %ADD15 = add i32 %"$n14", 1
+  store i32 %ADD15, i32* %n, align 4
+  br label %endif3
+
+endif3:                                           ; preds = %if3.then, %if3
+  br label %if4
+
+if4:                                              ; preds = %endif3
+  %"$a16" = load i32, i32* %a, align 4
+  %GT = icmp sgt i32 %"$a16", 4
+  br i1 %GT, label %if4.then, label %endif4
+
+if4.then:                                         ; preds = %if4
+  %"$n17" = load i32, i32* %n, align 4
+  %ADD18 = add i32 %"$n17", 1
+  store i32 %ADD18, i32* %n, align 4
+  br label %endif4
+
+endif4:                                           ; preds = %if4.then, %if4
+  br label %if5
+
+if5:                                              ; preds = %endif4
+  %"$a19" = load i32, i32* %a, align 4
+  %GE = icmp sge i32 %"$a19", 5
+  br i1 %GE, label %if5.then, label %endif5
+
+if5.then:                                         ; preds = %if5
+  %"$n20" = load i32, i32* %n, align 4
+  %ADD21 = add i32 %"$n20", 1
+  store i32 %ADD21, i32* %n, align 4
+  br label %endif5
+
+endif5:                                           ; preds = %if5.then, %if5
+  br label %if6
+
+if6:                                              ; preds = %endif5
+  %"$a22" = load i32, i32* %a, align 4
+  %GT23 = icmp sgt i32 %"$a22", 5
+  br i1 %GT23, label %if6.then, label %endif6
+
+if6.then:                                         ; preds = %if6
+  %"$n24" = load i32, i32* %n, align 4
+  %ADD25 = add i32 %"$n24", 100
+  store i32 %ADD25, i32* %n, align 4
   br label %endif6
 
-endif6:                                           ; preds = %then7, %endif1
-  %load.a13 = load i32, i32* %a, align 4
-  %LE = icmp sle i32 %load.a13, 5
-  br i1 %LE, label %then12, label %endif11
-
-then12:                                           ; preds = %endif6
-  %old14 = load i32, i32* %n, align 4
-  %ADD_ASSIGN15 = add i32 %old14, 1
-  store i32 %ADD_ASSIGN15, i32* %n, align 4
-  br label %endif11
-
-endif11:                                          ; preds = %then12, %endif6
-  %load.a18 = load i32, i32* %a, align 4
-  %GT = icmp sgt i32 %load.a18, 4
-  br i1 %GT, label %then17, label %endif16
-
-then17:                                           ; preds = %endif11
-  %old19 = load i32, i32* %n, align 4
-  %ADD_ASSIGN20 = add i32 %old19, 1
-  store i32 %ADD_ASSIGN20, i32* %n, align 4
-  br label %endif16
-
-endif16:                                          ; preds = %then17, %endif11
-  %load.a23 = load i32, i32* %a, align 4
-  %GE = icmp sge i32 %load.a23, 5
-  br i1 %GE, label %then22, label %endif21
-
-then22:                                           ; preds = %endif16
-  %old24 = load i32, i32* %n, align 4
-  %ADD_ASSIGN25 = add i32 %old24, 1
-  store i32 %ADD_ASSIGN25, i32* %n, align 4
-  br label %endif21
-
-endif21:                                          ; preds = %then22, %endif16
-  %load.a28 = load i32, i32* %a, align 4
-  %GT29 = icmp sgt i32 %load.a28, 5
-  br i1 %GT29, label %then27, label %endif26
-
-then27:                                           ; preds = %endif21
-  %old30 = load i32, i32* %n, align 4
-  %ADD_ASSIGN31 = add i32 %old30, 100
-  store i32 %ADD_ASSIGN31, i32* %n, align 4
-  br label %endif26
-
-endif26:                                          ; preds = %then27, %endif21
-  %load.n = load i32, i32* %n, align 4
-  ret i32 %load.n
+endif6:                                           ; preds = %if6.then, %if6
+  %"$n26" = load i32, i32* %n, align 4
+  ret i32 %"$n26"
 }
 ```
 
@@ -1670,7 +1733,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
@@ -1678,50 +1741,59 @@ entry:
   %n = alloca i32, align 4
   store i32 5, i32* %a, align 4
   store i32 0, i32* %n, align 4
-  %load.a = load i32, i32* %a, align 4
-  %GT = icmp sgt i32 %load.a, 1
-  %load.a1 = load i32, i32* %a, align 4
-  %LT = icmp slt i32 %load.a1, 10
-  %AND = and i1 %GT, %LT
-  br i1 %AND, label %then, label %endif
+  br label %if0
 
-then:                                             ; preds = %entry
-  %old = load i32, i32* %n, align 4
-  %ADD_ASSIGN = add i32 %old, 1
-  store i32 %ADD_ASSIGN, i32* %n, align 4
+if0:                                              ; preds = %entry
+  %"$a" = load i32, i32* %a, align 4
+  %GT = icmp sgt i32 %"$a", 1
+  %"$a3" = load i32, i32* %a, align 4
+  %LT = icmp slt i32 %"$a3", 10
+  %AND = and i1 %GT, %LT
+  br i1 %AND, label %if0.then, label %endif
+
+if0.then:                                         ; preds = %if0
+  %"$n" = load i32, i32* %n, align 4
+  %ADD = add i32 %"$n", 1
+  store i32 %ADD, i32* %n, align 4
   br label %endif
 
-endif:                                            ; preds = %then, %entry
-  %load.a4 = load i32, i32* %a, align 4
-  %LT5 = icmp slt i32 %load.a4, 1
-  %load.a6 = load i32, i32* %a, align 4
-  %EQ = icmp eq i32 %load.a6, 5
-  %OR = or i1 %LT5, %EQ
-  br i1 %OR, label %then3, label %endif2
+endif:                                            ; preds = %if0.then, %if0
+  br label %if1
 
-then3:                                            ; preds = %endif
-  %old7 = load i32, i32* %n, align 4
-  %ADD_ASSIGN8 = add i32 %old7, 10
-  store i32 %ADD_ASSIGN8, i32* %n, align 4
+if1:                                              ; preds = %endif
+  %"$a4" = load i32, i32* %a, align 4
+  %LT5 = icmp slt i32 %"$a4", 1
+  %"$a6" = load i32, i32* %a, align 4
+  %EQ = icmp eq i32 %"$a6", 5
+  %OR = or i1 %LT5, %EQ
+  br i1 %OR, label %if1.then, label %endif1
+
+if1.then:                                         ; preds = %if1
+  %"$n7" = load i32, i32* %n, align 4
+  %ADD8 = add i32 %"$n7", 10
+  store i32 %ADD8, i32* %n, align 4
+  br label %endif1
+
+endif1:                                           ; preds = %if1.then, %if1
+  br label %if2
+
+if2:                                              ; preds = %endif1
+  %"$a9" = load i32, i32* %a, align 4
+  %LT10 = icmp slt i32 %"$a9", 1
+  %"$a11" = load i32, i32* %a, align 4
+  %EQ12 = icmp eq i32 %"$a11", 5
+  %AND13 = and i1 %LT10, %EQ12
+  br i1 %AND13, label %if2.then, label %endif2
+
+if2.then:                                         ; preds = %if2
+  %"$n14" = load i32, i32* %n, align 4
+  %ADD15 = add i32 %"$n14", 100
+  store i32 %ADD15, i32* %n, align 4
   br label %endif2
 
-endif2:                                           ; preds = %then3, %endif
-  %load.a11 = load i32, i32* %a, align 4
-  %LT12 = icmp slt i32 %load.a11, 1
-  %load.a13 = load i32, i32* %a, align 4
-  %EQ14 = icmp eq i32 %load.a13, 5
-  %AND15 = and i1 %LT12, %EQ14
-  br i1 %AND15, label %then10, label %endif9
-
-then10:                                           ; preds = %endif2
-  %old16 = load i32, i32* %n, align 4
-  %ADD_ASSIGN17 = add i32 %old16, 100
-  store i32 %ADD_ASSIGN17, i32* %n, align 4
-  br label %endif9
-
-endif9:                                           ; preds = %then10, %endif2
-  %load.n = load i32, i32* %n, align 4
-  ret i32 %load.n
+endif2:                                           ; preds = %if2.then, %if2
+  %"$n16" = load i32, i32* %n, align 4
+  ret i32 %"$n16"
 }
 ```
 
@@ -1746,7 +1818,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
@@ -1754,41 +1826,50 @@ entry:
   %n = alloca i32, align 4
   store i32 5, i32* %a, align 4
   store i32 0, i32* %n, align 4
-  %load.a = load i32, i32* %a, align 4
-  %GT = icmp sgt i32 %load.a, 3
-  br i1 %GT, label %then, label %endif
+  br label %if0
 
-then:                                             ; preds = %entry
-  %old = load i32, i32* %n, align 4
-  %ADD_ASSIGN = add i32 %old, 1
-  store i32 %ADD_ASSIGN, i32* %n, align 4
+if0:                                              ; preds = %entry
+  %"$a" = load i32, i32* %a, align 4
+  %GT = icmp sgt i32 %"$a", 3
+  br i1 %GT, label %if0.then, label %endif
+
+if0.then:                                         ; preds = %if0
+  %"$n" = load i32, i32* %n, align 4
+  %ADD = add i32 %"$n", 1
+  store i32 %ADD, i32* %n, align 4
   br label %endif
 
-endif:                                            ; preds = %then, %entry
-  %load.a3 = load i32, i32* %a, align 4
-  %GT4 = icmp sgt i32 %load.a3, 9
-  br i1 %GT4, label %then2, label %endif1
+endif:                                            ; preds = %if0.then, %if0
+  br label %if1
 
-then2:                                            ; preds = %endif
-  %old5 = load i32, i32* %n, align 4
-  %ADD_ASSIGN6 = add i32 %old5, 10
-  store i32 %ADD_ASSIGN6, i32* %n, align 4
+if1:                                              ; preds = %endif
+  %"$a3" = load i32, i32* %a, align 4
+  %GT4 = icmp sgt i32 %"$a3", 9
+  br i1 %GT4, label %if1.then, label %endif1
+
+if1.then:                                         ; preds = %if1
+  %"$n5" = load i32, i32* %n, align 4
+  %ADD6 = add i32 %"$n5", 10
+  store i32 %ADD6, i32* %n, align 4
   br label %endif1
 
-endif1:                                           ; preds = %then2, %endif
-  %load.a9 = load i32, i32* %a, align 4
-  %EQ = icmp eq i32 %load.a9, 5
-  br i1 %EQ, label %then8, label %endif7
+endif1:                                           ; preds = %if1.then, %if1
+  br label %if2
 
-then8:                                            ; preds = %endif1
-  %old10 = load i32, i32* %n, align 4
-  %ADD_ASSIGN11 = add i32 %old10, 2
-  store i32 %ADD_ASSIGN11, i32* %n, align 4
-  br label %endif7
+if2:                                              ; preds = %endif1
+  %"$a7" = load i32, i32* %a, align 4
+  %EQ = icmp eq i32 %"$a7", 5
+  br i1 %EQ, label %if2.then, label %endif2
 
-endif7:                                           ; preds = %then8, %endif1
-  %load.n = load i32, i32* %n, align 4
-  ret i32 %load.n
+if2.then:                                         ; preds = %if2
+  %"$n8" = load i32, i32* %n, align 4
+  %ADD9 = add i32 %"$n8", 2
+  store i32 %ADD9, i32* %n, align 4
+  br label %endif2
+
+endif2:                                           ; preds = %if2.then, %if2
+  %"$n10" = load i32, i32* %n, align 4
+  ret i32 %"$n10"
 }
 ```
 
@@ -1814,7 +1895,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
@@ -1822,22 +1903,28 @@ entry:
   %b = alloca i32, align 4
   store i32 5, i32* %a, align 4
   store i32 7, i32* %b, align 4
-  %load.a = load i32, i32* %a, align 4
-  %EQ = icmp eq i32 %load.a, 5
-  br i1 %EQ, label %then, label %endif
+  br label %if0
 
-then:                                             ; preds = %entry
-  %load.b = load i32, i32* %b, align 4
-  %EQ3 = icmp eq i32 %load.b, 7
-  br i1 %EQ3, label %then2, label %endif1
+if0:                                              ; preds = %entry
+  %"$a" = load i32, i32* %a, align 4
+  %EQ = icmp eq i32 %"$a", 5
+  br i1 %EQ, label %if0.then, label %endif1
 
-then2:                                            ; preds = %then
+if0.then:                                         ; preds = %if0
+  br label %if1
+
+if1:                                              ; preds = %if0.then
+  %"$b" = load i32, i32* %b, align 4
+  %EQ2 = icmp eq i32 %"$b", 7
+  br i1 %EQ2, label %if1.then, label %endif
+
+if1.then:                                         ; preds = %if1
   ret i32 1
 
-endif1:                                           ; preds = %then
+endif:                                            ; preds = %if1
   ret i32 2
 
-endif:                                            ; preds = %entry
+endif1:                                           ; preds = %if0
   ret i32 3
 }
 ```
@@ -1863,32 +1950,35 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
   %a = alloca i32, align 4
   store i32 1, i32* %a, align 4
-  %load.a = load i32, i32* %a, align 4
-  %EQ = icmp eq i32 %load.a, 2
-  br i1 %EQ, label %then, label %next
+  br label %if0
 
-then:                                             ; preds = %entry
+if0:                                              ; preds = %entry
+  %"$a" = load i32, i32* %a, align 4
+  %EQ = icmp eq i32 %"$a", 2
+  br i1 %EQ, label %if0.then, label %elif1
+
+if0.then:                                         ; preds = %if0
   store i32 100, i32* %a, align 4
   br label %endif
 
-next:                                             ; preds = %entry
-  %load.a2 = load i32, i32* %a, align 4
-  %EQ3 = icmp eq i32 %load.a2, 3
-  br i1 %EQ3, label %then1, label %endif
+elif1:                                            ; preds = %if0
+  %"$a1" = load i32, i32* %a, align 4
+  %EQ2 = icmp eq i32 %"$a1", 3
+  br i1 %EQ2, label %elif1.then, label %endif
 
-then1:                                            ; preds = %next
+elif1.then:                                       ; preds = %elif1
   store i32 200, i32* %a, align 4
   br label %endif
 
-endif:                                            ; preds = %then1, %next, %then
-  %load.a4 = load i32, i32* %a, align 4
-  %ADD = add i32 %load.a4, 8
+endif:                                            ; preds = %elif1.then, %elif1, %if0.then
+  %"$a3" = load i32, i32* %a, align 4
+  %ADD = add i32 %"$a3", 8
   ret i32 %ADD
 }
 ```
@@ -1913,32 +2003,35 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @fact(i32 %0) {
 entry:
   %n = alloca i32, align 4
   store i32 %0, i32* %n, align 4
-  %load.n = load i32, i32* %n, align 4
-  %LE = icmp sle i32 %load.n, 1
-  br i1 %LE, label %then, label %endif
+  br label %if0
 
-then:                                             ; preds = %entry
+if0:                                              ; preds = %entry
+  %"$n" = load i32, i32* %n, align 4
+  %LE = icmp sle i32 %"$n", 1
+  br i1 %LE, label %if0.then, label %endif
+
+if0.then:                                         ; preds = %if0
   ret i32 1
 
-endif:                                            ; preds = %entry
-  %load.n1 = load i32, i32* %n, align 4
-  %load.n2 = load i32, i32* %n, align 4
-  %SUB = sub i32 %load.n2, 1
-  %"fact(load.n - 1)" = call i32 @fact(i32 %SUB)
-  %MUL = mul i32 %load.n1, %"fact(load.n - 1)"
+endif:                                            ; preds = %if0
+  %"$n1" = load i32, i32* %n, align 4
+  %SUB = sub i32 %"$n1", 1
+  %call.fact = call i32 @fact(i32 %SUB)
+  %"$n2" = load i32, i32* %n, align 4
+  %MUL = mul i32 %"$n2", %call.fact
   ret i32 %MUL
 }
 
 define i32 @main() {
 entry:
-  %"fact(5)" = call i32 @fact(i32 5)
-  ret i32 %"fact(5)"
+  %call.fact = call i32 @fact(i32 5)
+  ret i32 %call.fact
 }
 ```
 
@@ -1962,28 +2055,31 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
   %a = alloca i32, align 4
   %b = alloca i32, align 4
   store i32 1, i32* %a, align 4
-  %load.a = load i32, i32* %a, align 4
-  %EQ = icmp eq i32 %load.a, 1
-  br i1 %EQ, label %then, label %endif
+  br label %if0
 
-then:                                             ; preds = %entry
+if0:                                              ; preds = %entry
+  %"$a" = load i32, i32* %a, align 4
+  %EQ = icmp eq i32 %"$a", 1
+  br i1 %EQ, label %if0.then, label %endif
+
+if0.then:                                         ; preds = %if0
   store i32 2, i32* %b, align 4
-  %load.a1 = load i32, i32* %a, align 4
-  %load.b = load i32, i32* %b, align 4
-  %ADD = add i32 %load.a1, %load.b
+  %"$a1" = load i32, i32* %a, align 4
+  %"$b" = load i32, i32* %b, align 4
+  %ADD = add i32 %"$a1", %"$b"
   store i32 %ADD, i32* %a, align 4
   br label %endif
 
-endif:                                            ; preds = %then, %entry
-  %load.a2 = load i32, i32* %a, align 4
-  ret i32 %load.a2
+endif:                                            ; preds = %if0.then, %if0
+  %"$a2" = load i32, i32* %a, align 4
+  ret i32 %"$a2"
 }
 ```
 
@@ -2005,20 +2101,23 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
   %a = alloca i32, align 4
   store i32 0, i32* %a, align 4
-  %load.a = load i32, i32* %a, align 4
-  %LT = icmp slt i32 %load.a, 1
-  br i1 %LT, label %then, label %endif
+  br label %if0
 
-then:                                             ; preds = %entry
+if0:                                              ; preds = %entry
+  %"$a" = load i32, i32* %a, align 4
+  %LT = icmp slt i32 %"$a", 1
+  br i1 %LT, label %if0.then, label %endif
+
+if0.then:                                         ; preds = %if0
   ret i32 1
 
-endif:                                            ; preds = %entry
+endif:                                            ; preds = %if0
   ret i32 2
 }
 ```
@@ -2045,33 +2144,36 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
   %a = alloca i32, align 4
   store i32 0, i32* %a, align 4
-  %load.a = load i32, i32* %a, align 4
-  %LT = icmp slt i32 %load.a, 1
-  br i1 %LT, label %then, label %next
+  br label %if0
 
-then:                                             ; preds = %entry
+if0:                                              ; preds = %entry
+  %"$a" = load i32, i32* %a, align 4
+  %LT = icmp slt i32 %"$a", 1
+  br i1 %LT, label %if0.then, label %elif1
+
+if0.then:                                         ; preds = %if0
   ret i32 1
 
-next:                                             ; preds = %entry
-  %load.a3 = load i32, i32* %a, align 4
-  %LT4 = icmp slt i32 %load.a3, 2
-  br i1 %LT4, label %then1, label %next2
+elif1:                                            ; preds = %if0
+  %"$a1" = load i32, i32* %a, align 4
+  %LT2 = icmp slt i32 %"$a1", 2
+  br i1 %LT2, label %elif1.then, label %else2
 
-then1:                                            ; preds = %next
+elif1.then:                                       ; preds = %elif1
   ret i32 2
 
-next2:                                            ; preds = %next
+else2:                                            ; preds = %elif1
   ret i32 3
 
 endif:                                            ; No predecessors!
-  %load.a5 = load i32, i32* %a, align 4
-  ret i32 %load.a5
+  %"$a3" = load i32, i32* %a, align 4
+  ret i32 %"$a3"
 }
 ```
 
@@ -2104,7 +2206,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
@@ -2112,140 +2214,176 @@ entry:
   %n = alloca i32, align 4
   store i32 5, i32* %a, align 4
   store i32 0, i32* %n, align 4
-  %load.a = load i32, i32* %a, align 4
-  %GT = icmp sgt i32 %load.a, 3
-  br i1 %GT, label %then, label %endif
+  br label %if0
 
-then:                                             ; preds = %entry
-  %load.n = load i32, i32* %n, align 4
-  %ADD = add i32 %load.n, 1
+if0:                                              ; preds = %entry
+  %"$a" = load i32, i32* %a, align 4
+  %GT = icmp sgt i32 %"$a", 3
+  br i1 %GT, label %if0.then, label %endif
+
+if0.then:                                         ; preds = %if0
+  %"$n" = load i32, i32* %n, align 4
+  %ADD = add i32 %"$n", 1
   store i32 %ADD, i32* %n, align 4
   br label %endif
 
-endif:                                            ; preds = %then, %entry
-  %load.a3 = load i32, i32* %a, align 4
-  %GT4 = icmp sgt i32 %load.a3, 5
-  br i1 %GT4, label %then2, label %endif1
+endif:                                            ; preds = %if0.then, %if0
+  br label %if1
 
-then2:                                            ; preds = %endif
-  %load.n5 = load i32, i32* %n, align 4
-  %ADD6 = add i32 %load.n5, 10
-  store i32 %ADD6, i32* %n, align 4
+if1:                                              ; preds = %endif
+  %"$a12" = load i32, i32* %a, align 4
+  %GT13 = icmp sgt i32 %"$a12", 5
+  br i1 %GT13, label %if1.then, label %endif1
+
+if1.then:                                         ; preds = %if1
+  %"$n14" = load i32, i32* %n, align 4
+  %ADD15 = add i32 %"$n14", 10
+  store i32 %ADD15, i32* %n, align 4
   br label %endif1
 
-endif1:                                           ; preds = %then2, %endif
-  %load.a9 = load i32, i32* %a, align 4
-  %LT = icmp slt i32 %load.a9, 6
-  br i1 %LT, label %then8, label %endif7
+endif1:                                           ; preds = %if1.then, %if1
+  br label %if2
 
-then8:                                            ; preds = %endif1
-  %load.n10 = load i32, i32* %n, align 4
-  %ADD11 = add i32 %load.n10, 1
-  store i32 %ADD11, i32* %n, align 4
+if2:                                              ; preds = %endif1
+  %"$a16" = load i32, i32* %a, align 4
+  %LT = icmp slt i32 %"$a16", 6
+  br i1 %LT, label %if2.then, label %endif2
+
+if2.then:                                         ; preds = %if2
+  %"$n17" = load i32, i32* %n, align 4
+  %ADD18 = add i32 %"$n17", 1
+  store i32 %ADD18, i32* %n, align 4
+  br label %endif2
+
+endif2:                                           ; preds = %if2.then, %if2
+  br label %if3
+
+if3:                                              ; preds = %endif2
+  %"$a19" = load i32, i32* %a, align 4
+  %LT20 = icmp slt i32 %"$a19", 5
+  br i1 %LT20, label %if3.then, label %endif3
+
+if3.then:                                         ; preds = %if3
+  %"$n21" = load i32, i32* %n, align 4
+  %ADD22 = add i32 %"$n21", 10
+  store i32 %ADD22, i32* %n, align 4
+  br label %endif3
+
+endif3:                                           ; preds = %if3.then, %if3
+  br label %if4
+
+if4:                                              ; preds = %endif3
+  %"$a23" = load i32, i32* %a, align 4
+  %GE = icmp sge i32 %"$a23", 5
+  br i1 %GE, label %if4.then, label %endif4
+
+if4.then:                                         ; preds = %if4
+  %"$n24" = load i32, i32* %n, align 4
+  %ADD25 = add i32 %"$n24", 1
+  store i32 %ADD25, i32* %n, align 4
+  br label %endif4
+
+endif4:                                           ; preds = %if4.then, %if4
+  br label %if5
+
+if5:                                              ; preds = %endif4
+  %"$a26" = load i32, i32* %a, align 4
+  %GE27 = icmp sge i32 %"$a26", 6
+  br i1 %GE27, label %if5.then, label %endif5
+
+if5.then:                                         ; preds = %if5
+  %"$n28" = load i32, i32* %n, align 4
+  %ADD29 = add i32 %"$n28", 10
+  store i32 %ADD29, i32* %n, align 4
+  br label %endif5
+
+endif5:                                           ; preds = %if5.then, %if5
+  br label %if6
+
+if6:                                              ; preds = %endif5
+  %"$a30" = load i32, i32* %a, align 4
+  %LE = icmp sle i32 %"$a30", 5
+  br i1 %LE, label %if6.then, label %endif6
+
+if6.then:                                         ; preds = %if6
+  %"$n31" = load i32, i32* %n, align 4
+  %ADD32 = add i32 %"$n31", 1
+  store i32 %ADD32, i32* %n, align 4
+  br label %endif6
+
+endif6:                                           ; preds = %if6.then, %if6
+  br label %if7
+
+if7:                                              ; preds = %endif6
+  %"$a33" = load i32, i32* %a, align 4
+  %LE34 = icmp sle i32 %"$a33", 4
+  br i1 %LE34, label %if7.then, label %endif7
+
+if7.then:                                         ; preds = %if7
+  %"$n35" = load i32, i32* %n, align 4
+  %ADD36 = add i32 %"$n35", 10
+  store i32 %ADD36, i32* %n, align 4
   br label %endif7
 
-endif7:                                           ; preds = %then8, %endif1
-  %load.a14 = load i32, i32* %a, align 4
-  %LT15 = icmp slt i32 %load.a14, 5
-  br i1 %LT15, label %then13, label %endif12
+endif7:                                           ; preds = %if7.then, %if7
+  br label %if8
 
-then13:                                           ; preds = %endif7
-  %load.n16 = load i32, i32* %n, align 4
-  %ADD17 = add i32 %load.n16, 10
-  store i32 %ADD17, i32* %n, align 4
-  br label %endif12
+if8:                                              ; preds = %endif7
+  %"$a37" = load i32, i32* %a, align 4
+  %EQ = icmp eq i32 %"$a37", 5
+  br i1 %EQ, label %if8.then, label %endif8
 
-endif12:                                          ; preds = %then13, %endif7
-  %load.a20 = load i32, i32* %a, align 4
-  %GE = icmp sge i32 %load.a20, 5
-  br i1 %GE, label %then19, label %endif18
-
-then19:                                           ; preds = %endif12
-  %load.n21 = load i32, i32* %n, align 4
-  %ADD22 = add i32 %load.n21, 1
-  store i32 %ADD22, i32* %n, align 4
-  br label %endif18
-
-endif18:                                          ; preds = %then19, %endif12
-  %load.a25 = load i32, i32* %a, align 4
-  %GE26 = icmp sge i32 %load.a25, 6
-  br i1 %GE26, label %then24, label %endif23
-
-then24:                                           ; preds = %endif18
-  %load.n27 = load i32, i32* %n, align 4
-  %ADD28 = add i32 %load.n27, 10
-  store i32 %ADD28, i32* %n, align 4
-  br label %endif23
-
-endif23:                                          ; preds = %then24, %endif18
-  %load.a31 = load i32, i32* %a, align 4
-  %LE = icmp sle i32 %load.a31, 5
-  br i1 %LE, label %then30, label %endif29
-
-then30:                                           ; preds = %endif23
-  %load.n32 = load i32, i32* %n, align 4
-  %ADD33 = add i32 %load.n32, 1
-  store i32 %ADD33, i32* %n, align 4
-  br label %endif29
-
-endif29:                                          ; preds = %then30, %endif23
-  %load.a36 = load i32, i32* %a, align 4
-  %LE37 = icmp sle i32 %load.a36, 4
-  br i1 %LE37, label %then35, label %endif34
-
-then35:                                           ; preds = %endif29
-  %load.n38 = load i32, i32* %n, align 4
-  %ADD39 = add i32 %load.n38, 10
+if8.then:                                         ; preds = %if8
+  %"$n38" = load i32, i32* %n, align 4
+  %ADD39 = add i32 %"$n38", 1
   store i32 %ADD39, i32* %n, align 4
-  br label %endif34
+  br label %endif8
 
-endif34:                                          ; preds = %then35, %endif29
-  %load.a42 = load i32, i32* %a, align 4
-  %EQ = icmp eq i32 %load.a42, 5
-  br i1 %EQ, label %then41, label %endif40
+endif8:                                           ; preds = %if8.then, %if8
+  br label %if9
 
-then41:                                           ; preds = %endif34
-  %load.n43 = load i32, i32* %n, align 4
-  %ADD44 = add i32 %load.n43, 1
-  store i32 %ADD44, i32* %n, align 4
-  br label %endif40
+if9:                                              ; preds = %endif8
+  %"$a40" = load i32, i32* %a, align 4
+  %EQ41 = icmp eq i32 %"$a40", 4
+  br i1 %EQ41, label %if9.then, label %endif9
 
-endif40:                                          ; preds = %then41, %endif34
-  %load.a47 = load i32, i32* %a, align 4
-  %EQ48 = icmp eq i32 %load.a47, 4
-  br i1 %EQ48, label %then46, label %endif45
+if9.then:                                         ; preds = %if9
+  %"$n42" = load i32, i32* %n, align 4
+  %ADD43 = add i32 %"$n42", 10
+  store i32 %ADD43, i32* %n, align 4
+  br label %endif9
 
-then46:                                           ; preds = %endif40
-  %load.n49 = load i32, i32* %n, align 4
-  %ADD50 = add i32 %load.n49, 10
+endif9:                                           ; preds = %if9.then, %if9
+  br label %if10
+
+if10:                                             ; preds = %endif9
+  %"$a44" = load i32, i32* %a, align 4
+  %NQ = icmp ne i32 %"$a44", 4
+  br i1 %NQ, label %if10.then, label %endif10
+
+if10.then:                                        ; preds = %if10
+  %"$n45" = load i32, i32* %n, align 4
+  %ADD46 = add i32 %"$n45", 1
+  store i32 %ADD46, i32* %n, align 4
+  br label %endif10
+
+endif10:                                          ; preds = %if10.then, %if10
+  br label %if11
+
+if11:                                             ; preds = %endif10
+  %"$a47" = load i32, i32* %a, align 4
+  %NQ48 = icmp ne i32 %"$a47", 5
+  br i1 %NQ48, label %if11.then, label %endif11
+
+if11.then:                                        ; preds = %if11
+  %"$n49" = load i32, i32* %n, align 4
+  %ADD50 = add i32 %"$n49", 10
   store i32 %ADD50, i32* %n, align 4
-  br label %endif45
+  br label %endif11
 
-endif45:                                          ; preds = %then46, %endif40
-  %load.a53 = load i32, i32* %a, align 4
-  %NQ = icmp ne i32 %load.a53, 4
-  br i1 %NQ, label %then52, label %endif51
-
-then52:                                           ; preds = %endif45
-  %load.n54 = load i32, i32* %n, align 4
-  %ADD55 = add i32 %load.n54, 1
-  store i32 %ADD55, i32* %n, align 4
-  br label %endif51
-
-endif51:                                          ; preds = %then52, %endif45
-  %load.a58 = load i32, i32* %a, align 4
-  %NQ59 = icmp ne i32 %load.a58, 5
-  br i1 %NQ59, label %then57, label %endif56
-
-then57:                                           ; preds = %endif51
-  %load.n60 = load i32, i32* %n, align 4
-  %ADD61 = add i32 %load.n60, 10
-  store i32 %ADD61, i32* %n, align 4
-  br label %endif56
-
-endif56:                                          ; preds = %then57, %endif51
-  %load.n62 = load i32, i32* %n, align 4
-  ret i32 %load.n62
+endif11:                                          ; preds = %if11.then, %if11
+  %"$n51" = load i32, i32* %n, align 4
+  ret i32 %"$n51"
 }
 ```
 
@@ -2269,7 +2407,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
@@ -2277,22 +2415,28 @@ entry:
   %b = alloca i32, align 4
   store i32 5, i32* %a, align 4
   store i32 7, i32* %b, align 4
-  %load.a = load i32, i32* %a, align 4
-  %EQ = icmp eq i32 %load.a, 5
-  br i1 %EQ, label %then, label %endif
+  br label %if0
 
-then:                                             ; preds = %entry
-  %load.b = load i32, i32* %b, align 4
-  %EQ3 = icmp eq i32 %load.b, 7
-  br i1 %EQ3, label %then2, label %endif1
+if0:                                              ; preds = %entry
+  %"$a" = load i32, i32* %a, align 4
+  %EQ = icmp eq i32 %"$a", 5
+  br i1 %EQ, label %if0.then, label %endif1
 
-then2:                                            ; preds = %then
+if0.then:                                         ; preds = %if0
+  br label %if1
+
+if1:                                              ; preds = %if0.then
+  %"$b" = load i32, i32* %b, align 4
+  %EQ2 = icmp eq i32 %"$b", 7
+  br i1 %EQ2, label %if1.then, label %endif
+
+if1.then:                                         ; preds = %if1
   ret i32 1
 
-endif1:                                           ; preds = %then
+endif:                                            ; preds = %if1
   ret i32 2
 
-endif:                                            ; preds = %entry
+endif1:                                           ; preds = %if0
   ret i32 3
 }
 ```
@@ -2315,23 +2459,26 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
   %a = alloca i32, align 4
   store i32 5, i32* %a, align 4
-  %load.a = load i32, i32* %a, align 4
-  %GT = icmp sgt i32 %load.a, 1
-  %load.a1 = load i32, i32* %a, align 4
-  %LT = icmp slt i32 %load.a1, 10
-  %AND = and i1 %GT, %LT
-  br i1 %AND, label %then, label %endif
+  br label %if0
 
-then:                                             ; preds = %entry
+if0:                                              ; preds = %entry
+  %"$a" = load i32, i32* %a, align 4
+  %GT = icmp sgt i32 %"$a", 1
+  %"$a1" = load i32, i32* %a, align 4
+  %LT = icmp slt i32 %"$a1", 10
+  %AND = and i1 %GT, %LT
+  br i1 %AND, label %if0.then, label %endif
+
+if0.then:                                         ; preds = %if0
   ret i32 1
 
-endif:                                            ; preds = %entry
+endif:                                            ; preds = %if0
   ret i32 0
 }
 ```
@@ -2355,28 +2502,28 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
   %a = alloca i32, align 4
   store i32 0, i32* %a, align 4
-  br label %cond
+  br label %while0
 
-cond:                                             ; preds = %then, %entry
-  %load.a = load i32, i32* %a, align 4
-  %LT = icmp slt i32 %load.a, 10
-  br i1 %LT, label %then, label %endwhile
+while0:                                           ; preds = %while0.then, %entry
+  %"$a" = load i32, i32* %a, align 4
+  %LT = icmp slt i32 %"$a", 10
+  br i1 %LT, label %while0.then, label %endloop
 
-then:                                             ; preds = %cond
-  %old = load i32, i32* %a, align 4
-  %ADD_ASSIGN = add i32 %old, 1
-  store i32 %ADD_ASSIGN, i32* %a, align 4
-  br label %cond
+while0.then:                                      ; preds = %while0
+  %"$a1" = load i32, i32* %a, align 4
+  %ADD = add i32 %"$a1", 1
+  store i32 %ADD, i32* %a, align 4
+  br label %while0
 
-endwhile:                                         ; preds = %cond
-  %load.a1 = load i32, i32* %a, align 4
-  ret i32 %load.a1
+endloop:                                          ; preds = %while0
+  %"$a2" = load i32, i32* %a, align 4
+  ret i32 %"$a2"
 }
 ```
 
@@ -2401,36 +2548,39 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
   %a = alloca i32, align 4
   store i32 0, i32* %a, align 4
-  br label %cond
+  br label %while0
 
-cond:                                             ; preds = %endif, %entry
-  %load.a = load i32, i32* %a, align 4
-  %LT = icmp slt i32 %load.a, 10
-  br i1 %LT, label %then, label %endwhile
+while0:                                           ; preds = %endif, %entry
+  %"$a" = load i32, i32* %a, align 4
+  %LT = icmp slt i32 %"$a", 10
+  br i1 %LT, label %while0.then, label %endloop
 
-then:                                             ; preds = %cond
-  %load.a2 = load i32, i32* %a, align 4
-  %EQ = icmp eq i32 %load.a2, 3
-  br i1 %EQ, label %then1, label %endif
+while0.then:                                      ; preds = %while0
+  br label %if1
 
-endwhile:                                         ; preds = %then1, %cond
-  %load.a3 = load i32, i32* %a, align 4
-  ret i32 %load.a3
+if1:                                              ; preds = %while0.then
+  %"$a1" = load i32, i32* %a, align 4
+  %EQ = icmp eq i32 %"$a1", 3
+  br i1 %EQ, label %if1.then, label %endif
 
-then1:                                            ; preds = %then
-  br label %endwhile
+if1.then:                                         ; preds = %if1
+  br label %endloop
 
-endif:                                            ; preds = %then
-  %old = load i32, i32* %a, align 4
-  %ADD_ASSIGN = add i32 %old, 1
-  store i32 %ADD_ASSIGN, i32* %a, align 4
-  br label %cond
+endif:                                            ; preds = %if1
+  %"$a2" = load i32, i32* %a, align 4
+  %ADD = add i32 %"$a2", 1
+  store i32 %ADD, i32* %a, align 4
+  br label %while0
+
+endloop:                                          ; preds = %if1.then, %while0
+  %"$a3" = load i32, i32* %a, align 4
+  ret i32 %"$a3"
 }
 ```
 
@@ -2457,7 +2607,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
@@ -2465,35 +2615,38 @@ entry:
   %sum = alloca i32, align 4
   store i32 0, i32* %i, align 4
   store i32 0, i32* %sum, align 4
-  br label %cond
+  br label %while0
 
-cond:                                             ; preds = %endif, %then1, %entry
-  %load.i = load i32, i32* %i, align 4
-  %LT = icmp slt i32 %load.i, 10
-  br i1 %LT, label %then, label %endwhile
+while0:                                           ; preds = %endif, %if1.then, %entry
+  %"$i" = load i32, i32* %i, align 4
+  %LT = icmp slt i32 %"$i", 10
+  br i1 %LT, label %while0.then, label %endloop
 
-then:                                             ; preds = %cond
-  %old = load i32, i32* %i, align 4
-  %ADD_ASSIGN = add i32 %old, 1
-  store i32 %ADD_ASSIGN, i32* %i, align 4
-  %load.i2 = load i32, i32* %i, align 4
-  %MOD = srem i32 %load.i2, 2
+while0.then:                                      ; preds = %while0
+  %"$i1" = load i32, i32* %i, align 4
+  %ADD = add i32 %"$i1", 1
+  store i32 %ADD, i32* %i, align 4
+  br label %if1
+
+if1:                                              ; preds = %while0.then
+  %"$i2" = load i32, i32* %i, align 4
+  %MOD = srem i32 %"$i2", 2
   %EQ = icmp eq i32 %MOD, 0
-  br i1 %EQ, label %then1, label %endif
+  br i1 %EQ, label %if1.then, label %endif
 
-endwhile:                                         ; preds = %cond
-  %load.sum = load i32, i32* %sum, align 4
-  ret i32 %load.sum
+if1.then:                                         ; preds = %if1
+  br label %while0
 
-then1:                                            ; preds = %then
-  br label %cond
+endif:                                            ; preds = %if1
+  %"$i3" = load i32, i32* %i, align 4
+  %"$sum" = load i32, i32* %sum, align 4
+  %ADD4 = add i32 %"$sum", %"$i3"
+  store i32 %ADD4, i32* %sum, align 4
+  br label %while0
 
-endif:                                            ; preds = %then
-  %load.i3 = load i32, i32* %i, align 4
-  %old4 = load i32, i32* %sum, align 4
-  %ADD_ASSIGN5 = add i32 %old4, %load.i3
-  store i32 %ADD_ASSIGN5, i32* %sum, align 4
-  br label %cond
+endloop:                                          ; preds = %while0
+  %"$sum5" = load i32, i32* %sum, align 4
+  ret i32 %"$sum5"
 }
 ```
 
@@ -2521,7 +2674,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
@@ -2530,40 +2683,40 @@ entry:
   %j = alloca i32, align 4
   store i32 0, i32* %i, align 4
   store i32 0, i32* %c, align 4
-  br label %cond
+  br label %while0
 
-cond:                                             ; preds = %endwhile3, %entry
-  %load.i = load i32, i32* %i, align 4
-  %LT = icmp slt i32 %load.i, 3
-  br i1 %LT, label %then, label %endwhile
+while0:                                           ; preds = %endloop, %entry
+  %"$i" = load i32, i32* %i, align 4
+  %LT = icmp slt i32 %"$i", 3
+  br i1 %LT, label %while0.then, label %endloop1
 
-then:                                             ; preds = %cond
+while0.then:                                      ; preds = %while0
   store i32 0, i32* %j, align 4
-  br label %cond1
+  br label %while1
 
-endwhile:                                         ; preds = %cond
-  %load.c = load i32, i32* %c, align 4
-  ret i32 %load.c
+while1:                                           ; preds = %while1.then, %while0.then
+  %"$j" = load i32, i32* %j, align 4
+  %LT2 = icmp slt i32 %"$j", 4
+  br i1 %LT2, label %while1.then, label %endloop
 
-cond1:                                            ; preds = %then2, %then
-  %load.j = load i32, i32* %j, align 4
-  %LT4 = icmp slt i32 %load.j, 4
-  br i1 %LT4, label %then2, label %endwhile3
+while1.then:                                      ; preds = %while1
+  %"$c" = load i32, i32* %c, align 4
+  %ADD = add i32 %"$c", 1
+  store i32 %ADD, i32* %c, align 4
+  %"$j3" = load i32, i32* %j, align 4
+  %ADD4 = add i32 %"$j3", 1
+  store i32 %ADD4, i32* %j, align 4
+  br label %while1
 
-then2:                                            ; preds = %cond1
-  %old = load i32, i32* %c, align 4
-  %ADD_ASSIGN = add i32 %old, 1
-  store i32 %ADD_ASSIGN, i32* %c, align 4
-  %old5 = load i32, i32* %j, align 4
-  %ADD_ASSIGN6 = add i32 %old5, 1
-  store i32 %ADD_ASSIGN6, i32* %j, align 4
-  br label %cond1
+endloop:                                          ; preds = %while1
+  %"$i5" = load i32, i32* %i, align 4
+  %ADD6 = add i32 %"$i5", 1
+  store i32 %ADD6, i32* %i, align 4
+  br label %while0
 
-endwhile3:                                        ; preds = %cond1
-  %old7 = load i32, i32* %i, align 4
-  %ADD_ASSIGN8 = add i32 %old7, 1
-  store i32 %ADD_ASSIGN8, i32* %i, align 4
-  br label %cond
+endloop1:                                         ; preds = %while0
+  %"$c7" = load i32, i32* %c, align 4
+  ret i32 %"$c7"
 }
 ```
 
@@ -2590,7 +2743,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
@@ -2598,36 +2751,36 @@ entry:
   %c = alloca i32, align 4
   store i32 0, i32* %i, align 4
   store i32 0, i32* %c, align 4
-  br label %cond
+  br label %while0
 
-cond:                                             ; preds = %endwhile3, %entry
-  %load.i = load i32, i32* %i, align 4
-  %LT = icmp slt i32 %load.i, 3
-  br i1 %LT, label %then, label %endwhile
+while0:                                           ; preds = %endloop, %entry
+  %"$i" = load i32, i32* %i, align 4
+  %LT = icmp slt i32 %"$i", 3
+  br i1 %LT, label %while0.then, label %endloop1
 
-then:                                             ; preds = %cond
-  br label %cond1
+while0.then:                                      ; preds = %while0
+  br label %while1
 
-endwhile:                                         ; preds = %cond
-  %load.c7 = load i32, i32* %c, align 4
-  ret i32 %load.c7
+while1:                                           ; preds = %while0.then
+  %"$c" = load i32, i32* %c, align 4
+  %LT2 = icmp slt i32 %"$c", 100
+  br i1 %LT2, label %while1.then, label %endloop
 
-cond1:                                            ; preds = %then
-  %load.c = load i32, i32* %c, align 4
-  %LT4 = icmp slt i32 %load.c, 100
-  br i1 %LT4, label %then2, label %endwhile3
+while1.then:                                      ; preds = %while1
+  %"$c3" = load i32, i32* %c, align 4
+  %ADD = add i32 %"$c3", 1
+  store i32 %ADD, i32* %c, align 4
+  br label %endloop
 
-then2:                                            ; preds = %cond1
-  %old = load i32, i32* %c, align 4
-  %ADD_ASSIGN = add i32 %old, 1
-  store i32 %ADD_ASSIGN, i32* %c, align 4
-  br label %endwhile3
+endloop:                                          ; preds = %while1.then, %while1
+  %"$i4" = load i32, i32* %i, align 4
+  %ADD5 = add i32 %"$i4", 1
+  store i32 %ADD5, i32* %i, align 4
+  br label %while0
 
-endwhile3:                                        ; preds = %then2, %cond1
-  %old5 = load i32, i32* %i, align 4
-  %ADD_ASSIGN6 = add i32 %old5, 1
-  store i32 %ADD_ASSIGN6, i32* %i, align 4
-  br label %cond
+endloop1:                                         ; preds = %while0
+  %"$c6" = load i32, i32* %c, align 4
+  ret i32 %"$c6"
 }
 ```
 
@@ -2657,7 +2810,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
@@ -2666,49 +2819,52 @@ entry:
   %j = alloca i32, align 4
   store i32 0, i32* %i, align 4
   store i32 0, i32* %c, align 4
-  br label %cond
+  br label %while0
 
-cond:                                             ; preds = %endwhile3, %entry
-  %load.i = load i32, i32* %i, align 4
-  %LT = icmp slt i32 %load.i, 3
-  br i1 %LT, label %then, label %endwhile
+while0:                                           ; preds = %endloop, %entry
+  %"$i" = load i32, i32* %i, align 4
+  %LT = icmp slt i32 %"$i", 3
+  br i1 %LT, label %while0.then, label %endloop1
 
-then:                                             ; preds = %cond
+while0.then:                                      ; preds = %while0
   store i32 0, i32* %j, align 4
-  br label %cond1
+  br label %while1
 
-endwhile:                                         ; preds = %cond
-  %load.c = load i32, i32* %c, align 4
-  ret i32 %load.c
+while1:                                           ; preds = %endif, %if2.then, %while0.then
+  %"$j" = load i32, i32* %j, align 4
+  %LT2 = icmp slt i32 %"$j", 4
+  br i1 %LT2, label %while1.then, label %endloop
 
-cond1:                                            ; preds = %endif, %then5, %then
-  %load.j = load i32, i32* %j, align 4
-  %LT4 = icmp slt i32 %load.j, 4
-  br i1 %LT4, label %then2, label %endwhile3
+while1.then:                                      ; preds = %while1
+  %"$j3" = load i32, i32* %j, align 4
+  %ADD = add i32 %"$j3", 1
+  store i32 %ADD, i32* %j, align 4
+  br label %if2
 
-then2:                                            ; preds = %cond1
-  %old = load i32, i32* %j, align 4
-  %ADD_ASSIGN = add i32 %old, 1
-  store i32 %ADD_ASSIGN, i32* %j, align 4
-  %load.j6 = load i32, i32* %j, align 4
-  %MOD = srem i32 %load.j6, 2
+if2:                                              ; preds = %while1.then
+  %"$j4" = load i32, i32* %j, align 4
+  %MOD = srem i32 %"$j4", 2
   %EQ = icmp eq i32 %MOD, 0
-  br i1 %EQ, label %then5, label %endif
+  br i1 %EQ, label %if2.then, label %endif
 
-endwhile3:                                        ; preds = %cond1
-  %old9 = load i32, i32* %i, align 4
-  %ADD_ASSIGN10 = add i32 %old9, 1
-  store i32 %ADD_ASSIGN10, i32* %i, align 4
-  br label %cond
+if2.then:                                         ; preds = %if2
+  br label %while1
 
-then5:                                            ; preds = %then2
-  br label %cond1
+endif:                                            ; preds = %if2
+  %"$c" = load i32, i32* %c, align 4
+  %ADD5 = add i32 %"$c", 1
+  store i32 %ADD5, i32* %c, align 4
+  br label %while1
 
-endif:                                            ; preds = %then2
-  %old7 = load i32, i32* %c, align 4
-  %ADD_ASSIGN8 = add i32 %old7, 1
-  store i32 %ADD_ASSIGN8, i32* %c, align 4
-  br label %cond1
+endloop:                                          ; preds = %while1
+  %"$i6" = load i32, i32* %i, align 4
+  %ADD7 = add i32 %"$i6", 1
+  store i32 %ADD7, i32* %i, align 4
+  br label %while0
+
+endloop1:                                         ; preds = %while0
+  %"$c8" = load i32, i32* %c, align 4
+  ret i32 %"$c8"
 }
 ```
 
@@ -2733,36 +2889,39 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
   %i = alloca i32, align 4
   store i32 0, i32* %i, align 4
-  br label %cond
+  br label %while0
 
-cond:                                             ; preds = %endif, %entry
-  %load.i = load i32, i32* %i, align 4
-  %LT = icmp slt i32 %load.i, 100
-  br i1 %LT, label %then, label %endwhile
+while0:                                           ; preds = %endif, %entry
+  %"$i" = load i32, i32* %i, align 4
+  %LT = icmp slt i32 %"$i", 100
+  br i1 %LT, label %while0.then, label %endloop
 
-then:                                             ; preds = %cond
-  %load.i2 = load i32, i32* %i, align 4
-  %EQ = icmp eq i32 %load.i2, 7
-  br i1 %EQ, label %then1, label %endif
+while0.then:                                      ; preds = %while0
+  br label %if1
 
-endwhile:                                         ; preds = %cond
+if1:                                              ; preds = %while0.then
+  %"$i1" = load i32, i32* %i, align 4
+  %EQ = icmp eq i32 %"$i1", 7
+  br i1 %EQ, label %if1.then, label %endif
+
+if1.then:                                         ; preds = %if1
+  %"$i2" = load i32, i32* %i, align 4
+  ret i32 %"$i2"
+
+endif:                                            ; preds = %if1
+  %"$i3" = load i32, i32* %i, align 4
+  %ADD = add i32 %"$i3", 1
+  store i32 %ADD, i32* %i, align 4
+  br label %while0
+
+endloop:                                          ; preds = %while0
   ret i32 0
-
-then1:                                            ; preds = %then
-  %load.i3 = load i32, i32* %i, align 4
-  ret i32 %load.i3
-
-endif:                                            ; preds = %then
-  %old = load i32, i32* %i, align 4
-  %ADD_ASSIGN = add i32 %old, 1
-  store i32 %ADD_ASSIGN, i32* %i, align 4
-  br label %cond
 }
 ```
 
@@ -2785,26 +2944,26 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
   %a = alloca i32, align 4
   store i32 5, i32* %a, align 4
-  br label %cond
+  br label %while0
 
-cond:                                             ; preds = %then, %entry
-  %load.a = load i32, i32* %a, align 4
-  %LT = icmp slt i32 %load.a, 0
-  br i1 %LT, label %then, label %endwhile
+while0:                                           ; preds = %while0.then, %entry
+  %"$a" = load i32, i32* %a, align 4
+  %LT = icmp slt i32 %"$a", 0
+  br i1 %LT, label %while0.then, label %endloop
 
-then:                                             ; preds = %cond
+while0.then:                                      ; preds = %while0
   store i32 100, i32* %a, align 4
-  br label %cond
+  br label %while0
 
-endwhile:                                         ; preds = %cond
-  %load.a1 = load i32, i32* %a, align 4
-  ret i32 %load.a1
+endloop:                                          ; preds = %while0
+  %"$a1" = load i32, i32* %a, align 4
+  ret i32 %"$a1"
 }
 ```
 
@@ -2832,7 +2991,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @sum_to(i32 %0) {
 entry:
@@ -2842,33 +3001,33 @@ entry:
   store i32 %0, i32* %n, align 4
   store i32 0, i32* %total, align 4
   store i32 1, i32* %i, align 4
-  br label %cond
+  br label %while0
 
-cond:                                             ; preds = %then, %entry
-  %load.i = load i32, i32* %i, align 4
-  %load.n = load i32, i32* %n, align 4
-  %LE = icmp sle i32 %load.i, %load.n
-  br i1 %LE, label %then, label %endwhile
+while0:                                           ; preds = %while0.then, %entry
+  %"$i" = load i32, i32* %i, align 4
+  %"$n" = load i32, i32* %n, align 4
+  %LE = icmp sle i32 %"$i", %"$n"
+  br i1 %LE, label %while0.then, label %endloop
 
-then:                                             ; preds = %cond
-  %load.i1 = load i32, i32* %i, align 4
-  %old = load i32, i32* %total, align 4
-  %ADD_ASSIGN = add i32 %old, %load.i1
-  store i32 %ADD_ASSIGN, i32* %total, align 4
-  %old2 = load i32, i32* %i, align 4
-  %ADD_ASSIGN3 = add i32 %old2, 1
-  store i32 %ADD_ASSIGN3, i32* %i, align 4
-  br label %cond
+while0.then:                                      ; preds = %while0
+  %"$i1" = load i32, i32* %i, align 4
+  %"$total" = load i32, i32* %total, align 4
+  %ADD = add i32 %"$total", %"$i1"
+  store i32 %ADD, i32* %total, align 4
+  %"$i2" = load i32, i32* %i, align 4
+  %ADD3 = add i32 %"$i2", 1
+  store i32 %ADD3, i32* %i, align 4
+  br label %while0
 
-endwhile:                                         ; preds = %cond
-  %load.total = load i32, i32* %total, align 4
-  ret i32 %load.total
+endloop:                                          ; preds = %while0
+  %"$total4" = load i32, i32* %total, align 4
+  ret i32 %"$total4"
 }
 
 define i32 @main() {
 entry:
-  %"sum_to(10)" = call i32 @sum_to(i32 10)
-  ret i32 %"sum_to(10)"
+  %call.sum_to = call i32 @sum_to(i32 10)
+  ret i32 %call.sum_to
 }
 ```
 
@@ -2890,28 +3049,28 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
   %a = alloca i32, align 4
   store i32 0, i32* %a, align 4
-  br label %cond
+  br label %while0
 
-cond:                                             ; preds = %then, %entry
-  %load.a = load i32, i32* %a, align 4
-  %LT = icmp slt i32 %load.a, 10
-  br i1 %LT, label %then, label %endwhile
+while0:                                           ; preds = %while0.then, %entry
+  %"$a" = load i32, i32* %a, align 4
+  %LT = icmp slt i32 %"$a", 10
+  br i1 %LT, label %while0.then, label %endloop
 
-then:                                             ; preds = %cond
-  %load.a1 = load i32, i32* %a, align 4
-  %ADD = add i32 %load.a1, 1
+while0.then:                                      ; preds = %while0
+  %"$a1" = load i32, i32* %a, align 4
+  %ADD = add i32 %"$a1", 1
   store i32 %ADD, i32* %a, align 4
-  br label %cond
+  br label %while0
 
-endwhile:                                         ; preds = %cond
-  %load.a2 = load i32, i32* %a, align 4
-  ret i32 %load.a2
+endloop:                                          ; preds = %while0
+  %"$a2" = load i32, i32* %a, align 4
+  ret i32 %"$a2"
 }
 ```
 
@@ -2935,36 +3094,39 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
   %a = alloca i32, align 4
   store i32 0, i32* %a, align 4
-  br label %cond
+  br label %while0
 
-cond:                                             ; preds = %endif, %entry
-  %load.a = load i32, i32* %a, align 4
-  %LT = icmp slt i32 %load.a, 10
-  br i1 %LT, label %then, label %endwhile
+while0:                                           ; preds = %endif, %entry
+  %"$a" = load i32, i32* %a, align 4
+  %LT = icmp slt i32 %"$a", 10
+  br i1 %LT, label %while0.then, label %endloop
 
-then:                                             ; preds = %cond
-  %load.a2 = load i32, i32* %a, align 4
-  %EQ = icmp eq i32 %load.a2, 3
-  br i1 %EQ, label %then1, label %endif
+while0.then:                                      ; preds = %while0
+  br label %if1
 
-endwhile:                                         ; preds = %then1, %cond
-  %load.a4 = load i32, i32* %a, align 4
-  ret i32 %load.a4
+if1:                                              ; preds = %while0.then
+  %"$a1" = load i32, i32* %a, align 4
+  %EQ = icmp eq i32 %"$a1", 3
+  br i1 %EQ, label %if1.then, label %endif
 
-then1:                                            ; preds = %then
-  br label %endwhile
+if1.then:                                         ; preds = %if1
+  br label %endloop
 
-endif:                                            ; preds = %then
-  %load.a3 = load i32, i32* %a, align 4
-  %ADD = add i32 %load.a3, 1
+endif:                                            ; preds = %if1
+  %"$a2" = load i32, i32* %a, align 4
+  %ADD = add i32 %"$a2", 1
   store i32 %ADD, i32* %a, align 4
-  br label %cond
+  br label %while0
+
+endloop:                                          ; preds = %if1.then, %while0
+  %"$a3" = load i32, i32* %a, align 4
+  ret i32 %"$a3"
 }
 ```
 
@@ -2989,39 +3151,42 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
   %a = alloca i32, align 4
   store i32 0, i32* %a, align 4
-  br label %cond
+  br label %while0
 
-cond:                                             ; preds = %endif, %then1, %entry
-  %load.a = load i32, i32* %a, align 4
-  %LT = icmp slt i32 %load.a, 10
-  br i1 %LT, label %then, label %endwhile
+while0:                                           ; preds = %endif, %if1.then, %entry
+  %"$a" = load i32, i32* %a, align 4
+  %LT = icmp slt i32 %"$a", 10
+  br i1 %LT, label %while0.then, label %endloop
 
-then:                                             ; preds = %cond
-  %load.a2 = load i32, i32* %a, align 4
-  %EQ = icmp eq i32 %load.a2, 3
-  br i1 %EQ, label %then1, label %endif
+while0.then:                                      ; preds = %while0
+  br label %if1
 
-endwhile:                                         ; preds = %cond
-  %load.a6 = load i32, i32* %a, align 4
-  ret i32 %load.a6
+if1:                                              ; preds = %while0.then
+  %"$a1" = load i32, i32* %a, align 4
+  %EQ = icmp eq i32 %"$a1", 3
+  br i1 %EQ, label %if1.then, label %endif
 
-then1:                                            ; preds = %then
-  %load.a3 = load i32, i32* %a, align 4
-  %ADD = add i32 %load.a3, 2
+if1.then:                                         ; preds = %if1
+  %"$a2" = load i32, i32* %a, align 4
+  %ADD = add i32 %"$a2", 2
   store i32 %ADD, i32* %a, align 4
-  br label %cond
+  br label %while0
 
-endif:                                            ; preds = %then
-  %load.a4 = load i32, i32* %a, align 4
-  %ADD5 = add i32 %load.a4, 1
-  store i32 %ADD5, i32* %a, align 4
-  br label %cond
+endif:                                            ; preds = %if1
+  %"$a3" = load i32, i32* %a, align 4
+  %ADD4 = add i32 %"$a3", 1
+  store i32 %ADD4, i32* %a, align 4
+  br label %while0
+
+endloop:                                          ; preds = %while0
+  %"$a5" = load i32, i32* %a, align 4
+  ret i32 %"$a5"
 }
 ```
 
@@ -3047,7 +3212,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
@@ -3055,34 +3220,34 @@ entry:
   %c = alloca i32, align 4
   store i32 0, i32* %i, align 4
   store i32 0, i32* %c, align 4
-  br label %cond
+  br label %while0
 
-cond:                                             ; preds = %endwhile3, %entry
-  %load.i = load i32, i32* %i, align 4
-  %LT = icmp slt i32 %load.i, 3
-  br i1 %LT, label %then, label %endwhile
+while0:                                           ; preds = %endloop, %entry
+  %"$i" = load i32, i32* %i, align 4
+  %LT = icmp slt i32 %"$i", 3
+  br i1 %LT, label %while0.then, label %endloop1
 
-then:                                             ; preds = %cond
-  br label %cond1
+while0.then:                                      ; preds = %while0
+  br label %while1
 
-endwhile:                                         ; preds = %cond
-  %load.c6 = load i32, i32* %c, align 4
-  ret i32 %load.c6
+while1:                                           ; preds = %while0.then
+  br i1 true, label %while1.then, label %endloop
 
-cond1:                                            ; preds = %then
-  br i1 true, label %then2, label %endwhile3
-
-then2:                                            ; preds = %cond1
-  %load.c = load i32, i32* %c, align 4
-  %ADD = add i32 %load.c, 1
+while1.then:                                      ; preds = %while1
+  %"$c" = load i32, i32* %c, align 4
+  %ADD = add i32 %"$c", 1
   store i32 %ADD, i32* %c, align 4
-  br label %endwhile3
+  br label %endloop
 
-endwhile3:                                        ; preds = %then2, %cond1
-  %load.i4 = load i32, i32* %i, align 4
-  %ADD5 = add i32 %load.i4, 1
-  store i32 %ADD5, i32* %i, align 4
-  br label %cond
+endloop:                                          ; preds = %while1.then, %while1
+  %"$i2" = load i32, i32* %i, align 4
+  %ADD3 = add i32 %"$i2", 1
+  store i32 %ADD3, i32* %i, align 4
+  br label %while0
+
+endloop1:                                         ; preds = %while0
+  %"$c4" = load i32, i32* %c, align 4
+  ret i32 %"$c4"
 }
 ```
 
@@ -3109,7 +3274,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
@@ -3118,40 +3283,40 @@ entry:
   %j = alloca i32, align 4
   store i32 0, i32* %i, align 4
   store i32 0, i32* %c, align 4
-  br label %cond
+  br label %while0
 
-cond:                                             ; preds = %endwhile3, %entry
-  %load.i = load i32, i32* %i, align 4
-  %LT = icmp slt i32 %load.i, 3
-  br i1 %LT, label %then, label %endwhile
+while0:                                           ; preds = %endloop, %entry
+  %"$i" = load i32, i32* %i, align 4
+  %LT = icmp slt i32 %"$i", 3
+  br i1 %LT, label %while0.then, label %endloop1
 
-then:                                             ; preds = %cond
+while0.then:                                      ; preds = %while0
   store i32 0, i32* %j, align 4
-  br label %cond1
+  br label %while1
 
-endwhile:                                         ; preds = %cond
-  %load.c9 = load i32, i32* %c, align 4
-  ret i32 %load.c9
+while1:                                           ; preds = %while1.then, %while0.then
+  %"$j" = load i32, i32* %j, align 4
+  %LT2 = icmp slt i32 %"$j", 4
+  br i1 %LT2, label %while1.then, label %endloop
 
-cond1:                                            ; preds = %then2, %then
-  %load.j = load i32, i32* %j, align 4
-  %LT4 = icmp slt i32 %load.j, 4
-  br i1 %LT4, label %then2, label %endwhile3
-
-then2:                                            ; preds = %cond1
-  %load.c = load i32, i32* %c, align 4
-  %ADD = add i32 %load.c, 1
+while1.then:                                      ; preds = %while1
+  %"$c" = load i32, i32* %c, align 4
+  %ADD = add i32 %"$c", 1
   store i32 %ADD, i32* %c, align 4
-  %load.j5 = load i32, i32* %j, align 4
-  %ADD6 = add i32 %load.j5, 1
-  store i32 %ADD6, i32* %j, align 4
-  br label %cond1
+  %"$j3" = load i32, i32* %j, align 4
+  %ADD4 = add i32 %"$j3", 1
+  store i32 %ADD4, i32* %j, align 4
+  br label %while1
 
-endwhile3:                                        ; preds = %cond1
-  %load.i7 = load i32, i32* %i, align 4
-  %ADD8 = add i32 %load.i7, 1
-  store i32 %ADD8, i32* %i, align 4
-  br label %cond
+endloop:                                          ; preds = %while1
+  %"$i5" = load i32, i32* %i, align 4
+  %ADD6 = add i32 %"$i5", 1
+  store i32 %ADD6, i32* %i, align 4
+  br label %while0
+
+endloop1:                                         ; preds = %while0
+  %"$c7" = load i32, i32* %c, align 4
+  ret i32 %"$c7"
 }
 ```
 
@@ -3177,15 +3342,15 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @square(i32 %0) {
 entry:
   %x = alloca i32, align 4
   store i32 %0, i32* %x, align 4
-  %load.x = load i32, i32* %x, align 4
-  %load.x1 = load i32, i32* %x, align 4
-  %MUL = mul i32 %load.x, %load.x1
+  %"$x" = load i32, i32* %x, align 4
+  %"$x1" = load i32, i32* %x, align 4
+  %MUL = mul i32 %"$x", %"$x1"
   ret i32 %MUL
 }
 
@@ -3195,18 +3360,18 @@ entry:
   %b = alloca i32, align 4
   store i32 %0, i32* %a, align 4
   store i32 %1, i32* %b, align 4
-  %load.a = load i32, i32* %a, align 4
-  %load.b = load i32, i32* %b, align 4
-  %ADD = add i32 %load.a, %load.b
+  %"$a" = load i32, i32* %a, align 4
+  %"$b" = load i32, i32* %b, align 4
+  %ADD = add i32 %"$a", %"$b"
   ret i32 %ADD
 }
 
 define i32 @main() {
 entry:
-  %"square(3)" = call i32 @square(i32 3)
-  %"square(4)" = call i32 @square(i32 4)
-  %"add(square(3),square(4))" = call i32 @add(i32 %"square(3)", i32 %"square(4)")
-  ret i32 %"add(square(3),square(4))"
+  %call.square = call i32 @square(i32 3)
+  %call.square1 = call i32 @square(i32 4)
+  %call.add = call i32 @add(i32 %call.square, i32 %call.square1)
+  ret i32 %call.add
 }
 ```
 
@@ -3229,20 +3394,20 @@ fn later(n i32) i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
-  %"later(2)" = call i32 @later(i32 2)
-  ret i32 %"later(2)"
+  %call.later = call i32 @later(i32 2)
+  ret i32 %call.later
 }
 
 define i32 @later(i32 %0) {
 entry:
   %n = alloca i32, align 4
   store i32 %0, i32* %n, align 4
-  %load.n = load i32, i32* %n, align 4
-  %MUL = mul i32 %load.n, 9
+  %"$n" = load i32, i32* %n, align 4
+  %MUL = mul i32 %"$n", 9
   ret i32 %MUL
 }
 ```
@@ -3266,23 +3431,23 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @inc(i32 %0) {
 entry:
   %x = alloca i32, align 4
   store i32 %0, i32* %x, align 4
-  %load.x = load i32, i32* %x, align 4
-  %ADD = add i32 %load.x, 1
+  %"$x" = load i32, i32* %x, align 4
+  %ADD = add i32 %"$x", 1
   ret i32 %ADD
 }
 
 define i32 @main() {
 entry:
-  %"inc(0)" = call i32 @inc(i32 0)
-  %"inc(inc(0))" = call i32 @inc(i32 %"inc(0)")
-  %"inc(inc(inc(0)))" = call i32 @inc(i32 %"inc(inc(0))")
-  ret i32 %"inc(inc(inc(0)))"
+  %call.inc = call i32 @inc(i32 0)
+  %call.inc1 = call i32 @inc(i32 %call.inc)
+  %call.inc2 = call i32 @inc(i32 %call.inc1)
+  ret i32 %call.inc2
 }
 ```
 
@@ -3308,17 +3473,17 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @bump(i32 %0) {
 entry:
   %x = alloca i32, align 4
   store i32 %0, i32* %x, align 4
-  %old = load i32, i32* %x, align 4
-  %ADD_ASSIGN = add i32 %old, 1
-  store i32 %ADD_ASSIGN, i32* %x, align 4
-  %load.x = load i32, i32* %x, align 4
-  ret i32 %load.x
+  %"$x" = load i32, i32* %x, align 4
+  %ADD = add i32 %"$x", 1
+  store i32 %ADD, i32* %x, align 4
+  %"$x1" = load i32, i32* %x, align 4
+  ret i32 %"$x1"
 }
 
 define i32 @main() {
@@ -3326,13 +3491,13 @@ entry:
   %a = alloca i32, align 4
   %b = alloca i32, align 4
   store i32 5, i32* %a, align 4
-  %load.a = load i32, i32* %a, align 4
-  %"bump(load.a)" = call i32 @bump(i32 %load.a)
-  store i32 %"bump(load.a)", i32* %b, align 4
-  %load.a1 = load i32, i32* %a, align 4
-  %MUL = mul i32 %load.a1, 10
-  %load.b = load i32, i32* %b, align 4
-  %ADD = add i32 %MUL, %load.b
+  %"$a" = load i32, i32* %a, align 4
+  %call.bump = call i32 @bump(i32 %"$a")
+  store i32 %call.bump, i32* %b, align 4
+  %"$a1" = load i32, i32* %a, align 4
+  %MUL = mul i32 %"$a1", 10
+  %"$b" = load i32, i32* %b, align 4
+  %ADD = add i32 %MUL, %"$b"
   ret i32 %ADD
 }
 ```
@@ -3358,14 +3523,14 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @twice(i32 %0) {
 entry:
   %n = alloca i32, align 4
   store i32 %0, i32* %n, align 4
-  %load.n = load i32, i32* %n, align 4
-  %MUL = mul i32 %load.n, 2
+  %"$n" = load i32, i32* %n, align 4
+  %MUL = mul i32 %"$n", 2
   ret i32 %MUL
 }
 
@@ -3373,14 +3538,14 @@ define i32 @main() {
 entry:
   %a = alloca i32, align 4
   %b = alloca i32, align 4
-  %"twice(3)" = call i32 @twice(i32 3)
-  store i32 %"twice(3)", i32* %a, align 4
-  %load.a = load i32, i32* %a, align 4
-  %"twice(load.a)" = call i32 @twice(i32 %load.a)
-  %ADD = add i32 %"twice(load.a)", 2
+  %call.twice = call i32 @twice(i32 3)
+  store i32 %call.twice, i32* %a, align 4
+  %"$a" = load i32, i32* %a, align 4
+  %call.twice1 = call i32 @twice(i32 %"$a")
+  %ADD = add i32 %call.twice1, 2
   store i32 %ADD, i32* %b, align 4
-  %load.b = load i32, i32* %b, align 4
-  ret i32 %load.b
+  %"$b" = load i32, i32* %b, align 4
+  ret i32 %"$b"
 }
 ```
 
@@ -3404,7 +3569,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define void @nothing() {
 entry:
@@ -3436,12 +3601,12 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
-  %"help()" = call i32 @help()
-  ret i32 %"help()"
+  %call.help = call i32 @help()
+  ret i32 %call.help
 }
 
 define i32 @help() {
@@ -3468,12 +3633,12 @@ fn later() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
-  %"later()" = call i32 @later()
-  ret i32 %"later()"
+  %call.later = call i32 @later()
+  ret i32 %call.later
 }
 
 define i32 @later() {
@@ -3500,23 +3665,23 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @square(i32 %0) {
 entry:
   %x = alloca i32, align 4
   store i32 %0, i32* %x, align 4
-  %load.x = load i32, i32* %x, align 4
-  %load.x1 = load i32, i32* %x, align 4
-  %MUL = mul i32 %load.x, %load.x1
+  %"$x" = load i32, i32* %x, align 4
+  %"$x1" = load i32, i32* %x, align 4
+  %MUL = mul i32 %"$x", %"$x1"
   ret i32 %MUL
 }
 
 define i32 @main() {
 entry:
-  %"square(3)" = call i32 @square(i32 3)
-  %"square(4)" = call i32 @square(i32 4)
-  %ADD = add i32 %"square(3)", %"square(4)"
+  %call.square = call i32 @square(i32 3)
+  %call.square1 = call i32 @square(i32 4)
+  %ADD = add i32 %call.square, %call.square1
   ret i32 %ADD
 }
 ```
@@ -3588,25 +3753,18 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
-
-@str = private constant [10 x i8] c"hello %d\0A\00"
+target triple = "x86_64-unknown-linux-gnu"
 
 declare i32 @printf(i8*, ...)
 
 define i32 @main() {
 entry:
-  %s = alloca [10 x i8], align 1
-  %dst = getelementptr inbounds [10 x i8], [10 x i8]* %s, i32 0, i32 0
-  call void @llvm.memcpy.p0i8.p0i8.i64(i8* align 1 %dst, i8* align 1 getelementptr inbounds ([10 x i8], [10 x i8]* @str, i32 0, i32 0), i64 10, i1 false)
-  %"printf(str,42)" = call i32 (i8*, ...) @printf(i8* %dst, i32 42)
+  %arr = alloca [10 x i8], align 1
+  store [10 x i8] c"hello %d\0A\00", [10 x i8]* %arr, align 1
+  %0 = getelementptr inbounds [10 x i8], [10 x i8]* %arr, i32 0, i32 0
+  %call.printf = call i32 (i8*, ...) @printf(i8* %0, i32 42)
   ret i32 0
 }
-
-; Function Attrs: argmemonly nofree nosync nounwind willreturn
-declare void @llvm.memcpy.p0i8.p0i8.i64(i8* noalias nocapture writeonly, i8* noalias nocapture readonly, i64, i1 immarg) #0
-
-attributes #0 = { argmemonly nofree nosync nounwind willreturn }
 ```
 
 ---
@@ -3631,9 +3789,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
-
-@str = private constant [14 x i8] c"%d + %d = %d\0A\00"
+target triple = "x86_64-unknown-linux-gnu"
 
 declare i32 @printf(i8*, ...)
 
@@ -3641,24 +3797,19 @@ define i32 @main() {
 entry:
   %a = alloca i32, align 4
   %b = alloca i32, align 4
-  %s = alloca [14 x i8], align 1
+  %arr = alloca [14 x i8], align 1
   store i32 1, i32* %a, align 4
   store i32 2, i32* %b, align 4
-  %dst = getelementptr inbounds [14 x i8], [14 x i8]* %s, i32 0, i32 0
-  call void @llvm.memcpy.p0i8.p0i8.i64(i8* align 1 %dst, i8* align 1 getelementptr inbounds ([14 x i8], [14 x i8]* @str, i32 0, i32 0), i64 14, i1 false)
-  %load.a = load i32, i32* %a, align 4
-  %load.b = load i32, i32* %b, align 4
-  %load.a1 = load i32, i32* %a, align 4
-  %load.b2 = load i32, i32* %b, align 4
-  %ADD = add i32 %load.a1, %load.b2
-  %"printf(str,load.a,load.b,load.a + load.b)" = call i32 (i8*, ...) @printf(i8* %dst, i32 %load.a, i32 %load.b, i32 %ADD)
+  store [14 x i8] c"%d + %d = %d\0A\00", [14 x i8]* %arr, align 1
+  %0 = getelementptr inbounds [14 x i8], [14 x i8]* %arr, i32 0, i32 0
+  %"$a" = load i32, i32* %a, align 4
+  %"$b" = load i32, i32* %b, align 4
+  %ADD = add i32 %"$a", %"$b"
+  %"$a1" = load i32, i32* %a, align 4
+  %"$b2" = load i32, i32* %b, align 4
+  %call.printf = call i32 (i8*, ...) @printf(i8* %0, i32 %"$a1", i32 %"$b2", i32 %ADD)
   ret i32 0
 }
-
-; Function Attrs: argmemonly nofree nosync nounwind willreturn
-declare void @llvm.memcpy.p0i8.p0i8.i64(i8* noalias nocapture writeonly, i8* noalias nocapture readonly, i64, i1 immarg) #0
-
-attributes #0 = { argmemonly nofree nosync nounwind willreturn }
 ```
 
 ---
@@ -3680,7 +3831,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 declare void @exit(i32)
 
@@ -3712,30 +3863,22 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
-
-@str = private constant [5 x i8] c"a\09b\0A\00"
-@str.1 = private constant [17 x i8] c"\22quoted\22 \\ done\0A\00"
+target triple = "x86_64-unknown-linux-gnu"
 
 declare i32 @printf(i8*, ...)
 
 define i32 @main() {
 entry:
-  %s = alloca [5 x i8], align 1
-  %s1 = alloca [17 x i8], align 1
-  %dst = getelementptr inbounds [5 x i8], [5 x i8]* %s, i32 0, i32 0
-  call void @llvm.memcpy.p0i8.p0i8.i64(i8* align 1 %dst, i8* align 1 getelementptr inbounds ([5 x i8], [5 x i8]* @str, i32 0, i32 0), i64 5, i1 false)
-  %"printf(str)" = call i32 (i8*, ...) @printf(i8* %dst)
-  %dst2 = getelementptr inbounds [17 x i8], [17 x i8]* %s1, i32 0, i32 0
-  call void @llvm.memcpy.p0i8.p0i8.i64(i8* align 1 %dst2, i8* align 1 getelementptr inbounds ([17 x i8], [17 x i8]* @str.1, i32 0, i32 0), i64 17, i1 false)
-  %"printf(str)3" = call i32 (i8*, ...) @printf(i8* %dst2)
+  %arr = alloca [5 x i8], align 1
+  %arr1 = alloca [17 x i8], align 1
+  store [5 x i8] c"a\09b\0A\00", [5 x i8]* %arr, align 1
+  %0 = getelementptr inbounds [5 x i8], [5 x i8]* %arr, i32 0, i32 0
+  %call.printf = call i32 (i8*, ...) @printf(i8* %0)
+  store [17 x i8] c"\22quoted\22 \\ done\0A\00", [17 x i8]* %arr1, align 1
+  %1 = getelementptr inbounds [17 x i8], [17 x i8]* %arr1, i32 0, i32 0
+  %call.printf2 = call i32 (i8*, ...) @printf(i8* %1)
   ret i32 0
 }
-
-; Function Attrs: argmemonly nofree nosync nounwind willreturn
-declare void @llvm.memcpy.p0i8.p0i8.i64(i8* noalias nocapture writeonly, i8* noalias nocapture readonly, i64, i1 immarg) #0
-
-attributes #0 = { argmemonly nofree nosync nounwind willreturn }
 ```
 
 ---
@@ -3757,25 +3900,18 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
-
-@str = private constant [4 x i8] c"abc\00"
+target triple = "x86_64-unknown-linux-gnu"
 
 declare i32 @printf(i8*, ...)
 
 define i32 @main() {
 entry:
-  %s = alloca [4 x i8], align 1
-  %dst = getelementptr inbounds [4 x i8], [4 x i8]* %s, i32 0, i32 0
-  call void @llvm.memcpy.p0i8.p0i8.i64(i8* align 1 %dst, i8* align 1 getelementptr inbounds ([4 x i8], [4 x i8]* @str, i32 0, i32 0), i64 4, i1 false)
-  %"printf(str)" = call i32 (i8*, ...) @printf(i8* %dst)
-  ret i32 %"printf(str)"
+  %arr = alloca [4 x i8], align 1
+  store [4 x i8] c"abc\00", [4 x i8]* %arr, align 1
+  %0 = getelementptr inbounds [4 x i8], [4 x i8]* %arr, i32 0, i32 0
+  %call.printf = call i32 (i8*, ...) @printf(i8* %0)
+  ret i32 %call.printf
 }
-
-; Function Attrs: argmemonly nofree nosync nounwind willreturn
-declare void @llvm.memcpy.p0i8.p0i8.i64(i8* noalias nocapture writeonly, i8* noalias nocapture readonly, i64, i1 immarg) #0
-
-attributes #0 = { argmemonly nofree nosync nounwind willreturn }
 ```
 
 ---
@@ -3804,60 +3940,54 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
-
-@str = private constant [3 x i8] c"%d\00"
-@str.1 = private constant [2 x i8] c" \00"
-@str.2 = private constant [2 x i8] c"\0A\00"
+target triple = "x86_64-unknown-linux-gnu"
 
 declare i32 @printf(i8*, ...)
 
 define i32 @main() {
 entry:
   %i = alloca i32, align 4
-  %s = alloca [3 x i8], align 1
-  %s5 = alloca [2 x i8], align 1
-  %s7 = alloca [2 x i8], align 1
+  %arr = alloca [3 x i8], align 1
+  %arr4 = alloca [2 x i8], align 1
+  %arr7 = alloca [2 x i8], align 1
   store i32 0, i32* %i, align 4
-  br label %cond
+  br label %while0
 
-cond:                                             ; preds = %endif, %entry
-  %load.i = load i32, i32* %i, align 4
-  %LT = icmp slt i32 %load.i, 3
-  br i1 %LT, label %then, label %endwhile
+while0:                                           ; preds = %endif, %entry
+  %"$i" = load i32, i32* %i, align 4
+  %LT = icmp slt i32 %"$i", 3
+  br i1 %LT, label %while0.then, label %endloop
 
-then:                                             ; preds = %cond
-  %dst = getelementptr inbounds [3 x i8], [3 x i8]* %s, i32 0, i32 0
-  call void @llvm.memcpy.p0i8.p0i8.i64(i8* align 1 %dst, i8* align 1 getelementptr inbounds ([3 x i8], [3 x i8]* @str, i32 0, i32 0), i64 3, i1 false)
-  %load.i1 = load i32, i32* %i, align 4
-  %"printf(str,load.i)" = call i32 (i8*, ...) @printf(i8* %dst, i32 %load.i1)
-  %load.i3 = load i32, i32* %i, align 4
-  %LT4 = icmp slt i32 %load.i3, 2
-  br i1 %LT4, label %then2, label %endif
+while0.then:                                      ; preds = %while0
+  store [3 x i8] c"%d\00", [3 x i8]* %arr, align 1
+  %0 = getelementptr inbounds [3 x i8], [3 x i8]* %arr, i32 0, i32 0
+  %"$i1" = load i32, i32* %i, align 4
+  %call.printf = call i32 (i8*, ...) @printf(i8* %0, i32 %"$i1")
+  br label %if1
 
-endwhile:                                         ; preds = %cond
-  %dst8 = getelementptr inbounds [2 x i8], [2 x i8]* %s7, i32 0, i32 0
-  call void @llvm.memcpy.p0i8.p0i8.i64(i8* align 1 %dst8, i8* align 1 getelementptr inbounds ([2 x i8], [2 x i8]* @str.2, i32 0, i32 0), i64 2, i1 false)
-  %"printf(str)9" = call i32 (i8*, ...) @printf(i8* %dst8)
-  ret i32 0
+if1:                                              ; preds = %while0.then
+  %"$i2" = load i32, i32* %i, align 4
+  %LT3 = icmp slt i32 %"$i2", 2
+  br i1 %LT3, label %if1.then, label %endif
 
-then2:                                            ; preds = %then
-  %dst6 = getelementptr inbounds [2 x i8], [2 x i8]* %s5, i32 0, i32 0
-  call void @llvm.memcpy.p0i8.p0i8.i64(i8* align 1 %dst6, i8* align 1 getelementptr inbounds ([2 x i8], [2 x i8]* @str.1, i32 0, i32 0), i64 2, i1 false)
-  %"printf(str)" = call i32 (i8*, ...) @printf(i8* %dst6)
+if1.then:                                         ; preds = %if1
+  store [2 x i8] c" \00", [2 x i8]* %arr4, align 1
+  %1 = getelementptr inbounds [2 x i8], [2 x i8]* %arr4, i32 0, i32 0
+  %call.printf5 = call i32 (i8*, ...) @printf(i8* %1)
   br label %endif
 
-endif:                                            ; preds = %then2, %then
-  %old = load i32, i32* %i, align 4
-  %ADD_ASSIGN = add i32 %old, 1
-  store i32 %ADD_ASSIGN, i32* %i, align 4
-  br label %cond
+endif:                                            ; preds = %if1.then, %if1
+  %"$i6" = load i32, i32* %i, align 4
+  %ADD = add i32 %"$i6", 1
+  store i32 %ADD, i32* %i, align 4
+  br label %while0
+
+endloop:                                          ; preds = %while0
+  store [2 x i8] c"\0A\00", [2 x i8]* %arr7, align 1
+  %2 = getelementptr inbounds [2 x i8], [2 x i8]* %arr7, i32 0, i32 0
+  %call.printf8 = call i32 (i8*, ...) @printf(i8* %2)
+  ret i32 0
 }
-
-; Function Attrs: argmemonly nofree nosync nounwind willreturn
-declare void @llvm.memcpy.p0i8.p0i8.i64(i8* noalias nocapture writeonly, i8* noalias nocapture readonly, i64, i1 immarg) #0
-
-attributes #0 = { argmemonly nofree nosync nounwind willreturn }
 ```
 
 ---
@@ -3877,7 +4007,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 declare void @exit(i32)
 
@@ -3906,25 +4036,18 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
-
-@str = private constant [10 x i8] c"tab\09here\0A\00"
+target triple = "x86_64-unknown-linux-gnu"
 
 declare void @printf(i8*, ...)
 
 define i32 @main() {
 entry:
-  %s = alloca [10 x i8], align 1
-  %dst = getelementptr inbounds [10 x i8], [10 x i8]* %s, i32 0, i32 0
-  call void @llvm.memcpy.p0i8.p0i8.i64(i8* align 1 %dst, i8* align 1 getelementptr inbounds ([10 x i8], [10 x i8]* @str, i32 0, i32 0), i64 10, i1 false)
-  call void (i8*, ...) @printf(i8* %dst)
+  %arr = alloca [10 x i8], align 1
+  store [10 x i8] c"tab\09here\0A\00", [10 x i8]* %arr, align 1
+  %0 = getelementptr inbounds [10 x i8], [10 x i8]* %arr, i32 0, i32 0
+  call void (i8*, ...) @printf(i8* %0)
   ret i32 0
 }
-
-; Function Attrs: argmemonly nofree nosync nounwind willreturn
-declare void @llvm.memcpy.p0i8.p0i8.i64(i8* noalias nocapture writeonly, i8* noalias nocapture readonly, i64, i1 immarg) #0
-
-attributes #0 = { argmemonly nofree nosync nounwind willreturn }
 ```
 
 ---
@@ -3952,15 +4075,15 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 @count = global i32 0
 
 define void @tick() {
 entry:
-  %old = load i32, i32* @count, align 4
-  %ADD_ASSIGN = add i32 %old, 1
-  store i32 %ADD_ASSIGN, i32* @count, align 4
+  %"$count" = load i32, i32* @count, align 4
+  %ADD = add i32 %"$count", 1
+  store i32 %ADD, i32* @count, align 4
   ret void
 }
 
@@ -3969,23 +4092,23 @@ entry:
   %i = alloca i32, align 4
   store i32 0, i32* @count, align 4
   store i32 0, i32* %i, align 4
-  br label %cond
+  br label %while0
 
-cond:                                             ; preds = %then, %entry
-  %load.i = load i32, i32* %i, align 4
-  %LT = icmp slt i32 %load.i, 4
-  br i1 %LT, label %then, label %endwhile
+while0:                                           ; preds = %while0.then, %entry
+  %"$i" = load i32, i32* %i, align 4
+  %LT = icmp slt i32 %"$i", 4
+  br i1 %LT, label %while0.then, label %endloop
 
-then:                                             ; preds = %cond
+while0.then:                                      ; preds = %while0
   call void @tick()
-  %old = load i32, i32* %i, align 4
-  %ADD_ASSIGN = add i32 %old, 1
-  store i32 %ADD_ASSIGN, i32* %i, align 4
-  br label %cond
+  %"$i1" = load i32, i32* %i, align 4
+  %ADD = add i32 %"$i1", 1
+  store i32 %ADD, i32* %i, align 4
+  br label %while0
 
-endwhile:                                         ; preds = %cond
-  %load.count = load i32, i32* @count, align 4
-  ret i32 %load.count
+endloop:                                          ; preds = %while0
+  %"$count" = load i32, i32* @count, align 4
+  ret i32 %"$count"
 }
 ```
 
@@ -4017,80 +4140,95 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i1 @is_even(i32 %0) {
 entry:
   %n = alloca i32, align 4
   store i32 %0, i32* %n, align 4
-  %load.n = load i32, i32* %n, align 4
-  %EQ = icmp eq i32 %load.n, 0
-  br i1 %EQ, label %then, label %endif
+  br label %if0
 
-then:                                             ; preds = %entry
+if0:                                              ; preds = %entry
+  %"$n" = load i32, i32* %n, align 4
+  %EQ = icmp eq i32 %"$n", 0
+  br i1 %EQ, label %if0.then, label %endif
+
+if0.then:                                         ; preds = %if0
   ret i1 true
 
-endif:                                            ; preds = %entry
-  %load.n1 = load i32, i32* %n, align 4
-  %SUB = sub i32 %load.n1, 1
-  %"is_odd(load.n - 1)" = call i1 @is_odd(i32 %SUB)
-  ret i1 %"is_odd(load.n - 1)"
+endif:                                            ; preds = %if0
+  %"$n1" = load i32, i32* %n, align 4
+  %SUB = sub i32 %"$n1", 1
+  %call.is_odd = call i1 @is_odd(i32 %SUB)
+  ret i1 %call.is_odd
 }
 
 define i1 @is_odd(i32 %0) {
 entry:
   %n = alloca i32, align 4
   store i32 %0, i32* %n, align 4
-  %load.n = load i32, i32* %n, align 4
-  %EQ = icmp eq i32 %load.n, 0
-  br i1 %EQ, label %then, label %endif
+  br label %if1
 
-then:                                             ; preds = %entry
+if1:                                              ; preds = %entry
+  %"$n" = load i32, i32* %n, align 4
+  %EQ = icmp eq i32 %"$n", 0
+  br i1 %EQ, label %if1.then, label %endif
+
+if1.then:                                         ; preds = %if1
   ret i1 false
 
-endif:                                            ; preds = %entry
-  %load.n1 = load i32, i32* %n, align 4
-  %SUB = sub i32 %load.n1, 1
-  %"is_even(load.n - 1)" = call i1 @is_even(i32 %SUB)
-  ret i1 %"is_even(load.n - 1)"
+endif:                                            ; preds = %if1
+  %"$n1" = load i32, i32* %n, align 4
+  %SUB = sub i32 %"$n1", 1
+  %call.is_even = call i1 @is_even(i32 %SUB)
+  ret i1 %call.is_even
 }
 
 define i32 @main() {
 entry:
   %r = alloca i32, align 4
   store i32 0, i32* %r, align 4
-  %"is_even(10)" = call i1 @is_even(i32 10)
-  br i1 %"is_even(10)", label %then, label %endif
+  br label %if2
 
-then:                                             ; preds = %entry
-  %old = load i32, i32* %r, align 4
-  %ADD_ASSIGN = add i32 %old, 1
-  store i32 %ADD_ASSIGN, i32* %r, align 4
+if2:                                              ; preds = %entry
+  %call.is_even = call i1 @is_even(i32 10)
+  br i1 %call.is_even, label %if2.then, label %endif
+
+if2.then:                                         ; preds = %if2
+  %"$r" = load i32, i32* %r, align 4
+  %ADD = add i32 %"$r", 1
+  store i32 %ADD, i32* %r, align 4
   br label %endif
 
-endif:                                            ; preds = %then, %entry
-  %"is_odd(7)" = call i1 @is_odd(i32 7)
-  br i1 %"is_odd(7)", label %then2, label %endif1
+endif:                                            ; preds = %if2.then, %if2
+  br label %if3
 
-then2:                                            ; preds = %endif
-  %old3 = load i32, i32* %r, align 4
-  %ADD_ASSIGN4 = add i32 %old3, 2
-  store i32 %ADD_ASSIGN4, i32* %r, align 4
+if3:                                              ; preds = %endif
+  %call.is_odd = call i1 @is_odd(i32 7)
+  br i1 %call.is_odd, label %if3.then, label %endif1
+
+if3.then:                                         ; preds = %if3
+  %"$r3" = load i32, i32* %r, align 4
+  %ADD4 = add i32 %"$r3", 2
+  store i32 %ADD4, i32* %r, align 4
   br label %endif1
 
-endif1:                                           ; preds = %then2, %endif
-  %"is_even(3)" = call i1 @is_even(i32 3)
-  br i1 %"is_even(3)", label %then6, label %endif5
+endif1:                                           ; preds = %if3.then, %if3
+  br label %if4
 
-then6:                                            ; preds = %endif1
-  %old7 = load i32, i32* %r, align 4
-  %ADD_ASSIGN8 = add i32 %old7, 4
-  store i32 %ADD_ASSIGN8, i32* %r, align 4
-  br label %endif5
+if4:                                              ; preds = %endif1
+  %call.is_even5 = call i1 @is_even(i32 3)
+  br i1 %call.is_even5, label %if4.then, label %endif2
 
-endif5:                                           ; preds = %then6, %endif1
-  %load.r = load i32, i32* %r, align 4
-  ret i32 %load.r
+if4.then:                                         ; preds = %if4
+  %"$r6" = load i32, i32* %r, align 4
+  %ADD7 = add i32 %"$r6", 4
+  store i32 %ADD7, i32* %r, align 4
+  br label %endif2
+
+endif2:                                           ; preds = %if4.then, %if4
+  %"$r8" = load i32, i32* %r, align 4
+  ret i32 %"$r8"
 }
 ```
 
@@ -4120,9 +4258,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
-
-@str = private constant [10 x i8] c"%d %d %d\0A\00"
+target triple = "x86_64-unknown-linux-gnu"
 
 declare i32 @printf(i8*, ...)
 
@@ -4132,49 +4268,47 @@ entry:
   %b = alloca i32, align 4
   store i32 %0, i32* %a, align 4
   store i32 %1, i32* %b, align 4
-  %load.b = load i32, i32* %b, align 4
-  %EQ = icmp eq i32 %load.b, 0
-  br i1 %EQ, label %then, label %endif
+  br label %if0
 
-then:                                             ; preds = %entry
-  %load.a = load i32, i32* %a, align 4
-  ret i32 %load.a
+if0:                                              ; preds = %entry
+  %"$b" = load i32, i32* %b, align 4
+  %EQ = icmp eq i32 %"$b", 0
+  br i1 %EQ, label %if0.then, label %endif
 
-endif:                                            ; preds = %entry
-  %load.b1 = load i32, i32* %b, align 4
-  %load.a2 = load i32, i32* %a, align 4
-  %load.b3 = load i32, i32* %b, align 4
-  %MOD = srem i32 %load.a2, %load.b3
-  %"gcd(load.b,load.a % load.b)" = call i32 @gcd(i32 %load.b1, i32 %MOD)
-  ret i32 %"gcd(load.b,load.a % load.b)"
+if0.then:                                         ; preds = %if0
+  %"$a" = load i32, i32* %a, align 4
+  ret i32 %"$a"
+
+endif:                                            ; preds = %if0
+  %"$a1" = load i32, i32* %a, align 4
+  %"$b2" = load i32, i32* %b, align 4
+  %MOD = srem i32 %"$a1", %"$b2"
+  %"$b3" = load i32, i32* %b, align 4
+  %call.gcd = call i32 @gcd(i32 %"$b3", i32 %MOD)
+  ret i32 %call.gcd
 }
 
 define i32 @main() {
 entry:
   %x = alloca i32, align 4
   %y = alloca i32, align 4
-  %s = alloca [10 x i8], align 1
-  %"gcd(84,36)" = call i32 @gcd(i32 84, i32 36)
-  store i32 %"gcd(84,36)", i32* %x, align 4
-  %"gcd(17,5)" = call i32 @gcd(i32 17, i32 5)
-  store i32 %"gcd(17,5)", i32* %y, align 4
-  %dst = getelementptr inbounds [10 x i8], [10 x i8]* %s, i32 0, i32 0
-  call void @llvm.memcpy.p0i8.p0i8.i64(i8* align 1 %dst, i8* align 1 getelementptr inbounds ([10 x i8], [10 x i8]* @str, i32 0, i32 0), i64 10, i1 false)
-  %load.x = load i32, i32* %x, align 4
-  %load.y = load i32, i32* %y, align 4
-  %load.x1 = load i32, i32* %x, align 4
-  %"gcd(load.x,4)" = call i32 @gcd(i32 %load.x1, i32 4)
-  %"printf(str,load.x,load.y,gcd(load.x,4))" = call i32 (i8*, ...) @printf(i8* %dst, i32 %load.x, i32 %load.y, i32 %"gcd(load.x,4)")
-  %load.x2 = load i32, i32* %x, align 4
-  %load.y3 = load i32, i32* %y, align 4
-  %ADD = add i32 %load.x2, %load.y3
+  %arr = alloca [10 x i8], align 1
+  %call.gcd = call i32 @gcd(i32 84, i32 36)
+  store i32 %call.gcd, i32* %x, align 4
+  %call.gcd1 = call i32 @gcd(i32 17, i32 5)
+  store i32 %call.gcd1, i32* %y, align 4
+  store [10 x i8] c"%d %d %d\0A\00", [10 x i8]* %arr, align 1
+  %0 = getelementptr inbounds [10 x i8], [10 x i8]* %arr, i32 0, i32 0
+  %"$x" = load i32, i32* %x, align 4
+  %call.gcd2 = call i32 @gcd(i32 %"$x", i32 4)
+  %"$x3" = load i32, i32* %x, align 4
+  %"$y" = load i32, i32* %y, align 4
+  %call.printf = call i32 (i8*, ...) @printf(i8* %0, i32 %"$x3", i32 %"$y", i32 %call.gcd2)
+  %"$x4" = load i32, i32* %x, align 4
+  %"$y5" = load i32, i32* %y, align 4
+  %ADD = add i32 %"$x4", %"$y5"
   ret i32 %ADD
 }
-
-; Function Attrs: argmemonly nofree nosync nounwind willreturn
-declare void @llvm.memcpy.p0i8.p0i8.i64(i8* noalias nocapture writeonly, i8* noalias nocapture readonly, i64, i1 immarg) #0
-
-attributes #0 = { argmemonly nofree nosync nounwind willreturn }
 ```
 
 ---
@@ -4203,7 +4337,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @steps(i32 %0) {
 entry:
@@ -4211,47 +4345,50 @@ entry:
   %c = alloca i32, align 4
   store i32 %0, i32* %n, align 4
   store i32 0, i32* %c, align 4
-  br label %cond
+  br label %while0
 
-cond:                                             ; preds = %endif, %entry
-  %load.n = load i32, i32* %n, align 4
-  %NQ = icmp ne i32 %load.n, 1
-  br i1 %NQ, label %then, label %endwhile
+while0:                                           ; preds = %endif, %entry
+  %"$n" = load i32, i32* %n, align 4
+  %NQ = icmp ne i32 %"$n", 1
+  br i1 %NQ, label %while0.then, label %endloop
 
-then:                                             ; preds = %cond
-  %load.n2 = load i32, i32* %n, align 4
-  %MOD = srem i32 %load.n2, 2
+while0.then:                                      ; preds = %while0
+  br label %if1
+
+if1:                                              ; preds = %while0.then
+  %"$n1" = load i32, i32* %n, align 4
+  %MOD = srem i32 %"$n1", 2
   %EQ = icmp eq i32 %MOD, 0
-  br i1 %EQ, label %then1, label %next
+  br i1 %EQ, label %if1.then, label %else2
 
-endwhile:                                         ; preds = %cond
-  %load.c = load i32, i32* %c, align 4
-  ret i32 %load.c
-
-then1:                                            ; preds = %then
-  %old = load i32, i32* %n, align 4
-  %DIV_ASSIGN = sdiv i32 %old, 2
-  store i32 %DIV_ASSIGN, i32* %n, align 4
+if1.then:                                         ; preds = %if1
+  %"$n2" = load i32, i32* %n, align 4
+  %DIV = sdiv i32 %"$n2", 2
+  store i32 %DIV, i32* %n, align 4
   br label %endif
 
-next:                                             ; preds = %then
-  %load.n3 = load i32, i32* %n, align 4
-  %MUL = mul i32 %load.n3, 3
+else2:                                            ; preds = %if1
+  %"$n3" = load i32, i32* %n, align 4
+  %MUL = mul i32 %"$n3", 3
   %ADD = add i32 %MUL, 1
   store i32 %ADD, i32* %n, align 4
   br label %endif
 
-endif:                                            ; preds = %next, %then1
-  %old4 = load i32, i32* %c, align 4
-  %ADD_ASSIGN = add i32 %old4, 1
-  store i32 %ADD_ASSIGN, i32* %c, align 4
-  br label %cond
+endif:                                            ; preds = %else2, %if1.then
+  %"$c" = load i32, i32* %c, align 4
+  %ADD4 = add i32 %"$c", 1
+  store i32 %ADD4, i32* %c, align 4
+  br label %while0
+
+endloop:                                          ; preds = %while0
+  %"$c5" = load i32, i32* %c, align 4
+  ret i32 %"$c5"
 }
 
 define i32 @main() {
 entry:
-  %"steps(27)" = call i32 @steps(i32 27)
-  ret i32 %"steps(27)"
+  %call.steps = call i32 @steps(i32 27)
+  ret i32 %call.steps
 }
 ```
 
@@ -4286,50 +4423,56 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i1 @is_prime(i32 %0) {
 entry:
   %n = alloca i32, align 4
   %d = alloca i32, align 4
   store i32 %0, i32* %n, align 4
-  %load.n = load i32, i32* %n, align 4
-  %LT = icmp slt i32 %load.n, 2
-  br i1 %LT, label %then, label %endif
+  br label %if0
 
-then:                                             ; preds = %entry
+if0:                                              ; preds = %entry
+  %"$n" = load i32, i32* %n, align 4
+  %LT = icmp slt i32 %"$n", 2
+  br i1 %LT, label %if0.then, label %endif
+
+if0.then:                                         ; preds = %if0
   ret i1 false
 
-endif:                                            ; preds = %entry
+endif:                                            ; preds = %if0
   store i32 2, i32* %d, align 4
-  br label %cond
+  br label %while1
 
-cond:                                             ; preds = %endif4, %endif
-  %load.d = load i32, i32* %d, align 4
-  %load.d2 = load i32, i32* %d, align 4
-  %MUL = mul i32 %load.d, %load.d2
-  %load.n3 = load i32, i32* %n, align 4
-  %LE = icmp sle i32 %MUL, %load.n3
-  br i1 %LE, label %then1, label %endwhile
+while1:                                           ; preds = %endif1, %endif
+  %"$d" = load i32, i32* %d, align 4
+  %"$d2" = load i32, i32* %d, align 4
+  %MUL = mul i32 %"$d", %"$d2"
+  %"$n3" = load i32, i32* %n, align 4
+  %LE = icmp sle i32 %MUL, %"$n3"
+  br i1 %LE, label %while1.then, label %endloop
 
-then1:                                            ; preds = %cond
-  %load.n6 = load i32, i32* %n, align 4
-  %load.d7 = load i32, i32* %d, align 4
-  %MOD = srem i32 %load.n6, %load.d7
+while1.then:                                      ; preds = %while1
+  br label %if2
+
+if2:                                              ; preds = %while1.then
+  %"$n4" = load i32, i32* %n, align 4
+  %"$d5" = load i32, i32* %d, align 4
+  %MOD = srem i32 %"$n4", %"$d5"
   %EQ = icmp eq i32 %MOD, 0
-  br i1 %EQ, label %then5, label %endif4
+  br i1 %EQ, label %if2.then, label %endif1
 
-endwhile:                                         ; preds = %cond
-  ret i1 true
-
-then5:                                            ; preds = %then1
+if2.then:                                         ; preds = %if2
   ret i1 false
 
-endif4:                                           ; preds = %then1
-  %old = load i32, i32* %d, align 4
-  %ADD_ASSIGN = add i32 %old, 1
-  store i32 %ADD_ASSIGN, i32* %d, align 4
-  br label %cond
+endif1:                                           ; preds = %if2
+  %"$d6" = load i32, i32* %d, align 4
+  %ADD = add i32 %"$d6", 1
+  store i32 %ADD, i32* %d, align 4
+  br label %while1
+
+endloop:                                          ; preds = %while1
+  ret i1 true
 }
 
 define i32 @main() {
@@ -4338,42 +4481,48 @@ entry:
   %n = alloca i32, align 4
   store i32 0, i32* %count, align 4
   store i32 0, i32* %n, align 4
-  br label %cond
+  br label %while3
 
-cond:                                             ; preds = %endif5, %then1, %entry
-  %load.n = load i32, i32* %n, align 4
-  %LT = icmp slt i32 %load.n, 100
-  br i1 %LT, label %then, label %endwhile
+while3:                                           ; preds = %endif1, %if4.then, %entry
+  %"$n" = load i32, i32* %n, align 4
+  %LT = icmp slt i32 %"$n", 100
+  br i1 %LT, label %while3.then, label %endloop
 
-then:                                             ; preds = %cond
-  %old = load i32, i32* %n, align 4
-  %ADD_ASSIGN = add i32 %old, 1
-  store i32 %ADD_ASSIGN, i32* %n, align 4
-  %load.n2 = load i32, i32* %n, align 4
-  %"is_prime(load.n)" = call i1 @is_prime(i32 %load.n2)
-  %EQ = icmp eq i1 %"is_prime(load.n)", false
-  br i1 %EQ, label %then1, label %endif
+while3.then:                                      ; preds = %while3
+  %"$n2" = load i32, i32* %n, align 4
+  %ADD = add i32 %"$n2", 1
+  store i32 %ADD, i32* %n, align 4
+  br label %if4
 
-endwhile:                                         ; preds = %then6, %cond
-  %load.n8 = load i32, i32* %n, align 4
-  ret i32 %load.n8
+if4:                                              ; preds = %while3.then
+  %"$n3" = load i32, i32* %n, align 4
+  %call.is_prime = call i1 @is_prime(i32 %"$n3")
+  %EQ = icmp eq i1 %call.is_prime, false
+  br i1 %EQ, label %if4.then, label %endif
 
-then1:                                            ; preds = %then
-  br label %cond
+if4.then:                                         ; preds = %if4
+  br label %while3
 
-endif:                                            ; preds = %then
-  %old3 = load i32, i32* %count, align 4
-  %ADD_ASSIGN4 = add i32 %old3, 1
-  store i32 %ADD_ASSIGN4, i32* %count, align 4
-  %load.count = load i32, i32* %count, align 4
-  %EQ7 = icmp eq i32 %load.count, 20
-  br i1 %EQ7, label %then6, label %endif5
+endif:                                            ; preds = %if4
+  %"$count" = load i32, i32* %count, align 4
+  %ADD4 = add i32 %"$count", 1
+  store i32 %ADD4, i32* %count, align 4
+  br label %if5
 
-then6:                                            ; preds = %endif
-  br label %endwhile
+if5:                                              ; preds = %endif
+  %"$count5" = load i32, i32* %count, align 4
+  %EQ6 = icmp eq i32 %"$count5", 20
+  br i1 %EQ6, label %if5.then, label %endif1
 
-endif5:                                           ; preds = %endif
-  br label %cond
+if5.then:                                         ; preds = %if5
+  br label %endloop
+
+endif1:                                           ; preds = %if5
+  br label %while3
+
+endloop:                                          ; preds = %if5.then, %while3
+  %"$n7" = load i32, i32* %n, align 4
+  ret i32 %"$n7"
 }
 ```
 
@@ -4401,63 +4550,66 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
   %i = alloca i32, align 4
   %j = alloca i32, align 4
   store i32 1, i32* %i, align 4
-  br label %cond
+  br label %while0
 
-cond:                                             ; preds = %endwhile4, %entry
-  %load.i = load i32, i32* %i, align 4
-  %LT = icmp slt i32 %load.i, 20
-  br i1 %LT, label %then, label %endwhile
+while0:                                           ; preds = %endloop, %entry
+  %"$i" = load i32, i32* %i, align 4
+  %LT = icmp slt i32 %"$i", 20
+  br i1 %LT, label %while0.then, label %endloop1
 
-then:                                             ; preds = %cond
-  %load.i1 = load i32, i32* %i, align 4
-  store i32 %load.i1, i32* %j, align 4
-  br label %cond2
+while0.then:                                      ; preds = %while0
+  %"$i2" = load i32, i32* %i, align 4
+  store i32 %"$i2", i32* %j, align 4
+  br label %while1
 
-endwhile:                                         ; preds = %cond
-  ret i32 0
+while1:                                           ; preds = %endif, %while0.then
+  %"$j" = load i32, i32* %j, align 4
+  %LT3 = icmp slt i32 %"$j", 20
+  br i1 %LT3, label %while1.then, label %endloop
 
-cond2:                                            ; preds = %endif, %then
-  %load.j = load i32, i32* %j, align 4
-  %LT5 = icmp slt i32 %load.j, 20
-  br i1 %LT5, label %then3, label %endwhile4
+while1.then:                                      ; preds = %while1
+  br label %if2
 
-then3:                                            ; preds = %cond2
-  %load.i7 = load i32, i32* %i, align 4
-  %load.j8 = load i32, i32* %j, align 4
-  %MUL = mul i32 %load.i7, %load.j8
+if2:                                              ; preds = %while1.then
+  %"$i4" = load i32, i32* %i, align 4
+  %"$j5" = load i32, i32* %j, align 4
+  %MUL = mul i32 %"$i4", %"$j5"
   %EQ = icmp eq i32 %MUL, 42
-  %load.i9 = load i32, i32* %i, align 4
-  %load.j10 = load i32, i32* %j, align 4
-  %ADD = add i32 %load.i9, %load.j10
-  %EQ11 = icmp eq i32 %ADD, 13
-  %AND = and i1 %EQ, %EQ11
-  br i1 %AND, label %then6, label %endif
+  %"$i6" = load i32, i32* %i, align 4
+  %"$j7" = load i32, i32* %j, align 4
+  %ADD = add i32 %"$i6", %"$j7"
+  %EQ8 = icmp eq i32 %ADD, 13
+  %AND = and i1 %EQ, %EQ8
+  br i1 %AND, label %if2.then, label %endif
 
-endwhile4:                                        ; preds = %cond2
-  %old16 = load i32, i32* %i, align 4
-  %ADD_ASSIGN17 = add i32 %old16, 1
-  store i32 %ADD_ASSIGN17, i32* %i, align 4
-  br label %cond
+if2.then:                                         ; preds = %if2
+  %"$i9" = load i32, i32* %i, align 4
+  %MUL10 = mul i32 %"$i9", 10
+  %"$j11" = load i32, i32* %j, align 4
+  %ADD12 = add i32 %MUL10, %"$j11"
+  ret i32 %ADD12
 
-then6:                                            ; preds = %then3
-  %load.i12 = load i32, i32* %i, align 4
-  %MUL13 = mul i32 %load.i12, 10
-  %load.j14 = load i32, i32* %j, align 4
-  %ADD15 = add i32 %MUL13, %load.j14
-  ret i32 %ADD15
+endif:                                            ; preds = %if2
+  %"$j13" = load i32, i32* %j, align 4
+  %ADD14 = add i32 %"$j13", 1
+  store i32 %ADD14, i32* %j, align 4
+  br label %while1
 
-endif:                                            ; preds = %then3
-  %old = load i32, i32* %j, align 4
-  %ADD_ASSIGN = add i32 %old, 1
-  store i32 %ADD_ASSIGN, i32* %j, align 4
-  br label %cond2
+endloop:                                          ; preds = %while1
+  %"$i15" = load i32, i32* %i, align 4
+  %ADD16 = add i32 %"$i15", 1
+  store i32 %ADD16, i32* %i, align 4
+  br label %while0
+
+endloop1:                                         ; preds = %while0
+  ret i32 0
 }
 ```
 
@@ -4481,7 +4633,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
@@ -4493,16 +4645,16 @@ entry:
   store i32 0, i32* %b, align 4
   store i32 5, i32* %c, align 4
   store i32 2, i32* %d, align 4
-  %load.a = load i32, i32* %a, align 4
-  %MUL = mul i32 %load.a, 40
-  %load.b = load i32, i32* %b, align 4
-  %MUL1 = mul i32 %load.b, 7
+  %"$a" = load i32, i32* %a, align 4
+  %MUL = mul i32 %"$a", 40
+  %"$b" = load i32, i32* %b, align 4
+  %MUL1 = mul i32 %"$b", 7
   %ADD = add i32 %MUL, %MUL1
-  %load.c = load i32, i32* %c, align 4
-  %MUL2 = mul i32 %load.c, 3
+  %"$c" = load i32, i32* %c, align 4
+  %MUL2 = mul i32 %"$c", 3
   %ADD3 = add i32 %ADD, %MUL2
-  %load.d = load i32, i32* %d, align 4
-  %ADD4 = add i32 %ADD3, %load.d
+  %"$d" = load i32, i32* %d, align 4
+  %ADD4 = add i32 %ADD3, %"$d"
   ret i32 %ADD4
 }
 ```
@@ -4527,7 +4679,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
@@ -4537,19 +4689,19 @@ entry:
   %d = alloca i32, align 4
   store i32 -3, i32* %a, align 4
   store i32 -1, i32* %b, align 4
-  %load.a = load i32, i32* %a, align 4
-  %load.b = load i32, i32* %b, align 4
-  %MUL = mul i32 %load.a, %load.b
+  %"$a" = load i32, i32* %a, align 4
+  %"$b" = load i32, i32* %b, align 4
+  %MUL = mul i32 %"$a", %"$b"
   %SUB = sub i32 0, %MUL
   store i32 %SUB, i32* %c, align 4
   store i32 5, i32* %d, align 4
-  %load.a1 = load i32, i32* %a, align 4
-  %load.b2 = load i32, i32* %b, align 4
-  %ADD = add i32 %load.a1, %load.b2
-  %load.c = load i32, i32* %c, align 4
-  %ADD3 = add i32 %ADD, %load.c
-  %load.d = load i32, i32* %d, align 4
-  %ADD4 = add i32 %ADD3, %load.d
+  %"$a1" = load i32, i32* %a, align 4
+  %"$b2" = load i32, i32* %b, align 4
+  %ADD = add i32 %"$a1", %"$b2"
+  %"$c" = load i32, i32* %c, align 4
+  %ADD3 = add i32 %ADD, %"$c"
+  %"$d" = load i32, i32* %d, align 4
+  %ADD4 = add i32 %ADD3, %"$d"
   %ADD5 = add i32 %ADD4, 100
   ret i32 %ADD5
 }
@@ -4576,7 +4728,7 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @ack(i32 %0, i32 %1) {
 entry:
@@ -4584,41 +4736,47 @@ entry:
   %n = alloca i32, align 4
   store i32 %0, i32* %m, align 4
   store i32 %1, i32* %n, align 4
-  %load.m = load i32, i32* %m, align 4
-  %EQ = icmp eq i32 %load.m, 0
-  br i1 %EQ, label %then, label %endif
+  br label %if0
 
-then:                                             ; preds = %entry
-  %load.n = load i32, i32* %n, align 4
-  %ADD = add i32 %load.n, 1
+if0:                                              ; preds = %entry
+  %"$m" = load i32, i32* %m, align 4
+  %EQ = icmp eq i32 %"$m", 0
+  br i1 %EQ, label %if0.then, label %endif
+
+if0.then:                                         ; preds = %if0
+  %"$n" = load i32, i32* %n, align 4
+  %ADD = add i32 %"$n", 1
   ret i32 %ADD
 
-endif:                                            ; preds = %entry
-  %load.n3 = load i32, i32* %n, align 4
-  %EQ4 = icmp eq i32 %load.n3, 0
-  br i1 %EQ4, label %then2, label %endif1
+endif:                                            ; preds = %if0
+  br label %if1
 
-then2:                                            ; preds = %endif
-  %load.m5 = load i32, i32* %m, align 4
-  %SUB = sub i32 %load.m5, 1
-  %"ack(load.m - 1,1)" = call i32 @ack(i32 %SUB, i32 1)
-  ret i32 %"ack(load.m - 1,1)"
+if1:                                              ; preds = %endif
+  %"$n2" = load i32, i32* %n, align 4
+  %EQ3 = icmp eq i32 %"$n2", 0
+  br i1 %EQ3, label %if1.then, label %endif1
 
-endif1:                                           ; preds = %endif
-  %load.m6 = load i32, i32* %m, align 4
-  %SUB7 = sub i32 %load.m6, 1
-  %load.m8 = load i32, i32* %m, align 4
-  %load.n9 = load i32, i32* %n, align 4
-  %SUB10 = sub i32 %load.n9, 1
-  %"ack(load.m,load.n - 1)" = call i32 @ack(i32 %load.m8, i32 %SUB10)
-  %"ack(load.m - 1,ack(load.m,load.n - 1))" = call i32 @ack(i32 %SUB7, i32 %"ack(load.m,load.n - 1)")
-  ret i32 %"ack(load.m - 1,ack(load.m,load.n - 1))"
+if1.then:                                         ; preds = %if1
+  %"$m4" = load i32, i32* %m, align 4
+  %SUB = sub i32 %"$m4", 1
+  %call.ack = call i32 @ack(i32 %SUB, i32 1)
+  ret i32 %call.ack
+
+endif1:                                           ; preds = %if1
+  %"$m5" = load i32, i32* %m, align 4
+  %SUB6 = sub i32 %"$m5", 1
+  %"$n7" = load i32, i32* %n, align 4
+  %SUB8 = sub i32 %"$n7", 1
+  %"$m9" = load i32, i32* %m, align 4
+  %call.ack10 = call i32 @ack(i32 %"$m9", i32 %SUB8)
+  %call.ack11 = call i32 @ack(i32 %SUB6, i32 %call.ack10)
+  ret i32 %call.ack11
 }
 
 define i32 @main() {
 entry:
-  %"ack(3,3)" = call i32 @ack(i32 3, i32 3)
-  ret i32 %"ack(3,3)"
+  %call.ack = call i32 @ack(i32 3, i32 3)
+  ret i32 %call.ack
 }
 ```
 
@@ -4651,68 +4809,74 @@ fn main() i32:
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
   %x = alloca i32, align 4
   %r = alloca i32, align 4
   %y = alloca i32, align 4
-  %y5 = alloca i32, align 4
+  %y4 = alloca i32, align 4
   %i = alloca i32, align 4
   %z = alloca i32, align 4
   store i32 1, i32* %x, align 4
   store i32 0, i32* %r, align 4
-  %load.x = load i32, i32* %x, align 4
-  %EQ = icmp eq i32 %load.x, 1
-  br i1 %EQ, label %then, label %endif
+  br label %if0
 
-then:                                             ; preds = %entry
+if0:                                              ; preds = %entry
+  %"$x" = load i32, i32* %x, align 4
+  %EQ = icmp eq i32 %"$x", 1
+  br i1 %EQ, label %if0.then, label %endif
+
+if0.then:                                         ; preds = %if0
   store i32 10, i32* %y, align 4
-  %load.y = load i32, i32* %y, align 4
-  %old = load i32, i32* %r, align 4
-  %ADD_ASSIGN = add i32 %old, %load.y
-  store i32 %ADD_ASSIGN, i32* %r, align 4
+  %"$y" = load i32, i32* %y, align 4
+  %"$r" = load i32, i32* %r, align 4
+  %ADD = add i32 %"$r", %"$y"
+  store i32 %ADD, i32* %r, align 4
   br label %endif
 
-endif:                                            ; preds = %then, %entry
-  %load.x3 = load i32, i32* %x, align 4
-  %EQ4 = icmp eq i32 %load.x3, 1
-  br i1 %EQ4, label %then2, label %endif1
+endif:                                            ; preds = %if0.then, %if0
+  br label %if1
 
-then2:                                            ; preds = %endif
-  store i32 20, i32* %y5, align 4
-  %load.y6 = load i32, i32* %y5, align 4
-  %old7 = load i32, i32* %r, align 4
-  %ADD_ASSIGN8 = add i32 %old7, %load.y6
-  store i32 %ADD_ASSIGN8, i32* %r, align 4
+if1:                                              ; preds = %endif
+  %"$x2" = load i32, i32* %x, align 4
+  %EQ3 = icmp eq i32 %"$x2", 1
+  br i1 %EQ3, label %if1.then, label %endif1
+
+if1.then:                                         ; preds = %if1
+  store i32 20, i32* %y4, align 4
+  %"$y5" = load i32, i32* %y4, align 4
+  %"$r6" = load i32, i32* %r, align 4
+  %ADD7 = add i32 %"$r6", %"$y5"
+  store i32 %ADD7, i32* %r, align 4
   br label %endif1
 
-endif1:                                           ; preds = %then2, %endif
+endif1:                                           ; preds = %if1.then, %if1
   store i32 0, i32* %i, align 4
-  br label %cond
+  br label %while2
 
-cond:                                             ; preds = %then9, %endif1
-  %load.i = load i32, i32* %i, align 4
-  %LT = icmp slt i32 %load.i, 2
-  br i1 %LT, label %then9, label %endwhile
+while2:                                           ; preds = %while2.then, %endif1
+  %"$i" = load i32, i32* %i, align 4
+  %LT = icmp slt i32 %"$i", 2
+  br i1 %LT, label %while2.then, label %endloop
 
-then9:                                            ; preds = %cond
-  %load.i10 = load i32, i32* %i, align 4
-  %MUL = mul i32 %load.i10, 100
+while2.then:                                      ; preds = %while2
+  %"$i8" = load i32, i32* %i, align 4
+  %MUL = mul i32 %"$i8", 100
   store i32 %MUL, i32* %z, align 4
-  %load.z = load i32, i32* %z, align 4
-  %old11 = load i32, i32* %r, align 4
-  %ADD_ASSIGN12 = add i32 %old11, %load.z
-  store i32 %ADD_ASSIGN12, i32* %r, align 4
-  %old13 = load i32, i32* %i, align 4
-  %ADD_ASSIGN14 = add i32 %old13, 1
-  store i32 %ADD_ASSIGN14, i32* %i, align 4
-  br label %cond
+  %"$z" = load i32, i32* %z, align 4
+  %"$r9" = load i32, i32* %r, align 4
+  %ADD10 = add i32 %"$r9", %"$z"
+  store i32 %ADD10, i32* %r, align 4
+  %"$i11" = load i32, i32* %i, align 4
+  %ADD12 = add i32 %"$i11", 1
+  store i32 %ADD12, i32* %i, align 4
+  br label %while2
 
-endwhile:                                         ; preds = %cond
-  %load.r = load i32, i32* %r, align 4
-  ret i32 %load.r
+endloop:                                          ; preds = %while2
+  %"$r13" = load i32, i32* %r, align 4
+  ret i32 %"$r13"
 }
 ```
 
@@ -4743,11 +4907,10 @@ return calls
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 @calls = global i32 0
 @r = global i32 0
-@str = private constant [7 x i8] c"%d %d\0A\00"
 
 declare i32 @printf(i8*, ...)
 
@@ -4755,47 +4918,45 @@ define i32 @fib(i32 %0) {
 entry:
   %n = alloca i32, align 4
   store i32 %0, i32* %n, align 4
-  %old = load i32, i32* @calls, align 4
-  %ADD_ASSIGN = add i32 %old, 1
-  store i32 %ADD_ASSIGN, i32* @calls, align 4
-  %load.n = load i32, i32* %n, align 4
-  %LT = icmp slt i32 %load.n, 2
-  br i1 %LT, label %then, label %endif
+  %"$calls" = load i32, i32* @calls, align 4
+  %ADD = add i32 %"$calls", 1
+  store i32 %ADD, i32* @calls, align 4
+  br label %if0
 
-then:                                             ; preds = %entry
-  %load.n1 = load i32, i32* %n, align 4
-  ret i32 %load.n1
+if0:                                              ; preds = %entry
+  %"$n" = load i32, i32* %n, align 4
+  %LT = icmp slt i32 %"$n", 2
+  br i1 %LT, label %if0.then, label %endif
 
-endif:                                            ; preds = %entry
-  %load.n2 = load i32, i32* %n, align 4
-  %SUB = sub i32 %load.n2, 1
-  %"fib(load.n - 1)" = call i32 @fib(i32 %SUB)
-  %load.n3 = load i32, i32* %n, align 4
-  %SUB4 = sub i32 %load.n3, 2
-  %"fib(load.n - 2)" = call i32 @fib(i32 %SUB4)
-  %ADD = add i32 %"fib(load.n - 1)", %"fib(load.n - 2)"
-  ret i32 %ADD
+if0.then:                                         ; preds = %if0
+  %"$n1" = load i32, i32* %n, align 4
+  ret i32 %"$n1"
+
+endif:                                            ; preds = %if0
+  %"$n2" = load i32, i32* %n, align 4
+  %SUB = sub i32 %"$n2", 1
+  %call.fib = call i32 @fib(i32 %SUB)
+  %"$n3" = load i32, i32* %n, align 4
+  %SUB4 = sub i32 %"$n3", 2
+  %call.fib5 = call i32 @fib(i32 %SUB4)
+  %ADD6 = add i32 %call.fib, %call.fib5
+  ret i32 %ADD6
 }
 
 define i32 @main() {
 entry:
-  %s = alloca [7 x i8], align 1
+  %arr = alloca [7 x i8], align 1
   store i32 0, i32* @calls, align 4
-  %"fib(10)" = call i32 @fib(i32 10)
-  store i32 %"fib(10)", i32* @r, align 4
-  %dst = getelementptr inbounds [7 x i8], [7 x i8]* %s, i32 0, i32 0
-  call void @llvm.memcpy.p0i8.p0i8.i64(i8* align 1 %dst, i8* align 1 getelementptr inbounds ([7 x i8], [7 x i8]* @str, i32 0, i32 0), i64 7, i1 false)
-  %load.r = load i32, i32* @r, align 4
-  %load.calls = load i32, i32* @calls, align 4
-  %"printf(str,load.r,load.calls)" = call i32 (i8*, ...) @printf(i8* %dst, i32 %load.r, i32 %load.calls)
-  %load.calls1 = load i32, i32* @calls, align 4
-  ret i32 %load.calls1
+  %call.fib = call i32 @fib(i32 10)
+  store i32 %call.fib, i32* @r, align 4
+  store [7 x i8] c"%d %d\0A\00", [7 x i8]* %arr, align 1
+  %0 = getelementptr inbounds [7 x i8], [7 x i8]* %arr, i32 0, i32 0
+  %"$r" = load i32, i32* @r, align 4
+  %"$calls" = load i32, i32* @calls, align 4
+  %call.printf = call i32 (i8*, ...) @printf(i8* %0, i32 %"$r", i32 %"$calls")
+  %"$calls1" = load i32, i32* @calls, align 4
+  ret i32 %"$calls1"
 }
-
-; Function Attrs: argmemonly nofree nosync nounwind willreturn
-declare void @llvm.memcpy.p0i8.p0i8.i64(i8* noalias nocapture writeonly, i8* noalias nocapture readonly, i64, i1 immarg) #0
-
-attributes #0 = { argmemonly nofree nosync nounwind willreturn }
 ```
 
 ---
@@ -4825,7 +4986,7 @@ return found
 ; ModuleID = 'ura'
 source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 @found = global i32 0
 @i = global i32 0
@@ -4835,69 +4996,78 @@ entry:
   %j = alloca i32, align 4
   store i32 -1, i32* @found, align 4
   store i32 0, i32* @i, align 4
-  br label %cond
+  br label %while0
 
-cond:                                             ; preds = %endif17, %then1, %entry
-  %load.i = load i32, i32* @i, align 4
-  %LT = icmp slt i32 %load.i, 10
-  br i1 %LT, label %then, label %endwhile
+while0:                                           ; preds = %endif2, %if1.then, %entry
+  %"$i" = load i32, i32* @i, align 4
+  %LT = icmp slt i32 %"$i", 10
+  br i1 %LT, label %while0.then, label %endloop3
 
-then:                                             ; preds = %cond
-  %old = load i32, i32* @i, align 4
-  %ADD_ASSIGN = add i32 %old, 1
-  store i32 %ADD_ASSIGN, i32* @i, align 4
-  %load.i2 = load i32, i32* @i, align 4
-  %MOD = srem i32 %load.i2, 2
+while0.then:                                      ; preds = %while0
+  %"$i4" = load i32, i32* @i, align 4
+  %ADD = add i32 %"$i4", 1
+  store i32 %ADD, i32* @i, align 4
+  br label %if1
+
+if1:                                              ; preds = %while0.then
+  %"$i5" = load i32, i32* @i, align 4
+  %MOD = srem i32 %"$i5", 2
   %EQ = icmp eq i32 %MOD, 0
-  br i1 %EQ, label %then1, label %endif
+  br i1 %EQ, label %if1.then, label %endif
 
-endwhile:                                         ; preds = %then18, %cond
-  %load.found19 = load i32, i32* @found, align 4
-  ret i32 %load.found19
+if1.then:                                         ; preds = %if1
+  br label %while0
 
-then1:                                            ; preds = %then
-  br label %cond
-
-endif:                                            ; preds = %then
+endif:                                            ; preds = %if1
   store i32 0, i32* %j, align 4
-  br label %cond3
+  br label %while2
 
-cond3:                                            ; preds = %endif7, %endif
-  %load.j = load i32, i32* %j, align 4
-  %LT6 = icmp slt i32 %load.j, 10
-  br i1 %LT6, label %then4, label %endwhile5
+while2:                                           ; preds = %endif1, %endif
+  %"$j" = load i32, i32* %j, align 4
+  %LT6 = icmp slt i32 %"$j", 10
+  br i1 %LT6, label %while2.then, label %endloop
 
-then4:                                            ; preds = %cond3
-  %load.i9 = load i32, i32* @i, align 4
-  %load.j10 = load i32, i32* %j, align 4
-  %MUL = mul i32 %load.i9, %load.j10
-  %EQ11 = icmp eq i32 %MUL, 21
-  br i1 %EQ11, label %then8, label %endif7
+while2.then:                                      ; preds = %while2
+  br label %if3
 
-endwhile5:                                        ; preds = %then8, %cond3
-  %load.found = load i32, i32* @found, align 4
-  %NQ = icmp ne i32 %load.found, -1
-  br i1 %NQ, label %then18, label %endif17
+if3:                                              ; preds = %while2.then
+  %"$i7" = load i32, i32* @i, align 4
+  %"$j8" = load i32, i32* %j, align 4
+  %MUL = mul i32 %"$i7", %"$j8"
+  %EQ9 = icmp eq i32 %MUL, 21
+  br i1 %EQ9, label %if3.then, label %endif1
 
-then8:                                            ; preds = %then4
-  %load.i12 = load i32, i32* @i, align 4
-  %MUL13 = mul i32 %load.i12, 10
-  %load.j14 = load i32, i32* %j, align 4
-  %ADD = add i32 %MUL13, %load.j14
-  store i32 %ADD, i32* @found, align 4
-  br label %endwhile5
+if3.then:                                         ; preds = %if3
+  %"$i10" = load i32, i32* @i, align 4
+  %MUL11 = mul i32 %"$i10", 10
+  %"$j12" = load i32, i32* %j, align 4
+  %ADD13 = add i32 %MUL11, %"$j12"
+  store i32 %ADD13, i32* @found, align 4
+  br label %endloop
 
-endif7:                                           ; preds = %then4
-  %old15 = load i32, i32* %j, align 4
-  %ADD_ASSIGN16 = add i32 %old15, 1
-  store i32 %ADD_ASSIGN16, i32* %j, align 4
-  br label %cond3
+endif1:                                           ; preds = %if3
+  %"$j14" = load i32, i32* %j, align 4
+  %ADD15 = add i32 %"$j14", 1
+  store i32 %ADD15, i32* %j, align 4
+  br label %while2
 
-then18:                                           ; preds = %endwhile5
-  br label %endwhile
+endloop:                                          ; preds = %if3.then, %while2
+  br label %if4
 
-endif17:                                          ; preds = %endwhile5
-  br label %cond
+if4:                                              ; preds = %endloop
+  %"$found" = load i32, i32* @found, align 4
+  %NQ = icmp ne i32 %"$found", -1
+  br i1 %NQ, label %if4.then, label %endif2
+
+if4.then:                                         ; preds = %if4
+  br label %endloop3
+
+endif2:                                           ; preds = %if4
+  br label %while0
+
+endloop3:                                         ; preds = %if4.then, %while0
+  %"$found16" = load i32, i32* @found, align 4
+  ret i32 %"$found16"
 }
 ```
 
@@ -4921,6 +5091,7 @@ error: test.ura:4:15 unknown character '$'
 4 |     x i32 = 5 $ 3
   |               ^
 help: remove it
+error: aborting due to 1 error
 ```
 
 ### status
@@ -4949,6 +5120,7 @@ error: test.ura:4:14 unclosed string
 4 |     s i8[] = "abc
   |              ^^^^
 help: use s i8[] = "abc"
+error: aborting due to 1 error
 ```
 
 ### status
@@ -4977,6 +5149,7 @@ error: test.ura:4:14 unclosed character
 4 |     c char = 'a
   |              ^^
 help: use c char = 'a'
+error: aborting due to 1 error
 ```
 
 ### status
@@ -5005,6 +5178,7 @@ error: test.ura:4:14 a character holds one letter, not 2
 4 |     c char = 'ab'
   |              ^^^^
 help: use "ab" for a string
+error: aborting due to 1 error
 ```
 
 ### status
@@ -5033,6 +5207,7 @@ error: test.ura:4:16 unknown escape '\q'
 4 |     s i8[] = "a\qb"
   |                ^^
 help: the escapes are \n \t \r \0 \\ \" \'
+error: aborting due to 1 error
 ```
 
 ### status
@@ -5061,6 +5236,7 @@ error: test.ura:4:5 unclosed comment
 4 |     /* this never ends
   |     ^^
 help: add */ to close it
+error: aborting due to 1 error
 ```
 
 ### status
@@ -5089,6 +5265,7 @@ error: test.ura:4:13 99999999999 doesn't fit in i32
 4 |     x i32 = 99999999999
   |             ^^^^^^^^^^^
 help: i32 goes from -2147483648 to 2147483647
+error: aborting due to 1 error
 ```
 
 ### status
@@ -5099,29 +5276,43 @@ help: i32 goes from -2147483648 to 2147483647
 
 ---
 
-## 088 — tokenizer error: indentation that is not a multiple of 4
+## 088 — tokenizer: indentation that is not a multiple of 4 works
 
 ```ura
-// error: indentation of 3 spaces
-// help: indent with a multiple of 4 spaces
+// expect: 7
 fn main() i32:
+   a i32 = 7
+   if a == 7:
+         return a
    return 0
 ```
 
-### stderr
+### llvm ir
 
-```
-error: test.ura:4:1 indentation of 3 spaces
-  |
-4 |    return 0
-  | ^^^
-help: indent with a multiple of 4 spaces
-```
+```llvm
+; ModuleID = 'ura'
+source_filename = "ura"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
+target triple = "x86_64-unknown-linux-gnu"
 
-### status
+define i32 @main() {
+entry:
+  %a = alloca i32, align 4
+  store i32 7, i32* %a, align 4
+  br label %if0
 
-```
-1
+if0:                                              ; preds = %entry
+  %"$a" = load i32, i32* %a, align 4
+  %EQ = icmp eq i32 %"$a", 7
+  br i1 %EQ, label %if0.then, label %endif
+
+if0.then:                                         ; preds = %if0
+  %"$a1" = load i32, i32* %a, align 4
+  ret i32 %"$a1"
+
+endif:                                            ; preds = %if0
+  ret i32 0
+}
 ```
 
 ---
@@ -5150,6 +5341,7 @@ error: test.ura:5:15 unknown character '@'
 5 |     y i32 = 2 @ 1
   |               ^
 help: remove it
+error: aborting due to 2 errors
 ```
 
 ### status
@@ -5177,6 +5369,7 @@ error: test.ura:3:11 expected ':' after the function header
 3 | fn main() i32
   |           ^^^
 help: use fn main() i32:
+error: aborting due to 1 error
 ```
 
 ### status
@@ -5204,6 +5397,7 @@ error: test.ura:3:9 expected '(' after the function name
 3 | fn main i32:
   |         ^^^
 help: use fn main() i32:
+error: aborting due to 1 error
 ```
 
 ### status
@@ -5234,6 +5428,7 @@ error: test.ura:3:21 expected ')' after the parameters
 3 | fn add(a i32, b i32 i32:
   |                     ^^^
 help: use fn add(a i32, b i32) i32:
+error: aborting due to 1 error
 ```
 
 ### status
@@ -5261,6 +5456,7 @@ error: test.ura:3:4 expected a name after 'fn'
 3 | fn () i32:
   |    ^
 help: use fn name() i32:
+error: aborting due to 1 error
 ```
 
 ### status
@@ -5321,6 +5517,7 @@ error: test.ura:5:12 expected ':' after the if condition
 5 |     if x > 1
   |            ^
 help: use if x > 1:
+error: aborting due to 1 error
 ```
 
 ### status
@@ -5351,6 +5548,7 @@ error: test.ura:5:15 expected ':' after the while condition
 5 |     while i < 3
   |               ^
 help: use while i < 3:
+error: aborting due to 1 error
 ```
 
 ### status
@@ -5383,6 +5581,7 @@ error: test.ura:7:5 else has no condition
 7 |     else x > 1:
   |     ^^^^
 help: use elif x > 1:
+error: aborting due to 1 error
 ```
 
 ### status
@@ -5413,6 +5612,7 @@ error: test.ura:5:5 elif without an if before it
 5 |     elif x == 1:
   |     ^^^^
 help: use if x == 1:
+error: aborting due to 1 error
 ```
 
 ### status
@@ -5441,6 +5641,7 @@ error: test.ura:4:18 expected ')' to close this '('
 4 |     x i32 = (1 + 2
   |                  ^
 help: use x i32 = (1 + 2)
+error: aborting due to 1 error
 ```
 
 ### status
@@ -5467,6 +5668,7 @@ error: test.ura:3:11 expected a value after '='
   |
 3 |     x i32 =
   |           ^
+error: aborting due to 1 error
 ```
 
 ### status
@@ -5493,6 +5695,7 @@ error: test.ura:3:15 expected a value after '+'
   |
 3 |     x i32 = 1 +
   |               ^
+error: aborting due to 1 error
 ```
 
 ### status
@@ -5523,6 +5726,7 @@ error: test.ura:7:19 expected ')' to close the call to 'add'
 7 |     return add(1, 2
   |                   ^
 help: use return add(1, 2)
+error: aborting due to 1 error
 ```
 
 ### status
@@ -5551,6 +5755,7 @@ error: test.ura:5:12 undeclared variable 'y'
 5 |     return y
   |            ^
 help: declare it first, like: y i32 = 0
+error: aborting due to 1 error
 ```
 
 ### status
@@ -5690,6 +5895,7 @@ error: test.ura:3:12 no function named 'foo'
   |
 3 |     return foo()
   |            ^^^
+error: aborting due to 1 error
 ```
 
 ### status
@@ -5720,6 +5926,7 @@ error: test.ura:7:12 no function named 'ad'
 7 |     return ad(1, 2)
   |            ^^
 help: did you mean 'add'?
+error: aborting due to 1 error
 ```
 
 ### status
@@ -5809,6 +6016,7 @@ error: test.ura:4:5 break outside a loop
 4 |     break
   |     ^^^^^
 help: break only works inside a while
+error: aborting due to 1 error
 ```
 
 ### status
@@ -5838,6 +6046,7 @@ error: test.ura:5:9 continue outside a loop
 5 |         continue
   |         ^^^^^^^^
 help: continue only works inside a while
+error: aborting due to 1 error
 ```
 
 ### status
@@ -5864,6 +6073,7 @@ error: test.ura:4:12 'x' is a variable, not a function
   |
 4 |     return x()
   |            ^
+error: aborting due to 1 error
 ```
 
 ### status
@@ -5885,10 +6095,11 @@ fn main() i32:
 ### stderr
 
 ```
-error: test.ura:2:15 unexpected character '$'
+error: test.ura:2:15 unknown character '$'
   |
 2 |     x i32 = 5 $
   |               ^
+help: remove it
 error: aborting due to 1 error
 ```
 
@@ -5911,10 +6122,11 @@ fn main() i32:
 ### stderr
 
 ```
-error: test.ura:2:12 unterminated character
+error: test.ura:2:12 unclosed character
   |
 2 |     c i8 = 'a
   |            ^^
+help: use c i8 = 'a'
 error: aborting due to 1 error
 ```
 
@@ -5929,25 +6141,39 @@ error: aborting due to 1 error
 ## 117 — tokenizer: empty character
 
 ```ura
+// expect: 0
 fn main() i32:
     c i8 = ''
-    return 0
+    if c == '\0':
+        return 0
+    return 1
 ```
 
-### stderr
+### llvm ir
 
-```
-error: test.ura:2:12 empty character literal
-  |
-2 |     c i8 = ''
-  |            ^^
-error: aborting due to 1 error
-```
+```llvm
+; ModuleID = 'ura'
+source_filename = "ura"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
+target triple = "x86_64-unknown-linux-gnu"
 
-### status
+define i32 @main() {
+entry:
+  %c = alloca i8, align 1
+  store i8 0, i8* %c, align 1
+  br label %if0
 
-```
-1
+if0:                                              ; preds = %entry
+  %"$c" = load i8, i8* %c, align 1
+  %EQ = icmp eq i8 %"$c", 0
+  br i1 %EQ, label %if0.then, label %endif
+
+if0.then:                                         ; preds = %if0
+  ret i32 0
+
+endif:                                            ; preds = %if0
+  ret i32 1
+}
 ```
 
 ---
@@ -5963,11 +6189,11 @@ fn main() i32:
 ### stderr
 
 ```
-error: test.ura:2:12 a character holds one letter
+error: test.ura:2:12 a character holds one letter, not 2
   |
 2 |     c i8 = 'ab'
   |            ^^^^
-help: for a string, write '"ab"'
+help: use "ab" for a string
 error: aborting due to 1 error
 ```
 
@@ -5990,10 +6216,11 @@ fn main() i32:
 ### stderr
 
 ```
-error: test.ura:2:13 '99999999999' doesn't fit in 'i32'
+error: test.ura:2:13 99999999999 doesn't fit in i32
   |
 2 |     x i32 = 99999999999
   |             ^^^^^^^^^^^
+help: i32 goes from -2147483648 to 2147483647
 error: aborting due to 1 error
 ```
 
@@ -6018,10 +6245,11 @@ fn main() i32:
 ### stderr
 
 ```
-error: test.ura:1:4 expected a function name after 'fn'
+error: test.ura:1:4 expected a name after 'fn'
   |
 1 | fn () i32:
   |    ^
+help: use fn name() i32:
 error: aborting due to 1 error
 ```
 
@@ -6046,10 +6274,11 @@ fn main() i32:
 ### stderr
 
 ```
-error: test.ura:1:13 expected ')' to close the parameters
+error: test.ura:1:13 expected ')' after the parameters
   |
 1 | fn add(a i32:
   |             ^
+help: use fn add(a i32):
 error: aborting due to 1 error
 ```
 
@@ -6488,7 +6717,7 @@ fn main() i32:
 ### stderr
 
 ```
-error: test.ura:2:15 expected an expression after '+'
+error: test.ura:2:15 expected a value after '+'
   |
 2 |     a i32 = 1 +
   |               ^
@@ -6514,10 +6743,11 @@ fn main() i32:
 ### stderr
 
 ```
-error: test.ura:2:13 unclosed '('
+error: test.ura:2:18 expected ')' to close this '('
   |
 2 |     a i32 = (1 + 2
-  |             ^
+  |                  ^
+help: use a i32 = (1 + 2)
 error: aborting due to 1 error
 ```
 
@@ -6676,7 +6906,7 @@ fn main() i32:
 ### stderr
 
 ```
-error: test.ura:2:8 expected 'b1', found 'i32'
+error: test.ura:2:8 expected 'bool', found 'i32'
   |
 2 |     if 1 and 2:
   |        ^
@@ -6701,7 +6931,7 @@ fn main() i32:
 ### stderr
 
 ```
-error: test.ura:2:12 function 'zz' not found
+error: test.ura:2:12 no function named 'zz'
   |
 2 |     return zz()
   |            ^^
@@ -6816,10 +7046,11 @@ fn main() i32:
 ### stderr
 
 ```
-error: test.ura:5:13 expected ')' to close the call to 'f'
+error: test.ura:5:18 expected ')' to close the call to 'f'
   |
 5 |     x i32 = f(1, 2
-  |             ^
+  |                  ^
+help: use x i32 = f(1, 2)
 error: aborting due to 1 error
 ```
 
@@ -6951,7 +7182,7 @@ fn main() i32:
 ### stderr
 
 ```
-error: test.ura:2:13 expected 'i32', found 'b1'
+error: test.ura:2:13 expected 'i32', found 'bool'
   |
 2 |     a i32 = True
   |             ^^^^
@@ -6966,21 +7197,21 @@ error: aborting due to 1 error
 
 ---
 
-## 155 — types: number into b1
+## 155 — types: number into bool
 
 ```ura
 fn main() i32:
-    b b1 = 1
+    b bool = 1
     return 0
 ```
 
 ### stderr
 
 ```
-error: test.ura:2:12 expected 'b1', found 'i32'
+error: test.ura:2:14 expected 'bool', found 'i32'
   |
-2 |     b b1 = 1
-  |            ^
+2 |     b bool = 1
+  |              ^
 error: aborting due to 1 error
 ```
 
@@ -7003,10 +7234,11 @@ fn main() i32:
 ### stderr
 
 ```
-error: test.ura:2:12 '300' doesn't fit in 'i8'
+error: test.ura:2:12 300 doesn't fit in i8
   |
 2 |     x i8 = 300
   |            ^^^
+help: i8 goes from -128 to 127
 error: aborting due to 1 error
 ```
 
@@ -7114,7 +7346,7 @@ fn main() i32:
 ### stderr
 
 ```
-error: test.ura:2:8 expected 'b1', found 'i32'
+error: test.ura:2:8 expected 'bool', found 'i32'
   |
 2 |     if 5:
   |        ^
@@ -7142,7 +7374,7 @@ fn main() i32:
 ### stderr
 
 ```
-error: test.ura:3:11 expected 'b1', found 'i32'
+error: test.ura:3:11 expected 'bool', found 'i32'
   |
 3 |     while a:
   |           ^
@@ -7169,10 +7401,11 @@ fn main() i32:
 ### stderr
 
 ```
-error: test.ura:2:5 'continue' outside of a loop
+error: test.ura:2:5 continue outside a loop
   |
 2 |     continue
   |     ^^^^^^^^
+help: continue only works inside a while
 error: aborting due to 1 error
 ```
 
@@ -7196,10 +7429,11 @@ fn main() i32:
 ### stderr
 
 ```
-error: test.ura:2:5 'elif' without a matching 'if'
+error: test.ura:2:5 elif without an if before it
   |
 2 |     elif True:
   |     ^^^^
+help: use if True:
 error: aborting due to 1 error
 ```
 
@@ -7223,7 +7457,7 @@ fn main() i32:
 ### stderr
 
 ```
-error: test.ura:2:5 'else' without a matching 'if'
+error: test.ura:2:5 else without an if before it
   |
 2 |     else:
   |     ^^^^
@@ -7251,10 +7485,11 @@ fn main() i32:
 ### stderr
 
 ```
-error: test.ura:3:12 expected ':' after the 'if' condition
+error: test.ura:3:12 expected ':' after the if condition
   |
 3 |     if a > 1
   |            ^
+help: use if a > 1:
 error: aborting due to 1 error
 ```
 
@@ -7281,10 +7516,11 @@ fn main() i32:
 ### stderr
 
 ```
-error: test.ura:5:14 expected ':' after the 'elif' condition
+error: test.ura:5:14 expected ':' after the elif condition
   |
 5 |     elif a > 0
   |              ^
+help: use elif a > 0:
 error: aborting due to 1 error
 ```
 
@@ -7310,10 +7546,11 @@ fn main() i32:
 ### stderr
 
 ```
-error: test.ura:5:5 expected ':' after 'else'
+error: test.ura:5:5 expected ':' after else
   |
 5 |     else
   |     ^^^^
+help: use else:
 error: aborting due to 1 error
 ```
 
@@ -7338,10 +7575,11 @@ fn main() i32:
 ### stderr
 
 ```
-error: test.ura:3:15 expected ':' after the 'while' condition
+error: test.ura:3:15 expected ':' after the while condition
   |
 3 |     while a > 0
   |               ^
+help: use while a > 0:
 error: aborting due to 1 error
 ```
 
@@ -7395,11 +7633,11 @@ fn main() i32:
 ### stderr
 
 ```
-error: test.ura:5:10 'else' takes no condition
+error: test.ura:5:5 else has no condition
   |
 5 |     else a > 0:
-  |          ^
-help: use 'elif'
+  |     ^^^^
+help: use elif a > 0:
 error: aborting due to 1 error
 ```
 
@@ -7462,14 +7700,16 @@ fn main() i32:
 ### stderr
 
 ```
-error: test.ura:1:8 expected ':' after the function signature
+error: test.ura:1:8 expected ':' after the function header
   |
 1 | fn f() i32
   |        ^^^
-error: test.ura:5:12 unclosed '('
+help: use fn f() i32:
+error: test.ura:5:13 expected ')' to close this '('
   |
 5 |     return (2
-  |            ^
+  |             ^
+help: use return (2)
 error: aborting due to 2 errors
 ```
 
@@ -7521,7 +7761,7 @@ error: aborting due to 1 error
 fn foo(a i32):
    return
 
-fn foo(a b1):
+fn foo(a bool):
    return
 
 fn main() i32:
@@ -7577,29 +7817,29 @@ fn main() i32:
 ### llvm ir
 
 ```llvm
-; ModuleID = 'ura-module'
-source_filename = "ura-module"
+; ModuleID = 'ura'
+source_filename = "ura"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
-target triple = "x86_64-pc-linux-gnu"
+target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @main() {
 entry:
   %a = alloca i32, align 4
   store i32 -10, i32* %a, align 4
-  %a1 = load i32, i32* %a, align 4
-  %ADD = add i32 %a1, 2
+  %"$a" = load i32, i32* %a, align 4
+  %ADD = add i32 %"$a", 2
   store i32 %ADD, i32* %a, align 4
-  %a2 = load i32, i32* %a, align 4
-  %MUL = mul i32 %a2, 4
+  %"$a1" = load i32, i32* %a, align 4
+  %MUL = mul i32 %"$a1", 4
   store i32 %MUL, i32* %a, align 4
-  %a3 = load i32, i32* %a, align 4
-  %DIV = sdiv i32 %a3, 2
+  %"$a2" = load i32, i32* %a, align 4
+  %DIV = sdiv i32 %"$a2", 2
   store i32 %DIV, i32* %a, align 4
-  %a4 = load i32, i32* %a, align 4
-  %SUB = sub i32 %a4, 2
+  %"$a3" = load i32, i32* %a, align 4
+  %SUB = sub i32 %"$a3", 2
   store i32 %SUB, i32* %a, align 4
-  %a5 = load i32, i32* %a, align 4
-  %MOD = srem i32 %a5, 3
+  %"$a4" = load i32, i32* %a, align 4
+  %MOD = srem i32 %"$a4", 3
   store i32 %MOD, i32* %a, align 4
   ret i32 0
 }
@@ -7611,7 +7851,7 @@ entry:
 
 ```ura
 fn main() i32:
-   flag b1 = True
+   flag bool = True
    if flag:
       return 1
    return 0
@@ -7842,6 +8082,20 @@ fn main() i32:
     return 42
 ```
 
+### llvm ir
+
+```llvm
+; ModuleID = 'ura'
+source_filename = "ura"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
+target triple = "x86_64-unknown-linux-gnu"
+
+define i32 @main() {
+entry:
+  ret i32 42
+}
+```
+
 ---
 
 ## 187 — function: declare a variable and return it
@@ -7853,6 +8107,23 @@ fn main() i32:
 fn main() i32:
     a i32 = 7
     return a
+```
+
+### llvm ir
+
+```llvm
+; ModuleID = 'ura'
+source_filename = "ura"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
+target triple = "x86_64-unknown-linux-gnu"
+
+define i32 @main() {
+entry:
+  %a = alloca i32, align 4
+  store i32 7, i32* %a, align 4
+  %"$a" = load i32, i32* %a, align 4
+  ret i32 %"$a"
+}
 ```
 
 ---
@@ -7869,6 +8140,33 @@ fn main() i32:
     return add(40, 2)
 ```
 
+### llvm ir
+
+```llvm
+; ModuleID = 'ura'
+source_filename = "ura"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
+target triple = "x86_64-unknown-linux-gnu"
+
+define i32 @add(i32 %0, i32 %1) {
+entry:
+  %a = alloca i32, align 4
+  %b = alloca i32, align 4
+  store i32 %0, i32* %a, align 4
+  store i32 %1, i32* %b, align 4
+  %"$a" = load i32, i32* %a, align 4
+  %"$b" = load i32, i32* %b, align 4
+  %ADD = add i32 %"$a", %"$b"
+  ret i32 %ADD
+}
+
+define i32 @main() {
+entry:
+  %call.add = call i32 @add(i32 40, i32 2)
+  ret i32 %call.add
+}
+```
+
 ---
 
 ## 189 — function: forward reference: call a function declared later
@@ -7881,6 +8179,31 @@ fn main() i32:
     return dbl(21)
 fn dbl(n i32) i32:
     return n + n
+```
+
+### llvm ir
+
+```llvm
+; ModuleID = 'ura'
+source_filename = "ura"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
+target triple = "x86_64-unknown-linux-gnu"
+
+define i32 @main() {
+entry:
+  %call.dbl = call i32 @dbl(i32 21)
+  ret i32 %call.dbl
+}
+
+define i32 @dbl(i32 %0) {
+entry:
+  %n = alloca i32, align 4
+  store i32 %0, i32* %n, align 4
+  %"$n" = load i32, i32* %n, align 4
+  %"$n1" = load i32, i32* %n, align 4
+  %ADD = add i32 %"$n", %"$n1"
+  ret i32 %ADD
+}
 ```
 
 ---
@@ -7897,6 +8220,44 @@ fn add(a i32, b i32) i32:
     return a + b
 fn main() i32:
     return add(square(5), 3)
+```
+
+### llvm ir
+
+```llvm
+; ModuleID = 'ura'
+source_filename = "ura"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
+target triple = "x86_64-unknown-linux-gnu"
+
+define i32 @square(i32 %0) {
+entry:
+  %n = alloca i32, align 4
+  store i32 %0, i32* %n, align 4
+  %"$n" = load i32, i32* %n, align 4
+  %"$n1" = load i32, i32* %n, align 4
+  %MUL = mul i32 %"$n", %"$n1"
+  ret i32 %MUL
+}
+
+define i32 @add(i32 %0, i32 %1) {
+entry:
+  %a = alloca i32, align 4
+  %b = alloca i32, align 4
+  store i32 %0, i32* %a, align 4
+  store i32 %1, i32* %b, align 4
+  %"$a" = load i32, i32* %a, align 4
+  %"$b" = load i32, i32* %b, align 4
+  %ADD = add i32 %"$a", %"$b"
+  ret i32 %ADD
+}
+
+define i32 @main() {
+entry:
+  %call.square = call i32 @square(i32 5)
+  %call.add = call i32 @add(i32 %call.square, i32 3)
+  ret i32 %call.add
+}
 ```
 
 ---
@@ -7933,6 +8294,36 @@ fn main() i32:
     return n
 ```
 
+### llvm ir
+
+```llvm
+; ModuleID = 'ura'
+source_filename = "ura"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
+target triple = "x86_64-unknown-linux-gnu"
+
+define i32 @inc(i32 %0) {
+entry:
+  %n = alloca i32, align 4
+  store i32 %0, i32* %n, align 4
+  %"$n" = load i32, i32* %n, align 4
+  %ADD = add i32 %"$n", 1
+  store i32 %ADD, i32* %n, align 4
+  %"$n1" = load i32, i32* %n, align 4
+  ret i32 %"$n1"
+}
+
+define i32 @main() {
+entry:
+  %n = alloca i32, align 4
+  store i32 5, i32* %n, align 4
+  %"$n" = load i32, i32* %n, align 4
+  %call.inc = call i32 @inc(i32 %"$n")
+  %"$n1" = load i32, i32* %n, align 4
+  ret i32 %"$n1"
+}
+```
+
 ---
 
 ## 193 — function: redeclaring a function
@@ -7955,10 +8346,26 @@ fn main() i32:
 ## 194 — function: calling a function that does not exist
 
 ```ura
-// error: Undeclared function 'bar'
+// error: no function named 'bar'
 
 fn main() i32:
     return bar(3)
+```
+
+### stderr
+
+```
+error: test.ura:4:12 no function named 'bar'
+  |
+4 |     return bar(3)
+  |            ^^^
+error: aborting due to 1 error
+```
+
+### status
+
+```
+1
 ```
 
 ---
@@ -8053,11 +8460,28 @@ fn main() i32:
 ## 200 — lexer: unterminated string literal
 
 ```ura
-// error: Unterminated string literal, expected '"'
+// error: unclosed string
 
 fn main() i32:
     output("hello)
     return 0
+```
+
+### stderr
+
+```
+error: test.ura:4:12 unclosed string
+  |
+4 |     output("hello)
+  |            ^^^^^^^
+help: use output("hello)"
+error: aborting due to 1 error
+```
+
+### status
+
+```
+1
 ```
 
 ---
@@ -8065,11 +8489,28 @@ fn main() i32:
 ## 201 — lexer: unterminated character literal
 
 ```ura
-// error: Unterminated character literal, expected "'"
+// error: unclosed character
 
 fn main() i32:
     c char = 'a
     return 0
+```
+
+### stderr
+
+```
+error: test.ura:4:14 unclosed character
+  |
+4 |     c char = 'a
+  |              ^^
+help: use c char = 'a'
+error: aborting due to 1 error
+```
+
+### status
+
+```
+1
 ```
 
 ---
@@ -8077,7 +8518,7 @@ fn main() i32:
 ## 202 — lexer: unterminated block comment
 
 ```ura
-// error: Unterminated block comment, expected '*/'
+// error: unclosed comment
 
 /* this comment never closes
 fn main() i32:
@@ -8085,16 +8526,50 @@ fn main() i32:
     return 0
 ```
 
+### stderr
+
+```
+error: test.ura:3:1 unclosed comment
+  |
+3 | /* this comment never closes
+  | ^^
+help: add */ to close it
+error: aborting due to 1 error
+```
+
+### status
+
+```
+1
+```
+
 ---
 
 ## 203 — lexer: an unexpected character
 
 ```ura
-// error: Unexpected character '#'
+// error: unknown character '#'
 
 fn main() i32:
     a i32 = 5 # 1
     return 0
+```
+
+### stderr
+
+```
+error: test.ura:4:15 unknown character '#'
+  |
+4 |     a i32 = 5 # 1
+  |               ^
+help: remove it
+error: aborting due to 1 error
+```
+
+### status
+
+```
+1
 ```
 
 ---
@@ -8102,12 +8577,29 @@ fn main() i32:
 ## 204 — lexer: an unknown escape sequence
 
 ```ura
-// error: Unknown escape character: \q
+// error: unknown escape '\q'
 
 fn main() i32:
     c char = '\q'
     output(c, "\n")
     return 0
+```
+
+### stderr
+
+```
+error: test.ura:4:15 unknown escape '\q'
+  |
+4 |     c char = '\q'
+  |               ^^
+help: the escapes are \n \t \r \0 \\ \" \'
+error: aborting due to 1 error
+```
+
+### status
+
+```
+1
 ```
 
 ---
@@ -8127,7 +8619,7 @@ fn main() i32:
 ## 206 — lexer: a call with no closing parenthesis
 
 ```ura
-// error: Unexpected token
+// error: expected ')' to close the call to 'add'
 
 fn add(a i32, b i32) i32:
     return a + b
@@ -8137,12 +8629,29 @@ fn main() i32:
     return 0
 ```
 
+### stderr
+
+```
+error: test.ura:7:20 expected ')' to close the call to 'add'
+  |
+7 |     x i32 = add(1, 2
+  |                    ^
+help: use x i32 = add(1, 2)
+error: aborting due to 1 error
+```
+
+### status
+
+```
+1
+```
+
 ---
 
 ## 207 — lexer: a function declaration missing its colon
 
 ```ura
-// error: Expected ':' after function answer
+// error: expected ':' after the function header
 
 fn answer() i32
     return 42
@@ -8152,12 +8661,29 @@ fn main() i32:
     return 0
 ```
 
+### stderr
+
+```
+error: test.ura:3:13 expected ':' after the function header
+  |
+3 | fn answer() i32
+  |             ^^^
+help: use fn answer() i32:
+error: aborting due to 1 error
+```
+
+### status
+
+```
+1
+```
+
 ---
 
 ## 208 — lexer: a function declaration missing its name
 
 ```ura
-// error: Expected a function name after 'fn'
+// error: expected a name after 'fn'
 
 fn () i32:
     return 0
@@ -8165,6 +8691,23 @@ fn () i32:
 fn main() i32:
     output("hi\n")
     return 0
+```
+
+### stderr
+
+```
+error: test.ura:3:4 expected a name after 'fn'
+  |
+3 | fn () i32:
+  |    ^
+help: use fn name() i32:
+error: aborting due to 1 error
+```
+
+### status
+
+```
+1
 ```
 
 ---
@@ -8202,13 +8745,30 @@ fn main() i32:
 ## 211 — lexer: if and while missing their colon
 
 ```ura
-// error: Expected ':' to open the 'if' body
+// error: expected ':' after the if condition
 
 fn main() i32:
     x i32 = 5
     if x > 0
         output("positive\n")
     return 0
+```
+
+### stderr
+
+```
+error: test.ura:5:12 expected ':' after the if condition
+  |
+5 |     if x > 0
+  |            ^
+help: use if x > 0:
+error: aborting due to 1 error
+```
+
+### status
+
+```
+1
 ```
 
 ---
@@ -8245,11 +8805,27 @@ fn main() i32:
 ## 214 — lexer: an unexpected token in an expression
 
 ```ura
-// error: Unexpected token
+// error: unexpected '*'
 
 fn main() i32:
     x i32 = *
     return 0
+```
+
+### stderr
+
+```
+error: test.ura:4:13 unexpected '*'
+  |
+4 |     x i32 = *
+  |             ^
+error: aborting due to 1 error
+```
+
+### status
+
+```
+1
 ```
 
 ---
@@ -8287,6 +8863,32 @@ fn main() i32:
     d bool
     c = True
     return 9
+```
+
+### llvm ir
+
+```llvm
+; ModuleID = 'ura'
+source_filename = "ura"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
+target triple = "x86_64-unknown-linux-gnu"
+
+define i1 @flag() {
+entry:
+  ret i1 true
+}
+
+define i32 @main() {
+entry:
+  %b = alloca i1, align 1
+  %c = alloca i1, align 1
+  %d = alloca i1, align 1
+  %call.flag = call i1 @flag()
+  store i1 %call.flag, i1* %b, align 1
+  store i1 false, i1* %c, align 1
+  store i1 true, i1* %c, align 1
+  ret i32 9
+}
 ```
 
 ---
@@ -8430,6 +9032,20 @@ fn main() i32:
     return 2 * 3 + 20 / 4 - 1
 ```
 
+### llvm ir
+
+```llvm
+; ModuleID = 'ura'
+source_filename = "ura"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
+target triple = "x86_64-unknown-linux-gnu"
+
+define i32 @main() {
+entry:
+  ret i32 10
+}
+```
+
 ---
 
 ## 222 — operator: reassign an existing variable (2*10 + 3)
@@ -8444,6 +9060,27 @@ fn main() i32:
     return a
 ```
 
+### llvm ir
+
+```llvm
+; ModuleID = 'ura'
+source_filename = "ura"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
+target triple = "x86_64-unknown-linux-gnu"
+
+define i32 @main() {
+entry:
+  %a = alloca i32, align 4
+  store i32 2, i32* %a, align 4
+  %"$a" = load i32, i32* %a, align 4
+  %MUL = mul i32 %"$a", 10
+  %ADD = add i32 %MUL, 3
+  store i32 %ADD, i32* %a, align 4
+  %"$a1" = load i32, i32* %a, align 4
+  ret i32 %"$a1"
+}
+```
+
 ---
 
 ## 223 — operator: modulo
@@ -8454,6 +9091,20 @@ fn main() i32:
 
 fn main() i32:
     return 17 % 5
+```
+
+### llvm ir
+
+```llvm
+; ModuleID = 'ura'
+source_filename = "ura"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
+target triple = "x86_64-unknown-linux-gnu"
+
+define i32 @main() {
+entry:
+  ret i32 2
+}
 ```
 
 ---
@@ -8857,5 +9508,314 @@ fn main() i32:
     b i32 = p
     output(a, b, "\n")
     return 0
+```
+
+---
+
+## 242 — proto: a string passed to a fn with an i8[] param
+
+```ura
+// stdout: hi ura
+// expect: 0
+proto printf(fmt i8[], ...) i32
+
+fn greet(name i8[]):
+    printf("hi %s\n", name)
+
+fn main() i32:
+    greet("ura")
+    return 0
+```
+
+### llvm ir
+
+```llvm
+; ModuleID = 'ura'
+source_filename = "ura"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
+target triple = "x86_64-unknown-linux-gnu"
+
+declare i32 @printf(i8*, ...)
+
+define void @greet(i8* %0) {
+entry:
+  %name = alloca i8*, align 8
+  %arr = alloca [7 x i8], align 1
+  store i8* %0, i8** %name, align 8
+  store [7 x i8] c"hi %s\0A\00", [7 x i8]* %arr, align 1
+  %1 = getelementptr inbounds [7 x i8], [7 x i8]* %arr, i32 0, i32 0
+  %"$name" = load i8*, i8** %name, align 8
+  %call.printf = call i32 (i8*, ...) @printf(i8* %1, i8* %"$name")
+  ret void
+}
+
+define i32 @main() {
+entry:
+  %arr = alloca [4 x i8], align 1
+  store [4 x i8] c"ura\00", [4 x i8]* %arr, align 1
+  %0 = getelementptr inbounds [4 x i8], [4 x i8]* %arr, i32 0, i32 0
+  call void @greet(i8* %0)
+  ret i32 0
+}
+```
+
+---
+
+## 243 — variables: unary minus on a variable and a parameter
+
+```ura
+// expect: 12   (neg(-5) + 7)
+fn neg(n i32) i32:
+    return -n
+
+fn main() i32:
+    a i32 = 5
+    b i32 = -a
+    return neg(b) + -(-7)
+```
+
+### llvm ir
+
+```llvm
+; ModuleID = 'ura'
+source_filename = "ura"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
+target triple = "x86_64-unknown-linux-gnu"
+
+define i32 @neg(i32 %0) {
+entry:
+  %n = alloca i32, align 4
+  store i32 %0, i32* %n, align 4
+  %"$n" = load i32, i32* %n, align 4
+  %NEG = sub i32 0, %"$n"
+  ret i32 %NEG
+}
+
+define i32 @main() {
+entry:
+  %a = alloca i32, align 4
+  %b = alloca i32, align 4
+  store i32 5, i32* %a, align 4
+  %"$a" = load i32, i32* %a, align 4
+  %NEG = sub i32 0, %"$a"
+  store i32 %NEG, i32* %b, align 4
+  %"$b" = load i32, i32* %b, align 4
+  %call.neg = call i32 @neg(i32 %"$b")
+  %ADD = add i32 %call.neg, 7
+  ret i32 %ADD
+}
+```
+
+---
+
+## 244 — global scope: a top-level statement runs before main
+
+```ura
+// expect: 15
+count i32 = 10
+count += 5
+
+fn main() i32:
+    return count
+```
+
+### llvm ir
+
+```llvm
+; ModuleID = 'ura'
+source_filename = "ura"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
+target triple = "x86_64-unknown-linux-gnu"
+
+@count = global i32 0
+
+define i32 @main() {
+entry:
+  store i32 10, i32* @count, align 4
+  %"$count" = load i32, i32* @count, align 4
+  %ADD = add i32 %"$count", 5
+  store i32 %ADD, i32* @count, align 4
+  %"$count1" = load i32, i32* @count, align 4
+  ret i32 %"$count1"
+}
+```
+
+---
+
+## 245 — function: early bare return in a void function
+
+```ura
+// expect: 3
+total i32 = 0
+
+fn add_small(n i32):
+    if n > 2:
+        return
+    total += n
+
+fn main() i32:
+    add_small(1)
+    add_small(5)
+    add_small(2)
+    return total
+```
+
+### llvm ir
+
+```llvm
+; ModuleID = 'ura'
+source_filename = "ura"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
+target triple = "x86_64-unknown-linux-gnu"
+
+@total = global i32 0
+
+define void @add_small(i32 %0) {
+entry:
+  %n = alloca i32, align 4
+  store i32 %0, i32* %n, align 4
+  br label %if0
+
+if0:                                              ; preds = %entry
+  %"$n" = load i32, i32* %n, align 4
+  %GT = icmp sgt i32 %"$n", 2
+  br i1 %GT, label %if0.then, label %endif
+
+if0.then:                                         ; preds = %if0
+  ret void
+
+endif:                                            ; preds = %if0
+  %"$n1" = load i32, i32* %n, align 4
+  %"$total" = load i32, i32* @total, align 4
+  %ADD = add i32 %"$total", %"$n1"
+  store i32 %ADD, i32* @total, align 4
+  ret void
+}
+
+define i32 @main() {
+entry:
+  store i32 0, i32* @total, align 4
+  call void @add_small(i32 1)
+  call void @add_small(i32 5)
+  call void @add_small(i32 2)
+  %"$total" = load i32, i32* @total, align 4
+  ret i32 %"$total"
+}
+```
+
+---
+
+## 246 — bool: i1 and bool are the same type
+
+```ura
+// expect: 2
+fn main() i32:
+    a i1 = True
+    b bool = a
+    if b:
+        return 2
+    return 0
+```
+
+### llvm ir
+
+```llvm
+; ModuleID = 'ura'
+source_filename = "ura"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
+target triple = "x86_64-unknown-linux-gnu"
+
+define i32 @main() {
+entry:
+  %a = alloca i1, align 1
+  %b = alloca i1, align 1
+  store i1 true, i1* %a, align 1
+  %"$a" = load i1, i1* %a, align 1
+  store i1 %"$a", i1* %b, align 1
+  br label %if0
+
+if0:                                              ; preds = %entry
+  %"$b" = load i1, i1* %b, align 1
+  br i1 %"$b", label %if0.then, label %endif
+
+if0.then:                                         ; preds = %if0
+  ret i32 2
+
+endif:                                            ; preds = %if0
+  ret i32 0
+}
+```
+
+---
+
+## 247 — tokenizer: a block comment over two lines, /*/ does not close it
+
+```ura
+// expect: 5
+/*/ this comment opens with slash star slash
+   and goes on until here */
+fn main() i32:
+    return 5
+```
+
+### llvm ir
+
+```llvm
+; ModuleID = 'ura'
+source_filename = "ura"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
+target triple = "x86_64-unknown-linux-gnu"
+
+define i32 @main() {
+entry:
+  ret i32 5
+}
+```
+
+---
+
+## 248 — calls: arguments over several lines
+
+```ura
+// expect: 6
+fn add(a i32, b i32, c i32) i32:
+    return a + b + c
+
+fn main() i32:
+    return add(
+        1,
+        2,
+    3)
+```
+
+### llvm ir
+
+```llvm
+; ModuleID = 'ura'
+source_filename = "ura"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
+target triple = "x86_64-unknown-linux-gnu"
+
+define i32 @add(i32 %0, i32 %1, i32 %2) {
+entry:
+  %a = alloca i32, align 4
+  %b = alloca i32, align 4
+  %c = alloca i32, align 4
+  store i32 %0, i32* %a, align 4
+  store i32 %1, i32* %b, align 4
+  store i32 %2, i32* %c, align 4
+  %"$a" = load i32, i32* %a, align 4
+  %"$b" = load i32, i32* %b, align 4
+  %ADD = add i32 %"$a", %"$b"
+  %"$c" = load i32, i32* %c, align 4
+  %ADD1 = add i32 %ADD, %"$c"
+  ret i32 %ADD1
+}
+
+define i32 @main() {
+entry:
+  %call.add = call i32 @add(i32 1, i32 2, i32 3)
+  ret i32 %call.add
+}
 ```
 
