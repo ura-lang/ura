@@ -251,6 +251,7 @@ char *type_names[END + 1] = {
 };
 
 #include "./check.c"
+#include "./package.c"
 
 // TOKENIZE
 Token *new_token(Type type, Token *from) {
@@ -649,38 +650,6 @@ void parse_tokens(Node *scope, int start, Node *types) {
     }
     ura.exe_pos = exe_pos;
     ura.types = outer;
-}
-
-char *find_package(char *name) {
-    if (!strncmp2(name, "@/", 2)) {
-        char *path = format("%s/%s.ura", dirname2(ura.files[0]->path), name);
-        return access(path, R_OK) == 0 ? path : NULL;
-    }
-    char *package = strdup2(name + 2);
-    char *version = strchr(package, '@');
-    if (version)
-        *version++ = '\0';
-    char *dirs[] = { getenv("URA_LIB"), format("%s/.ura/lib", getenv("HOME")) };
-    for (int i = 0; i < 2; i++) {
-        if (dirs[i] == NULL)
-            continue;
-        char *paths[] = {
-            format(
-                "%s/%s/%s/%s.ura",
-                dirs[i],
-                package,
-                version ? version : "current",
-                package
-            ),
-            version ? NULL : format("%s/%s.ura", dirs[i], package),
-        };
-        for (int j = 0; j < 2; j++) {
-            if (paths[j] == NULL || access(paths[j], R_OK) != 0)
-                continue;
-            return paths[j];
-        }
-    }
-    return NULL;
 }
 
 void parse_package(File *package) {
@@ -1180,7 +1149,7 @@ Node *parse_prime() {
                 name->e,
                 format("package '%s' not found", package),
                 strncmp2(package, "@/", 2)
-                    ? format("run: ura --install %s", package + 2)
+                    ? format("run: ura install %s", package + 2)
                     : NULL
             );
         else
@@ -2255,7 +2224,8 @@ int main(int ac, char **av) {
     atexit(arena_free);
     arena_reserve(1000);
     ucg_bin_path("build/exe.out");
-    parse_args(ac, av);
+    bool run = parse_args(ac, av);
+    int code = 0;
     ura.tokens_count = 0;
     ura.exe_pos = 0;
 
@@ -2311,14 +2281,15 @@ int main(int ac, char **av) {
     ucg_compile();
     ucg_path("build/out.ll");
     ucg_gen();
-    if (DEBUG)
-        ucg_run_bin();
+    if (DEBUG || run)
+        code = ucg_run_bin();
     ucg_finish();
 #            endif // ASM
 #        endif     // ANALYZE
 #    endif         // AST
 #endif             // TOKENIZE
     print("did allocate %zu\n", arena_size());
+    return code;
 }
 
 // UTILS / FORMATING / PUTING
@@ -2491,11 +2462,84 @@ __attribute__((sentinel)) bool includes(Type to_find, ...) {
     return false;
 }
 
-void parse_args(int ac, char **av) {
+void init_project(char *name) {
+    if (access(format("%s/ura.project", name), F_OK) == 0) {
+        eprint("'%s' already has a ura.project\n", name);
+        exit(1);
+    }
+    mkdir2(name);
+    mkdir2(format("%s/src", name));
+    char *files[][2] = {
+        { "ura.project", format("name \"%s\"\nversion \"0.1.0\"\n", name) },
+        { "src/main.ura", "fn main() i32:\n    output(\"hello\\n\")\n    return 0\n" },
+        { ".gitignore", "build/\n" },
+    };
+    for (size_t i = 0; i < sizeof(files) / sizeof(*files); i++) {
+        ioFile fp = fopen(format("%s/%s", name, files[i][0]), "w");
+        if (fp == NULL) {
+            eprint("can't write %s/%s\n", name, files[i][0]);
+            exit(1);
+        }
+        fputs(files[i][1], fp);
+        fclose(fp);
+    }
+    help("created %s/, run it with: cd %s && ura run\n", name, name);
+}
+
+void build_project(void) {
+    if (access("ura.project", R_OK) != 0) {
+        eprint("no ura.project in this folder\n");
+        help("create a project with: ura init <name>\n");
+        exit(1);
+    }
+    File *project = new_file("ura.project");
+    open_file(project);
+    char *name = strstr(project->buff, "name \"");
+    char *end = name ? strchr(name + 6, '"') : NULL;
+    if (end == NULL) {
+        eprint("ura.project has no name\n");
+        help("add a line: name \"<name>\"\n");
+        exit(1);
+    }
+    name += 6;
+    ucg_bin_path(format("build/%s", strndup2(name, end - name)));
+    append(ura.files, new_file("src/main.ura"));
+}
+
+bool parse_args(int ac, char **av) {
     if (ac < 2) {
         eprint("expected an argument:\n");
         help("%s <file>.ura\n", av[0]);
         exit(1);
+    }
+    if (strcmp2(av[1], "init")) {
+        if (ac < 3) {
+            eprint("expected a project name:\n");
+            help("%s init <name>\n", av[0]);
+            exit(1);
+        }
+        init_project(av[2]);
+        exit(0);
+    }
+    bool install = strcmp2(av[1], "install");
+    if (install || strcmp2(av[1], "remove")) {
+        if (ac < 3) {
+            eprint("expected a package name:\n");
+            help("%s %s <name>\n", av[0], av[1]);
+            exit(1);
+        }
+        for (int i = 2; i < ac; i++) {
+            if (install)
+                install_package(av[i]);
+            else
+                remove_package(av[i]);
+        }
+        exit(0);
+    }
+    bool run = strcmp2(av[1], "run");
+    if (run || strcmp2(av[1], "build")) {
+        build_project();
+        return run;
     }
     for (int i = 1; i < ac && ura.errors_count == 0; i++) {
         char *arg = av[i];
@@ -2518,6 +2562,7 @@ void parse_args(int ac, char **av) {
             append(ura.files, file);
         }
     }
+    return false;
 }
 
 char *parse_escaped(char *input, int s, int e) {
