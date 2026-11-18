@@ -43,7 +43,6 @@ struct Token {
     bool is_varg;
     bool is_pub;
     bool is_uint;
-    bool is_operator;
     // uraIR ir;
 
     Ucg *ucg;
@@ -80,6 +79,7 @@ struct Node {
         Node *loop;
         Node *operand;
         Node *scope;
+        Node *symbol;
     };
     union {
         Node *right;
@@ -88,11 +88,12 @@ struct Node {
         Node *declared;
         Node *to_type;
         Node *index;
+        Node *to_copy;
     };
 
     expand(Node *, children);
     expand(Ucg *, temporaries);
-    expand(Node *, temporary_drops);
+    expand(Node *, temporary_types);
 };
 
 struct uraError {
@@ -249,6 +250,8 @@ char *type_names[END + 1] = {
     // [I32] = "num",
 };
 
+#include "./check.c"
+
 // TOKENIZE
 Token *new_token(Type type, Token *from) {
     Token *new = arena_alloc(1, sizeof(Token));
@@ -261,6 +264,46 @@ Token *new_token(Type type, Token *from) {
     }
     append(ura.tokens, new);
     return new;
+}
+
+File *file_at(int pos) {
+    File *found = ura.files[0];
+    for (int i = 0; i < ura.files_count; i++) {
+        File *file = ura.files[i];
+        if (!file->opened || file->start > pos || file->start < found->start)
+            continue;
+        found = file;
+    }
+    return found;
+}
+
+char *text_at(int pos) {
+    File *file = file_at(pos);
+    return file->buff + pos - file->start;
+}
+
+int end_of_sources(void) {
+    int end = 0;
+    for (int i = 0; i < ura.files_count; i++) {
+        File *file = ura.files[i];
+        if (file->opened && file->start + file->len + 1 > end)
+            end = file->start + file->len + 1;
+    }
+    return end;
+}
+
+int line_start_in(char *buff, int pos) {
+    while (pos > 0 && buff[pos - 1] != '\n')
+        pos--;
+    while (buff[pos] == ' ')
+        pos++;
+    return pos;
+}
+
+int line_end_in(char *buff, int pos) {
+    while (buff[pos] && buff[pos] != '\n')
+        pos++;
+    return pos;
 }
 
 Token *parse_id(int s, int e, int space) {
@@ -336,11 +379,14 @@ Token *parse_char(int s, int e, int space) {
     return new;
 }
 
-void tokenize(int start, int space2) {
-    int s = start;
-    int e = start;
-    int space = space2;
-    char *buff = ura.file->buff;
+void tokenize(File *file) {
+    ura.file = file;
+    int first_token = ura.tokens_count;
+    int first_error = ura.errors_count;
+    int s = 0;
+    int e = 0;
+    int space = 0;
+    char *buff = file->buff;
     while (buff[e] != '\0') {
         s = e;
         if (isspace(buff[e])) {
@@ -349,7 +395,7 @@ void tokenize(int start, int space2) {
                 e++;
             }
             if (buff[s] == '\n') {
-                space = space2;
+                space = 0;
                 s = e - 1;
             }
             while (buff[e] != '\n' && isspace(buff[e])) {
@@ -404,7 +450,7 @@ void tokenize(int start, int space2) {
                 e++;
             }
             if (buff[e] != c) {
-                int start = line_start(s);
+                int start = line_start_in(buff, s);
                 add_error(
                     s,
                     e,
@@ -445,8 +491,8 @@ void tokenize(int start, int space2) {
         }
         if (buff[s] == '@' && isalpha(buff[s + 1]))
             e++; // SKIP @
-        while ((isalpha(buff[s]) || buff[s] == '_' || buff[s] == '@') &&
-               (isalnum(buff[e]) || buff[e] == '_'))
+        bool starts_name = isalpha(buff[s]) || buff[s] == '_' || buff[s] == '@';
+        while (starts_name && (isalnum(buff[e]) || buff[e] == '_'))
             e++;
         if (e != s) {
             parse_id(s, e, space);
@@ -474,6 +520,14 @@ void tokenize(int start, int space2) {
         add_error(s, s + 1, format("unknown character '%c'", buff[s]), "remove it");
         e++;
     }
+    for (int i = first_token; i < ura.tokens_count; i++) {
+        ura.tokens[i]->s += file->start;
+        ura.tokens[i]->e += file->start;
+    }
+    for (int i = first_error; i < ura.errors_count; i++) {
+        ura.errors[i].s += file->start;
+        ura.errors[i].e += file->start;
+    }
 }
 
 // AST
@@ -497,23 +551,17 @@ Token *next() {
 }
 
 int line_start(int pos) {
-    char *buff = ura.file->buff;
-    while (pos > 0 && buff[pos - 1] != '\n')
-        pos--;
-    while (buff[pos] == ' ')
-        pos++;
-    return pos;
+    File *file = file_at(pos);
+    return file->start + line_start_in(file->buff, pos - file->start);
 }
 
 char *token_text(Token *token) {
-    return format("%.*s", token->e - token->s, ura.file->buff + token->s);
+    return format("%.*s", token->e - token->s, text_at(token->s));
 }
 
 int line_end(int pos) {
-    char *buff = ura.file->buff;
-    while (buff[pos] && buff[pos] != '\n')
-        pos++;
-    return pos;
+    File *file = file_at(pos);
+    return file->start + line_end_in(file->buff, pos - file->start);
 }
 
 void expect(Type type, char *msg, char *fix) {
@@ -521,7 +569,6 @@ void expect(Type type, char *msg, char *fix) {
         next();
         return;
     }
-    char *buff = ura.file->buff;
     Token *prev = ura.tokens[ura.exe_pos - 1];
     Token *at = peek(0)->line == prev->line ? peek(0) : prev;
     int start = line_start(prev->s);
@@ -533,10 +580,10 @@ void expect(Type type, char *msg, char *fix) {
         format(
             "use %.*s%s%.*s",
             prev->e - start,
-            buff + start,
+            text_at(start),
             fix,
             end - prev->e,
-            buff + prev->e
+            text_at(prev->e)
         )
     );
 }
@@ -590,128 +637,21 @@ Node *find_template_type(char *name) {
     return NULL;
 }
 
-int type_end(int pos) {
-    if (peek(pos)->type == LT) {
-        int depth = 0;
-        do {
-            if (peek(pos)->type == LAST)
-                return pos;
-            if (peek(pos)->type == LT)
-                depth++;
-            if (peek(pos)->type == GT)
-                depth--;
-            pos++;
-        } while (depth > 0);
-    }
-    if (peek(pos)->type == LBRACK && peek(pos + 1)->type == RBRACK)
-        pos += 2;
-    return pos;
-}
-
-bool fix_type_first(Token *token) {
-    int end = type_end(0);
-    Token *name = peek(end);
-    if (name->type != ID || name->line != token->line)
-        return false;
-    int start = ura.exe_pos - 1;
-    Token *last = ura.tokens[ura.exe_pos + end - 1];
-    char *buff = ura.file->buff;
-    add_error(
-        token->s,
-        last->e,
-        "the type goes after the name",
-        format(
-            "use %s %.*s%.*s",
-            name->name,
-            last->e - token->s,
-            buff + token->s,
-            line_end(name->e) - name->e,
-            buff + name->e
-        )
-    );
-    for (int i = ura.exe_pos + end; i > start; i--)
-        ura.tokens[i] = ura.tokens[i - 1];
-    ura.tokens[start] = name;
-    ura.exe_pos = start;
-    return true;
-}
-
-char *macro_value(char *name) {
-    if (strcmp2(name, "os")) {
-#if defined(_WIN32)
-        return "windows";
-#elif defined(__APPLE__)
-        return "macos";
-#else
-        return "linux";
-#endif
-    }
-    if (strcmp2(name, "arch")) {
-#if defined(__aarch64__) || defined(__arm64__)
-        return "arm64";
-#else
-        return "x86_64";
-#endif
-    }
-    return NULL;
-}
-
-char *macro_text(Node *node) {
-    if (node->token->type == CHARS)
-        return node->token->chars.value;
-    if (node->token->type == ID)
-        return macro_value(node->token->name);
-    return NULL;
-}
-
-bool macro_is_true(Node *cond) {
-    Token *token = cond->token;
-    switch (token->type) {
-    case AND:
-        return macro_is_true(cond->left) && macro_is_true(cond->right);
-    case OR:
-        return macro_is_true(cond->left) || macro_is_true(cond->right);
-    case NOT:
-        return !macro_is_true(cond->operand);
-    case INT:
-        return token->num.value != 0;
-    case EQ:
-    case NQ: {
-        char *left = macro_text(cond->left);
-        char *right = macro_text(cond->right);
-        if (left && right)
-            return strcmp2(left, right) == (token->type == EQ);
-        break;
-    }
-    case FN_CALL: {
-        bool is_installed = strcmp2(token->name, "installed") &&
-                            cond->children_count == 1 &&
-                            cond->children[0]->token->type == CHARS;
-        if (is_installed)
-            return ucg_find_lib(cond->children[0]->token->chars.value) != NULL;
-        break;
-    }
-    default:
-        break;
-    }
-    add_error(
-        token->s,
-        token->e,
-        "@if checks os, arch and installed(\"lib\")",
-        "use @if os == \"linux\" and installed(\"SDL2\"):"
-    );
-    return false;
-}
-
-void parse_tokens(Node *scope, int start) {
+void parse_tokens(Node *scope, int start, Node *types) {
     int exe_pos = ura.exe_pos;
+    Node *outer = ura.types;
     ura.exe_pos = start;
-    while (peek(0)->type != LAST)
-        append(scope->children, parse_expr(0));
+    ura.types = types;
+    while (peek(0)->type != LAST) {
+        Node *child = parse_expr(0);
+        if (child->token->type != VAR)
+            append(scope->children, child);
+    }
     ura.exe_pos = exe_pos;
+    ura.types = outer;
 }
 
-char *find_module(char *name) {
+char *find_package(char *name) {
     if (!strncmp2(name, "@/", 2)) {
         char *path = format("%s/%s.ura", dirname2(ura.files[0]->path), name);
         return access(path, R_OK) == 0 ? path : NULL;
@@ -726,7 +666,11 @@ char *find_module(char *name) {
             continue;
         char *paths[] = {
             format(
-                "%s/%s/%s/%s.ura", dirs[i], package, version ? version : "current", package
+                "%s/%s/%s/%s.ura",
+                dirs[i],
+                package,
+                version ? version : "current",
+                package
             ),
             version ? NULL : format("%s/%s.ura", dirs[i], package),
         };
@@ -739,29 +683,24 @@ char *find_module(char *name) {
     return NULL;
 }
 
-void parse_module(File *module) {
-    open_file(module);
+void parse_package(File *package) {
+    open_file(package);
     for (int i = 0; i < ura.files_count; i++) {
-        if (strcmp2(ura.files[i]->path, module->path))
+        if (strcmp2(ura.files[i]->path, package->path))
             return;
     }
-    File *file = ura.file;
-    module->start = file->len + 2;
-    char *buff = arena_alloc(module->start + module->len + 1, sizeof(char));
-    memcpy(buff, file->buff, file->len);
-    buff[file->len + 1] = '\n';
-    memcpy(buff + module->start, module->buff, module->len);
-    file->buff = buff;
-    file->len = module->start + module->len;
-    append(ura.files, module);
+    package->start = end_of_sources();
+    append(ura.files, package);
 
+    File *file = ura.file;
     int line = ura.line;
     int start = ura.tokens_count;
     ura.line = 1;
-    tokenize(module->start, 0);
+    tokenize(package);
     new_token(LAST, NULL);
+    ura.file = file;
     ura.line = line;
-    parse_tokens(ura.scope, start);
+    parse_tokens(ura.scope, start, ura.types);
 }
 
 int copy_tokens(int from_pos, int to_pos, char *from, char *to, int space) {
@@ -777,47 +716,17 @@ int copy_tokens(int from_pos, int to_pos, char *from, char *to, int space) {
     return start;
 }
 
-void parse_struct_body(Node *st) {
-    while (inside(st->token->space)) {
-        Node *child = parse_expr(0);
-        if (includes(child->token->type, FN_DEC, TEMPLATE, 0))
-            append(st->children, child);
-    }
-}
 
-void parse_parent(Node *st, Node *parent) {
+void inherit_from_parent(Node *st, Node *parent) {
     Token *body = parent->token;
     Node *parents = body->body.parents;
     for (int i = 0; parents && i < parents->children_count; i++)
-        parse_parent(st, parents->children[i]);
+        inherit_from_parent(st, parents->children[i]);
     int space = st->token->space - parent->token->space;
     int start = copy_tokens(
         body->body.start, body->body.end, parent->token->name, st->token->name, space
     );
-    int exe_pos = ura.exe_pos;
-    Node *types = ura.types;
-    ura.exe_pos = start;
-    ura.types = body->body.types;
-    parse_struct_body(st);
-    ura.exe_pos = exe_pos;
-    ura.types = types;
-}
-
-bool same_params(Node *a, Node *b) {
-    if (a->args->children_count != b->args->children_count)
-        return false;
-    for (int i = 0; i < a->args->children_count; i++) {
-        Node *left = a->args->children[i]->data_type;
-        Node *right = b->args->children[i]->data_type;
-        if (left == NULL || right == NULL) {
-            if (left != right)
-                return false;
-            continue;
-        }
-        if (!same_type(left, right))
-            return false;
-    }
-    return true;
+    parse_tokens(st, start, body->body.types);
 }
 
 void remove_overridden(Node *st) {
@@ -833,7 +742,14 @@ void remove_overridden(Node *st) {
                 continue;
             if (other->token->is_pub != method->token->is_pub)
                 continue;
-            if (!same_params(method, other))
+            bool is_same = other->args->children_count == method->args->children_count;
+            for (int k = 0; is_same && k < method->args->children_count; k++) {
+                Node *left = method->args->children[k]->data_type;
+                Node *right = other->args->children[k]->data_type;
+                bool has_types = left && right;
+                is_same = has_types ? same_type(left, right) : left == right;
+            }
+            if (!is_same)
                 continue;
             for (int k = i; k < st->children_count - 1; k++)
                 st->children[k] = st->children[k + 1];
@@ -861,7 +777,7 @@ Node *parse_types(Token *token) {
     return types;
 }
 
-char *instantiate(Node *template, Node *types) {
+char *init_from_template(Node *template, Node *types) {
     Token *token = types->token;
     char *name = format("%s<", token->name);
     for (int i = 0; i < types->children_count; i++)
@@ -894,11 +810,8 @@ char *instantiate(Node *template, Node *types) {
 
     Token *body = template->token;
     int start = copy_tokens(body->body.start, body->body.end, token->name, name, 0);
-    Node *outer = ura.types;
     types->declared = template;
-    ura.types = types;
-    parse_tokens(template->scope, start);
-    ura.types = outer;
+    parse_tokens(template->scope, start, types);
     return name;
 }
 
@@ -928,7 +841,7 @@ Node *parse_type(void) {
                 NULL
             );
         else if (template)
-            token->name = instantiate(template, parse_types(token));
+            token->name = init_from_template(template, parse_types(token));
         else if (peek(0)->type == LT) {
             add_error(
                 token->s,
@@ -972,12 +885,11 @@ Node *parse_block(Token *token) {
     else if (token->type != ELSE)
         node->cond = parse_expr(0);
     else if (peek(0)->type != DOTS && peek(0)->line == token->line) {
-        char *buff = ura.file->buff;
         add_error(
             token->s,
             token->e,
             "else has no condition",
-            format("use elif%.*s", line_end(token->e) - token->e, buff + token->e)
+            format("use elif%.*s", line_end(token->e) - token->e, text_at(token->e))
         );
         node->cond = parse_expr(0);
     }
@@ -1000,8 +912,8 @@ Node *parse_prime() {
     Node *node = NULL;
     switch (token->type) { // clang-format off
     case INT: case FLOAT: case CHARS: { // clang-format on
-        if (token->is_type && fix_type_first(token))
-            return parse_prime();
+        if (token->is_type)
+            check_type_first(token);
         return new_node(token);
     }
     case SCOPE: {
@@ -1021,21 +933,22 @@ Node *parse_prime() {
         );
         append(
             node->children,
-            new_builtin(TYPEOF, "typeof", 0, new_type(ARRAY, 0, new_type(INT, 8, NULL)))
+            new_builtin(
+                TYPEOF, "typeof", 0, new_type(ARRAY, 0, new_type(INT, 8, NULL))
+            )
         );
+        append(node->children, new_builtin(DROP, "drop", 0, NULL));
         return node;
     }
     case ID: {
-        bool is_type_name = find_struct(token->name) || find_template(token->name) ||
-                            find_template_type(token->name);
-        if (is_type_name && fix_type_first(token))
-            return parse_prime();
         Node *template_type = find_template_type(token->name);
+        Node *template = find_template(token->name);
+        if (template_type || template || find_struct(token->name))
+            check_type_first(token);
         if (template_type)
             return template_type;
-        Node *template = find_template(token->name);
         if (template && peek(0)->type == LT)
-            token->name = instantiate(template, parse_types(token));
+            token->name = init_from_template(template, parse_types(token));
         Node *type = parse_type();
         if (type != NULL) {
             node = new_node(new_token(DECLARE, token));
@@ -1084,9 +997,9 @@ Node *parse_prime() {
     } // clang-format off
     case FN_DEC: case PROTO: case OPERATOR: { // clang-format on
         node = new_node(token);
-        if (token->type == OPERATOR) {
+        bool is_operator = token->type == OPERATOR;
+        if (is_operator) {
             token->type = FN_DEC;
-            token->is_operator = true;
             token = next();
             node->token->name = token_text(token);
             if (token->type == LBRACK) {
@@ -1094,7 +1007,6 @@ Node *parse_prime() {
                 node->token->name = "[]";
             }
         } else if (peek(0)->type != ID) {
-            char *buff = ura.file->buff;
             Token *at = peek(0);
             int start = line_start(at->s);
             add_error(
@@ -1104,9 +1016,9 @@ Node *parse_prime() {
                 format(
                     "use %.*sname%.*s",
                     at->s - start,
-                    buff + start,
+                    text_at(start),
                     line_end(at->s) - at->s,
-                    buff + at->s
+                    text_at(at->s)
                 )
             );
             node->token->name = "";
@@ -1115,6 +1027,8 @@ Node *parse_prime() {
             node->token->name = token->name;
         }
         node->right = new_node(new_token(ARGS, token));
+        if (is_operator)
+            node->args->symbol = new_node(token);
         if (peek(0)->type == LPARENT) {
             next(); // SKIP (
             while (peek(0)->type != RPARENT) {
@@ -1163,8 +1077,9 @@ Node *parse_prime() {
         if (token->type != IF)
             return node;
         Node *branch = node;
-        while (includes(peek(0)->type, ELIF, ELSE, 0) && peek(0)->space == token->space
-        ) {
+        while (includes(peek(0)->type, ELIF, ELSE, 0)) {
+            if (peek(0)->space != token->space)
+                break;
             branch->next = parse_block(next());
             branch = branch->next;
         }
@@ -1172,12 +1087,11 @@ Node *parse_prime() {
     }
     case ELIF:
     case ELSE: {
-        char *buff = ura.file->buff;
         char *name = token->type == ELIF ? "elif" : "else";
         char *help = NULL;
         if (token->type == ELIF)
             help =
-                format("use if%.*s", line_end(token->e) - token->e, buff + token->e);
+                format("use if%.*s", line_end(token->e) - token->e, text_at(token->e));
         add_error(
             token->s, token->e, format("%s without an if before it", name), help
         );
@@ -1223,7 +1137,7 @@ Node *parse_prime() {
         while (true) {
             bool is_chosen = !is_done;
             if (branch->type != MACRO_ELSE)
-                is_chosen = macro_is_true(parse_expr(0)) && !is_done;
+                is_chosen = macro_cond(parse_expr(0)) && !is_done;
             expect(DOTS, format("expected ':' after %s", token_text(branch)), ":");
             while (inside(branch->space)) {
                 if (is_chosen) {
@@ -1232,9 +1146,9 @@ Node *parse_prime() {
                     next();
             }
             is_done = is_done || is_chosen;
-            bool has_next = includes(peek(0)->type, MACRO_ELIF, MACRO_ELSE, 0) &&
-                            peek(0)->space == token->space;
-            if (!has_next)
+            bool is_branch = includes(peek(0)->type, MACRO_ELIF, MACRO_ELSE, 0);
+            bool is_same_level = peek(0)->space == token->space;
+            if (!is_branch || !is_same_level)
                 break;
             branch = next();
         }
@@ -1254,22 +1168,23 @@ Node *parse_prime() {
     case USE: {
         node = new_node(token);
         if (peek(0)->type != CHARS) {
-            expect(CHARS, "expected a module name after 'use'", " \"@/name\"");
+            expect(CHARS, "expected a package name after 'use'", " \"@/name\"");
             return node;
         }
         Token *name = next();
-        char *module = name->chars.value;
-        char *path = find_module(module);
+        char *package = name->chars.value;
+        char *path = find_package(package);
         if (path == NULL)
             add_error(
                 name->s,
                 name->e,
-                format("module '%s' not found", module),
-                strncmp2(module, "@/", 2) ? format("run: ura --install %s", module + 2)
-                                          : NULL
+                format("package '%s' not found", package),
+                strncmp2(package, "@/", 2)
+                    ? format("run: ura --install %s", package + 2)
+                    : NULL
             );
         else
-            parse_module(new_file(path));
+            parse_package(new_file(path));
         return node;
     }
     case TEMPLATE: {
@@ -1339,7 +1254,7 @@ Node *parse_prime() {
         expect(DOTS, "expected ':' after the struct name", ":");
         enter_scope(node);
         for (int i = 0; i < parents->children_count; i++)
-            parse_parent(node, parents->children[i]);
+            inherit_from_parent(node, parents->children[i]);
         int end = ura.exe_pos;
         while (ura.tokens[end]->type != LAST && ura.tokens[end]->space > token->space)
             end++;
@@ -1347,7 +1262,11 @@ Node *parse_prime() {
         token->body.end = token->body.start + end - ura.exe_pos;
         token->body.types = ura.types;
         token->body.parents = parents;
-        parse_struct_body(node);
+        while (inside(node->token->space)) {
+            Node *child = parse_expr(0);
+            if (includes(child->token->type, FN_DEC, TEMPLATE, 0))
+                append(node->children, child);
+        }
         exit_scope();
         remove_overridden(node);
         for (int i = 0; i < node->children_count; i++) {
@@ -1355,7 +1274,8 @@ Node *parse_prime() {
             if (method->token->type != FN_DEC || method->token->is_pub)
                 continue;
             Token *name = method->token;
-            if (name->is_operator && method->args->children_count > 1)
+            Node *symbol = method->args->symbol;
+            if (symbol && method->args->children_count > 1)
                 add_error(
                     name->s,
                     name->e,
@@ -1365,6 +1285,20 @@ Node *parse_prime() {
                         name->name
                     ),
                     format("use operator %s(other %s)", name->name, node->token->name)
+                );
+            bool is_assign = symbol && symbol->token->type == ASSIGN;
+            bool has_one_param = method->args->children_count == 1;
+            Node *other = has_one_param ? method->args->children[0]->data_type : NULL;
+            bool is_by_value = other && other->token->type == ID;
+            bool is_same_type =
+                is_by_value && strcmp2(other->token->name, node->token->name);
+            if (is_assign && is_same_type)
+                add_error(
+                    name->s,
+                    name->e,
+                    "operator = takes the other side by reference, a copy would need "
+                    "itself",
+                    format("use operator =(other &%s)", node->token->name)
                 );
             Node *type = new_type(ID, 0, NULL);
             type->token->name = node->token->name;
@@ -1482,15 +1416,6 @@ Node *find_scope(Type type) {
     return NULL;
 }
 
-int name_diff(char *a, char *b) {
-    int d = 0;
-    int i = 0;
-    int j = 0;
-    while (a[i] && b[j])
-        d += a[i++] != b[j++];
-    return d + strlen(a + i) + strlen(b + j);
-}
-
 Node *find_function_like(char *name, int max_diff) {
     Node *found = NULL;
     int found_diff = max_diff + 1;
@@ -1498,9 +1423,18 @@ Node *find_function_like(char *name, int max_diff) {
         Node *curr = ura.scopes[i];
         for (int j = 0; j < curr->children_count; j++) {
             Node *child = curr->children[j];
-            if (!includes(child->token->type, FN_DEC, PROTO, WRITE, READ, SIZEOF, TYPEOF, 0))
+            bool is_function = includes(
+                child->token->type, FN_DEC, PROTO, WRITE, READ, SIZEOF, TYPEOF, DROP, 0
+            );
+            bool is_operator = child->args && child->args->symbol;
+            if (!is_function || is_operator)
                 continue;
-            int diff = name_diff(child->token->name, name);
+            char *other = child->token->name;
+            int diff = 0;
+            int k = 0;
+            for (; other[k] && name[k]; k++)
+                diff += other[k] != name[k];
+            diff += strlen(other + k) + strlen(name + k);
             if (diff >= found_diff)
                 continue;
             found = child;
@@ -1527,65 +1461,6 @@ Node *find_attr(Node *st, char *name, int *index) {
     return NULL;
 }
 
-bool fits_type(Node *value, Node *type) {
-    Node *found = type_of(value);
-    if (found == NULL || type == NULL)
-        return true;
-    if (is_number(value) && is_number(type))
-        return true;
-    if (type->token->type == REF && found->token->type != REF)
-        return same_type(found, type->data_type);
-    return same_type(found, type);
-}
-
-Node *find_drop(Node *type) {
-    if (type == NULL || type->token->type != ID || type->declared == NULL)
-        return NULL;
-    Node *st = type->declared;
-    for (int i = 0; i < st->children_count; i++) {
-        Node *child = st->children[i];
-        if (child->token->type != FN_DEC || !child->token->is_operator)
-            continue;
-        if (!strcmp2(child->token->name, "drop"))
-            continue;
-        return child;
-    }
-    return NULL;
-}
-
-bool lives_in_variable(Node *node) {
-    if (node->token->type == DOT)
-        return node->right->token->type != FN_CALL;
-    return includes(node->token->type, VAR, PARAM, ACCESS, 0);
-}
-
-void check_copy(Node *value, Node *type) {
-    if (!lives_in_variable(value) || find_drop(type) == NULL)
-        return;
-    Token *token = value->token;
-    add_error(
-        token->s,
-        token->e,
-        format("'%s' has operator drop, passing a copy would free it twice", type_name(type)),
-        format("take it as &%s", type_name(type))
-    );
-}
-
-void check_args(Node *fn, Node **args, int count, int self) {
-    for (int i = 0; i < count && i + self < fn->args->children_count; i++) {
-        Node *type = fn->args->children[i + self]->data_type;
-        if (type == NULL || args[i]->token->type == REF)
-            continue;
-        if (type->token->type != REF) {
-            check_copy(args[i], type);
-            continue;
-        }
-        Node *ref = new_node(new_token(REF, args[i]->token));
-        ref->operand = args[i];
-        args[i] = ref;
-    }
-}
-
 Node *find_method(Node *st, char *name, Node **args, int args_count, bool is_pub) {
     int self = is_pub ? 0 : 1;
     for (int i = 0; i < st->children_count; i++) {
@@ -1597,8 +1472,15 @@ Node *find_method(Node *st, char *name, Node **args, int args_count, bool is_pub
         if (child->args->children_count != args_count + self)
             continue;
         bool fits = true;
-        for (int j = 0; j < args_count && fits; j++)
-            fits = fits_type(args[j], child->args->children[j + self]->data_type);
+        for (int j = 0; j < args_count && fits; j++) {
+            Node *type = child->args->children[j + self]->data_type;
+            Node *found = type_of(args[j]);
+            bool is_unknown = found == NULL || type == NULL;
+            if (is_unknown || (is_number(args[j]) && is_number(type)))
+                continue;
+            bool takes_ref = type->token->type == REF && found->token->type != REF;
+            fits = same_type(found, takes_ref ? type->data_type : type);
+        }
         if (!fits)
             continue;
         return child;
@@ -1698,6 +1580,7 @@ Node *type_of(Node *node) {
         return type && type->token->type == REF ? type->data_type : type;
     }
     case NEG:       return type_of(node->operand);
+    case COPY:      return type_of(node->to_copy);
     case LT: case GT: case EQ: case LE: case GE: case NQ:
     case AND: case OR: case NOT: return bool_type();
     case ID:        return NULL;
@@ -1721,159 +1604,21 @@ bool is_number(Node *node) {
     return node->token->type == INT && node->token->shift != 1;
 }
 
-void check_struct_value(Node *value, Node *expected) {
-    Token *token = value->token;
-    if (expected->token->type != ID) {
-        add_error(
-            token->s,
-            token->e,
-            format("expected '%s', found a struct value", type_name(expected)),
-            NULL
-        );
-        return;
-    }
-    if (expected->declared == NULL)
-        return;
-    value->data_type = expected;
-    Node *st = expected->declared;
-    for (int i = 0; i < value->children_count; i++) {
-        Node *attr = value->children[i];
-        Token *name = attr->token;
-        attr->declared = find_attr(st, name->name, &name->attr.index);
-        if (attr->declared == NULL) {
-            add_error(
-                name->s,
-                name->e,
-                format("'%s' has no attribute '%s'", st->token->name, name->name),
-                NULL
-            );
-            continue;
-        }
-        check_type(attr->left, attr->declared->data_type, NULL);
-    }
-}
-
-void check_type(Node *value, Node *expected, char *help) {
-    if (expected && value->token->type == LCBRACK) {
-        check_struct_value(value, expected);
-        return;
-    }
-    Node *found = type_of(value);
-    bool unknown = expected && expected->token->type == ID && !expected->declared;
-    if (found == NULL || expected == NULL || unknown)
-        return;
-    Token *token = value->token;
-    if (is_number(value) && is_number(expected)) {
-        int bits = expected->token->shift - !expected->token->is_uint;
-        long long max = bits == 64 ? ~0ULL >> 1 : (1ULL << bits) - 1;
-        long long min = expected->token->is_uint ? 0 : -max - 1;
-        long long number = token->num.value;
-        if (number < min || number > max)
-            add_error(
-                token->s,
-                token->e,
-                format("%lld doesn't fit in %s", number, type_name(expected)),
-                format("%s goes from %lld to %lld", type_name(expected), min, max)
-            );
-        token->shift = expected->token->shift;
-        token->is_uint = expected->token->is_uint;
-        return;
-    }
-    bool is_real = value->token->type == FLOAT && !value->token->is_type;
-    if (is_real && expected->token->type == FLOAT) {
-        token->shift = expected->token->shift;
-        return;
-    }
-    if (!same_type(found, expected))
-        add_error(
-            token->s,
-            token->e,
-            format("expected '%s', found '%s'", type_name(expected), type_name(found)),
-            help
-        );
-}
-
-void check_same_type(Node *left, Node *right) {
-    if (is_number(left))
-        check_type(left, type_of(right), NULL);
-    else
-        check_type(right, type_of(left), NULL);
-}
-
-void analyze_operator(Node *node, Node *st, char *symbol) {
-    Token *op = node->token;
-    Node *method = find_method(st, symbol, &node->right, 1, false);
-    if (method == NULL) {
-        Node *right = type_of(node->right);
-        add_error(
-            op->s,
-            op->e,
-            format(
-                "'%s' has no operator '%s' that takes '%s'",
-                st->token->name,
-                symbol,
-                right ? type_name(right) : "?"
-            ),
-            NULL
-        );
-        return;
-    }
-    check_args(method, &node->right, 1, 1);
-    Node *call = new_node(new_token(FN_CALL, op));
-    call->token->name = symbol;
-    call->to_call = method;
-    append(call->children, node->right);
-    op->type = DOT;
-    node->right = call;
-}
-
 void analyze(Node *node) {
     switch (node->token->type) { // clang-format off
     case INT: case FLOAT: case VOID: 
     case VAR: case PARAM: case CHARS: case VARIADIC:
-    case WRITE: case READ: case SIZEOF: 
+    case WRITE: case READ: case SIZEOF: case DROP:
     case TYPEOF: case TEMPLATE: case USE:
     case MACRO_IF: case MACRO_ERROR: { // clang-format on
         break;
     }
     case ID: {
-        if (node->token->is_type) {
-            Token *token = node->token;
-            node->declared = find_struct(token->name);
-            if (node->declared == NULL)
-                add_error(
-                    token->s,
-                    token->e,
-                    format("unknown type '%s'", token->name),
-                    format("declare it: struct %s:", token->name)
-                );
-            break;
-        }
-        Node *var = find_variable(node->token->name);
-        if (var) {
-            node->token->type = var->token->type;
-            node->data_type = var->data_type;
-            node->declared = var;
-        } else {
-            Token *token = node->token;
-            add_error(
-                token->s,
-                token->e,
-                format("undeclared variable '%s'", token->name),
-                format("declare it first, like: %s i32 = 0", token->name)
-            );
-        }
+        check_name(node);
         break;
     }
     case DECLARE: {
-        Token *token = node->var->token;
-        if (find_in_scope(ura.scope, token->name) != node->var)
-            add_error(
-                token->s,
-                token->e,
-                format("'%s' is already declared", token->name),
-                NULL
-            );
+        check_declare(node);
         analyze(node->var->data_type);
         break;
     }
@@ -1899,11 +1644,9 @@ void analyze(Node *node) {
         break;
     }
     case RETURN: {
-        Node *fn = find_scope(FN_DEC);
         if (node->left) {
             analyze(node->left);
-            if (fn)
-                check_type(node->left, ret_type_of(fn), NULL);
+            check_return(node);
         } else {
             // TODO: return void
         }
@@ -1912,10 +1655,7 @@ void analyze(Node *node) {
     case IF: case ELIF: case ELSE: case LOOP: { // clang-format on
         if (node->cond) {
             analyze(node->cond);
-            char *help = NULL;
-            if (includes(node->cond->token->type, VAR, PARAM, 0))
-                help = format("write '%s != 0'", node->cond->token->name);
-            check_type(node->cond, bool_type(), help);
+            check_cond(node->cond);
         }
         enter_scope(node);
         for (int i = 0; i < node->children_count; i++)
@@ -1929,41 +1669,11 @@ void analyze(Node *node) {
         break;
     }
     case DOUBLE_DOTS: {
-        Token *name = node->left->token;
-        Node *st = find_struct(name->name);
-        if (st == NULL) {
-            add_error(name->s, name->e, format("unknown type '%s'", name->name), NULL);
-            break;
-        }
-        Node *call = node->right;
-        for (int i = 0; i < call->children_count; i++)
-            analyze(call->children[i]);
-        call->to_call = find_method(
-            st, call->token->name, call->children, call->children_count, true
-        );
-        if (call->to_call == NULL)
-            add_error(
-                call->token->s,
-                call->token->e,
-                format("'%s' has no pub fn '%s'", st->token->name, call->token->name),
-                NULL
-            );
-        else
-            check_args(call->to_call, call->children, call->children_count, 0);
+        check_static_call(node);
         break;
     }
     case LINK: {
-        Token *token = node->token;
-        if (token->name == NULL)
-            break;
-        token->chars.value = ucg_find_lib(token->name);
-        if (token->chars.value == NULL)
-            add_error(
-                token->s,
-                token->e,
-                format("library '%s' not found", token->name),
-                "install it, or set URA_LIB_PATH to the folder that holds it"
-            );
+        check_link(node);
         break;
     }
     case NEG: {
@@ -1994,115 +1704,16 @@ void analyze(Node *node) {
     case ACCESS: {
         analyze(node->left);
         analyze(node->index);
-        Node *type = type_of(node->left);
-        if (type && type->token->type == ID && type->declared) {
-            analyze_operator(node, type->declared, "[]");
-            break;
-        }
-        check_type(node->index, new_type(INT, 32, NULL), NULL);
-        if (type == NULL || type->token->type == ARRAY)
-            break;
-        Token *base = node->left->token;
-        add_error(
-            base->s,
-            base->e,
-            format("'%s' is '%s', not an array", token_text(base), type_name(type)),
-            NULL
-        );
+        check_access(node);
         break;
     }
     case DOT: {
         analyze(node->left);
-        Node *type = type_of(node->left);
-        if (type == NULL)
-            break;
-        Token *base = node->left->token;
-        if (type->token->type != ID) {
-            add_error(
-                base->s,
-                base->e,
-                format(
-                    "'%s' is '%s', not a struct", token_text(base), type_name(type)
-                ),
-                NULL
-            );
-            break;
-        }
-        if (type->declared == NULL)
-            break;
-        Node *st = type->declared;
-        if (node->right->token->type == FN_CALL) {
-            Node *call = node->right;
-            for (int i = 0; i < call->children_count; i++)
-                analyze(call->children[i]);
-            call->to_call = find_method(
-                st, call->token->name, call->children, call->children_count, false
-            );
-            if (call->to_call == NULL)
-                add_error(
-                    call->token->s,
-                    call->token->e,
-                    format(
-                        "'%s' has no method '%s'", st->token->name, call->token->name
-                    ),
-                    NULL
-                );
-            else
-                check_args(call->to_call, call->children, call->children_count, 1);
-            break;
-        }
-        Token *attr = node->right->token;
-        node->right->declared = find_attr(st, attr->name, &attr->attr.index);
-        if (node->right->declared == NULL)
-            add_error(
-                attr->s,
-                attr->e,
-                format("'%s' has no attribute '%s'", st->token->name, attr->name),
-                NULL
-            );
+        check_member(node);
         break;
     }
     case FN_CALL: {
-        Token *token = node->token;
-        char *name = token->name;
-        node->to_call = find_function(name);
-        if (node->to_call == NULL) {
-            Node *like = find_function_like(name, 2);
-            if (find_variable(name))
-                add_error(
-                    token->s,
-                    token->e,
-                    format("'%s' is a variable, not a function", name),
-                    NULL
-                );
-            else
-                add_error(
-                    token->s,
-                    token->e,
-                    format("no function named '%s'", name),
-                    like ? format("did you mean '%s'?", like->token->name) : NULL
-                );
-            break;
-        }
-        bool takes_type = includes(node->to_call->token->type, SIZEOF, TYPEOF, 0);
-        if (takes_type && node->children_count != 1)
-            add_error(
-                token->s,
-                token->e,
-                format("'%s' takes one argument, got %d", name, node->children_count),
-                format("use %s(x)", name)
-            );
-        Node *params = node->to_call->args;
-        for (int i = 0; i < node->children_count; i++) {
-            analyze(node->children[i]);
-            if (params == NULL || i >= params->children_count)
-                continue;
-            Node *param = params->children[i];
-            if (param->token->type != VARIADIC) {
-                check_type(node->children[i], param->data_type, NULL);
-                check_copy(node->children[i], param->data_type);
-            }
-        }
+        check_call(node);
         break;
     }
     case ASSIGN: // clang-format off
@@ -2113,46 +1724,7 @@ void analyze(Node *node) {
 	case AND: case OR: { // clang-format on
         analyze(node->left);
         analyze(node->right);
-        Node *left_type = type_of(node->left);
-        bool is_struct =
-            left_type && left_type->token->type == ID && left_type->declared;
-        if (is_struct) {
-            Node *st = left_type->declared;
-            bool is_declaration =
-                node->left->token->type == VAR && node->left->declared == NULL;
-            bool has_assign = find_method(st, "=", &node->right, 1, false) != NULL;
-            bool is_copy = node->token->type == ASSIGN && lives_in_variable(node->right);
-            bool has_drop = find_drop(left_type) != NULL;
-            if (is_copy && has_drop && !has_assign) {
-                Token *token = node->token;
-                add_error(
-                    token->s,
-                    token->e,
-                    format(
-                        "'%s' has operator drop, a copy would free it twice",
-                        st->token->name
-                    ),
-                    format("define operator =(other &%s) to copy it", st->token->name)
-                );
-                break;
-            }
-            Node *right_type = type_of(node->right);
-            bool is_conversion = right_type && !same_type(right_type, left_type);
-            bool copy_by_operator =
-                has_assign && (!is_declaration || is_conversion || (has_drop && is_copy));
-            if (node->token->type != ASSIGN || copy_by_operator) {
-                analyze_operator(node, st, token_text(node->token));
-                break;
-            }
-        }
-        if (is_ref_binding(node))
-            check_type(node->right, node->left->data_type, NULL);
-        else if (!includes(node->token->type, AND, OR, 0))
-            check_same_type(node->left, node->right);
-        else if (!type_of(node->left) || same_type(type_of(node->left), bool_type()))
-            check_type(node->right, bool_type(), NULL);
-        else
-            check_type(node->left, bool_type(), NULL);
+        check_operation(node);
         break;
     }
     default: {
@@ -2171,47 +1743,62 @@ bool ends_with_jump(Node *block) {
     return includes(last->token->type, RETURN, BRK, CNT, 0);
 }
 
-void codegen_drops(Node *scope, Node *skip) {
-    for (int i = scope->children_count - 1; i >= 0; i--) {
-        Node *child = scope->children[i];
-        if (child->token->type != DECLARE || child->var == skip)
-            continue;
-        Node *drop = find_drop(child->var->data_type);
-        if (drop == NULL)
-            continue;
-        Ucg *self = ucg_ref(child->var->token->ucg);
+void codegen_drop(Ucg *place, Node *type) {
+    Node *drop = find_drop(type);
+    if (drop) {
+        Ucg *self = ucg_ref(place);
         ucg_fn_call(drop->token->ucg, &self, 1);
     }
-    if (scope->token->type != FN_DEC)
-        return;
-    for (int i = 0; i < scope->args->children_count; i++) {
-        Node *param = scope->args->children[i];
-        if (param == skip || param->token->type != PARAM)
+    Node *st = type->declared;
+    int index = 0;
+    for (int i = 0; i < st->children_count; i++) {
+        Node *attr = st->children[i];
+        if (attr->token->type != DECLARE)
             continue;
-        Node *drop = find_drop(param->data_type);
-        if (drop == NULL)
-            continue;
-        Ucg *self = ucg_ref(param->token->ucg);
-        ucg_fn_call(drop->token->ucg, &self, 1);
+        if (needs_drop(attr->var->data_type))
+            codegen_drop(ucg_get_attr(place, index), attr->var->data_type);
+        index++;
     }
 }
 
-void codegen_drops_until(Node *last, Node *skip) {
+void codegen_drops(Node *last, Node *skip) {
     for (int i = ura.scopes_count - 1; i >= 0; i--) {
-        codegen_drops(ura.scopes[i], skip);
-        if (ura.scopes[i] == last)
+        Node *scope = ura.scopes[i];
+        for (int j = scope->children_count - 1; j >= 0; j--) {
+            Node *child = scope->children[j];
+            if (child->token->type != DECLARE || child->var == skip)
+                continue;
+            if (needs_drop(child->var->data_type))
+                codegen_drop(child->var->token->ucg, child->var->data_type);
+        }
+        for (int j = 0; scope->token->type == FN_DEC && j < scope->args->children_count; j++) {
+            Node *param = scope->args->children[j];
+            if (param == skip || param->token->type != PARAM)
+                continue;
+            if (needs_drop(param->data_type))
+                codegen_drop(param->token->ucg, param->data_type);
+        }
+        if (scope == last)
             return;
     }
 }
 
 void codegen_drop_temporaries(void) {
     Node *scope = ura.scope;
-    for (int i = scope->temporaries_count - 1; i >= 0; i--) {
-        Ucg *self = ucg_ref(scope->temporaries[i]);
-        ucg_fn_call(scope->temporary_drops[i]->token->ucg, &self, 1);
-    }
+    for (int i = scope->temporaries_count - 1; i >= 0; i--)
+        codegen_drop(scope->temporaries[i], scope->temporary_types[i]);
     scope->temporaries_count = 0;
-    scope->temporary_drops_count = 0;
+    scope->temporary_types_count = 0;
+}
+
+void codegen_statement(Node *node) {
+    bool is_method = node->token->type == DOT && node->right->token->type == FN_CALL;
+    bool is_call = includes(node->token->type, FN_CALL, DOUBLE_DOTS, 0) || is_method;
+    if (is_call && needs_drop(type_of(node)))
+        codegen_in_variable(node);
+    else
+        codegen(node);
+    codegen_drop_temporaries();
 }
 
 void codegen_branch(Node *node, Ucg *stmt) {
@@ -2224,10 +1811,8 @@ void codegen_branch(Node *node, Ucg *stmt) {
     }
     ucg_then(stmt, cond);
     enter_scope(node);
-    for (int i = 0; i < node->children_count; i++) {
-        codegen(node->children[i]);
-        codegen_drop_temporaries();
-    }
+    for (int i = 0; i < node->children_count; i++)
+        codegen_statement(node->children[i]);
     if (!ends_with_jump(node))
         codegen_drops(node, NULL);
     exit_scope();
@@ -2296,12 +1881,12 @@ Ucg *codegen_in_variable(Node *node) {
     if (is_locator(ucg))
         return ucg;
     Node *type = type_of(node);
-    Ucg *tmp = ucg_var("tmp", type->declared->token->ucg);
+    codegen(type);
+    Ucg *tmp = ucg_var("tmp", type->token->ucg);
     ucg_assign(tmp, ucg);
-    Node *drop = find_drop(type);
-    if (drop) {
+    if (needs_drop(type)) {
         append(ura.scope->temporaries, tmp);
-        append(ura.scope->temporary_drops, drop);
+        append(ura.scope->temporary_types, type);
     }
     return tmp;
 }
@@ -2338,11 +1923,11 @@ void codegen_statements(Node *node) {
                 READ,
                 SIZEOF,
                 TYPEOF,
+                DROP,
                 0
             ))
             continue;
-        codegen(child);
-        codegen_drop_temporaries();
+        codegen_statement(child);
     }
 }
 
@@ -2386,10 +1971,20 @@ void codegen(Node *node) {
         if (node->token->is_type) {
             codegen(node->data_type);
             node->token->ucg = ucg_ref_type(node->data_type->token->ucg);
-        } else {
-            codegen(node->operand);
-            node->token->ucg = ucg_ref(node->operand->token->ucg);
-        }
+        } else
+            node->token->ucg = ucg_ref(codegen_in_variable(node->operand));
+        break;
+    }
+    case COPY: {
+        Node *type = type_of(node);
+        codegen(type);
+        Ucg *copy = ucg_var("copy", type->token->ucg);
+        Ucg *args[] = {
+            ucg_ref(copy),
+            ucg_ref(codegen_in_variable(node->to_copy)),
+        };
+        ucg_fn_call(node->to_call->token->ucg, args, 2);
+        node->token->ucg = copy;
         break;
     }
     case CHARS: {
@@ -2447,8 +2042,7 @@ void codegen(Node *node) {
             Node *child = node->children[i];
             if (includes(child->token->type, PROTO, STRUCT, 0))
                 continue;
-            codegen(child);
-            codegen_drop_temporaries();
+            codegen_statement(child);
         }
         if (!ends_with_jump(node))
             codegen_drops(node, NULL);
@@ -2484,6 +2078,12 @@ void codegen(Node *node) {
             codegen(type);
             Ucg *ucg = type->token->ucg;
             node->token->ucg = fn->type == SIZEOF ? ucg_sizeof(ucg) : ucg_typeof(ucg);
+        } else if (fn->type == DROP) {
+            Node *type = type_of(node->children[0]);
+            codegen(type);
+            if (needs_drop(type))
+                codegen_drop(args[0], type);
+            node->token->ucg = ucg_assign(args[0], ucg_null(type->token->ucg));
         } else
             node->token->ucg = codegen_call_result(
                 node->to_call, ucg_fn_call(fn->ucg, args, node->children_count)
@@ -2496,11 +2096,11 @@ void codegen(Node *node) {
             codegen(node->left);
             Ucg *value = ucg_value(node->left->token->ucg);
             codegen_drop_temporaries();
-            bool is_variable = includes(node->left->token->type, VAR, PARAM, 0);
-            codegen_drops_until(fn, is_variable ? node->left->declared : NULL);
+            bool is_local = is_local_variable(node->left);
+            codegen_drops(fn, is_local ? node->left->declared : NULL);
             ucg = ucg_ret(value);
         } else {
-            codegen_drops_until(fn, NULL);
+            codegen_drops(fn, NULL);
             ucg = ucg_return();
         }
         node->token->ucg = ucg;
@@ -2524,7 +2124,7 @@ void codegen(Node *node) {
         break;
     }
     case BRK: {
-        codegen_drops_until(node->loop, NULL);
+        codegen_drops(node->loop, NULL);
         ucg_brk(node->loop->token->ucg);
         break;
     } // clang-format off
@@ -2603,7 +2203,7 @@ void codegen(Node *node) {
         break;
     }
     case CNT: {
-        codegen_drops_until(node->loop, NULL);
+        codegen_drops(node->loop, NULL);
         ucg_cnt(node->loop->token->ucg);
         break;
     }
@@ -2621,6 +2221,15 @@ void codegen(Node *node) {
         }
         codegen(node->left);
         codegen(node->right);
+        Node *type = type_of(node->left);
+        bool is_declaration =
+            node->left->token->type == VAR && node->left->declared == NULL;
+        if (node->token->type == ASSIGN && !is_declaration && needs_drop(type)) {
+            Ucg *value = ucg_value(node->right->token->ucg);
+            codegen_drop(node->left->token->ucg, type);
+            node->token->ucg = ucg_assign(node->left->token->ucg, value);
+            break;
+        }
         ucg =
             ucg_op(node->token->type, node->left->token->ucg, node->right->token->ucg);
         node->token->ucg = ucg;
@@ -2658,10 +2267,10 @@ int main(int ac, char **av) {
         File *file = ura.files[i];
         if (file->opened)
             continue;
+        file->start = end_of_sources();
         open_file(file);
-        ura.file = file;
         arena_reserve(file->len * 192);
-        tokenize(0, 0);
+        tokenize(file);
     }
     new_token(LAST, NULL)->space = -TAB;
 
@@ -2868,64 +2477,6 @@ int _fprint(ioFile fp, const char *fmt, va_list ap) {
         }
     }
     return r;
-}
-
-void add_error(int s, int e, char *msg, char *help) {
-    uraError error = { .s = s, .e = e, .msg = msg, .help = help };
-    append(ura.errors, error);
-}
-
-void check_errors(void) {
-    if (ura.errors_count == 0)
-        return;
-    char *buff = ura.file->buff;
-    char *cwd = getcwd2();
-    size_t cwd_len = strlen(cwd);
-    for (int i = 0; i < ura.errors_count; i++) {
-        uraError *error = &ura.errors[i];
-        File *file = ura.files[0];
-        for (int j = 0; j < ura.files_count; j++) {
-            File *curr = ura.files[j];
-            if (curr->start <= error->s && curr->start > file->start)
-                file = curr;
-        }
-        char *path = file->path;
-        if (strncmp2(path, cwd, cwd_len) && path[cwd_len] == '/')
-            path += cwd_len + 1;
-        int line = 1;
-        int start = file->start;
-        for (int j = file->start; j < error->s; j++) {
-            if (buff[j] == '\n') {
-                line++;
-                start = j + 1;
-            }
-        }
-        int end = error->s;
-        while (buff[end] && buff[end] != '\n')
-            end++;
-        int col = error->s - start;
-        int width = snprintf(NULL, 0, "%d", line);
-
-        fprintf(
-            stderr, "%s: %s:%d:%d %s\n", RED("error"), path, line, col + 1, error->msg
-        );
-        fprintf(stderr, "%*s |\n", width, "");
-        fprintf(stderr, "%d | %.*s\n", line, end - start, buff + start);
-        fprintf(stderr, "%*s | %*s", width, "", col, "");
-        for (int j = error->s; j < error->e || j == error->s; j++)
-            fprintf(stderr, "^");
-        fprintf(stderr, "\n");
-        if (error->help)
-            fprintf(stderr, "help: %s\n", error->help);
-    }
-    fprintf(
-        stderr,
-        "%s: aborting due to %d error%s\n",
-        RED("error"),
-        (int)ura.errors_count,
-        ura.errors_count > 1 ? "s" : ""
-    );
-    exit(1);
 }
 
 __attribute__((sentinel)) bool includes(Type to_find, ...) {
