@@ -104,7 +104,7 @@ enum Type {
 
     PROTO, 
     FN_DEC, ARGS, VARIADIC, FN_CALL, RETURN, WRITE, READ,
-    LINK,
+    LINK, USE, MACRO_IF, MACRO_ELIF, MACRO_ELSE, MACRO_ERROR,
 	FN_ENTRY,
     SIZEOF, TYPEOF, IS_NULLABLE,
     AS,
@@ -305,7 +305,7 @@ void ucg_start(char *name) {
 void ucg_finish(void) {
     // TODO: make sure to use ucg.error_msg
     if (gb_ucg.error_msg != NULL) {
-        printf("there is an error %s\n", gb_ucg.error_msg);
+        print("there is an error %s\n", gb_ucg.error_msg);
         // LLVMDisposeMessage(gb_ucg.error_msg);
         eprint("%s: <%s>\n", RED("error"), gb_ucg.error_msg);
     }
@@ -410,9 +410,9 @@ void ucg_run_bin(void) {
     waitpid(pid, &status, 0);
 
     if (WIFEXITED(status))
-        printf("Exit code: %d\n", WEXITSTATUS(status));
+        print("Exit code: %d\n", WEXITSTATUS(status));
     else if (WIFSIGNALED(status))
-        printf("Terminated by signal: %d\n", WTERMSIG(status));
+        print("Terminated by signal: %d\n", WTERMSIG(status));
 }
 
 void llvm_fn_dec(Ucg *ir) {
@@ -843,6 +843,10 @@ void llvm_neg(Ucg *ir) {
         ir->elem = LLVMBuildNeg(gb_ucg.builder, value, "NEG");
 }
 
+void llvm_not(Ucg *ir) {
+    ir->elem = LLVMBuildNot(gb_ucg.builder, ir->right->elem, "NOT");
+}
+
 Value llvm_parent_bloc() {
     assert(gb_ucg.builder);
     assert(LLVMGetInsertBlock(gb_ucg.builder));
@@ -1257,7 +1261,7 @@ Ucg *ucg_value_type(Ucg *value) {
     case SIZEOF:     return ucg_i32_type();
     case TYPEOF:     return ucg_string_type();
     case NEG:        return ucg_value_type(value->right);
-    case LT: case GT: case EQ: case LE: case GE: case NQ:
+    case LT: case GT: case EQ: case LE: case GE: case NQ: case NOT:
                      return ucg_i1_type();
     default:         return ucg_value_type(value->left); // clang-format on
     }
@@ -1546,6 +1550,13 @@ Ucg *ucg_neg(Ucg *value) {
     return new;
 }
 
+Ucg *ucg_not(Ucg *value) {
+    Ucg *new = ucg_new(NOT);
+    new->right = ucg_value(value);
+    append(gb_ucg.insts, new);
+    return new;
+}
+
 Ucg *ucg_bloc(char *name) {
     Ucg *new = ucg_new(BLOC);
     new->name = name;
@@ -1647,7 +1658,7 @@ void print_ucg(Ucg *inst, char end) {
         text = format("%s [%03d]", text, inst->left->inst_index);
     if (inst->right)
         text = format("%s [%03d]", text, inst->right->inst_index);
-    printf("%s%c", text, end);
+    print("%s%c", text, end);
 }
 
 void ucg_compile() {
@@ -1815,6 +1826,10 @@ void ucg_compile() {
         }
         case NEG: {
             llvm_neg(curr);
+            break;
+        }
+        case NOT: {
+            llvm_not(curr);
             break;
         }
         case AS: {
@@ -2706,6 +2721,23 @@ bool run_test(int p) {
         ucg_end(fn_main);
         break;
     }
+    case 31: {
+        Ucg *fn_main = ucg_fn2("main", ucg_i32_type(), NULL);
+        Ucg *x = ucg_var("x", ucg_i32_type());
+        ucg_assign(x, ucg_i32_value(5));
+        Ucg *small = ucg_var("small", ucg_bool_type());
+        ucg_assign(small, ucg_not(ucg_op(GT, x, ucg_i32_value(3))));
+        Ucg *values[] = {
+            small,
+            ucg_string_value(" "),
+            ucg_not(small),
+            ucg_string_value("\n"),
+        };
+        ucg_write(ucg_i32_value(1), values, 4);
+        ucg_ret(ucg_i32_value(0));
+        ucg_end(fn_main);
+        break;
+    }
     default: {
         return false;
     }
@@ -2783,7 +2815,7 @@ void ucg_link(char *path) {
 }
 
 bool compile_test(int p) {
-    printf(CYAN("Test %d: ================================\n"), p);
+    print(CYAN("Test %d: ================================\n"), p);
     ucg_start(format("test%d", p));
     bool r = run_test(p);
     print_ucgs();
@@ -2858,7 +2890,8 @@ const char *to_string(Type type) {
 		[PROTO] = "PROTO", [FN_ENTRY] = "FN_ENTRY",
 		[FN_DEC] = "FN_DEC", [ARGS] = "ARGS",
 		[VARIADIC] = "VARIADIC",
-		[FN_CALL] = "FN_CALL", [RETURN] = "RETURN", [WRITE] = "WRITE", [READ] = "READ", [LINK] = "LINK",
+		[FN_CALL] = "FN_CALL", [RETURN] = "RETURN", [WRITE] = "WRITE", [READ] = "READ", [LINK] = "LINK", [USE] = "USE",
+		[MACRO_IF] = "MACRO_IF", [MACRO_ELIF] = "MACRO_ELIF", [MACRO_ELSE] = "MACRO_ELSE", [MACRO_ERROR] = "MACRO_ERROR",
 		[SIZEOF] = "SIZEOF", [TYPEOF] = "TYPEOF", [IS_NULLABLE] = "IS_NULLABLE",
 
 		[IF] = "IF", [ELIF] = "ELIF", [ELSE] = "ELSE",
