@@ -106,7 +106,7 @@ enum Type {
     FN_DEC, ARGS, VARIADIC, FN_CALL, RETURN, WRITE, READ,
     LINK, USE, MACRO_IF, MACRO_ELIF, MACRO_ELSE, MACRO_ERROR,
 	FN_ENTRY,
-    SIZEOF, TYPEOF, IS_NULLABLE,
+    SIZEOF, TYPEOF, DROP, COPY, IS_NULLABLE,
     AS,
 	BLOC,
     IF, ELIF, ELSE, THEN,
@@ -1431,8 +1431,9 @@ Ucg *ucg_param(char *name, Ucg *data_type) {
 }
 
 bool is_locator(Ucg *ir) {
-    return ir->type == DECLARE || ir->type == PARAM || ir->type == GLOBAL ||
-           ir->type == DOT || ir->type == POINT_TO || ir->type == ACCESS;
+    bool is_variable = ir->type == DECLARE || ir->type == PARAM || ir->type == GLOBAL;
+    bool is_part_of_variable = ir->type == DOT || ir->type == POINT_TO || ir->type == ACCESS;
+    return is_variable || is_part_of_variable;
 }
 
 Ucg *ucg_value(Ucg *ir) {
@@ -2892,7 +2893,8 @@ const char *to_string(Type type) {
 		[VARIADIC] = "VARIADIC",
 		[FN_CALL] = "FN_CALL", [RETURN] = "RETURN", [WRITE] = "WRITE", [READ] = "READ", [LINK] = "LINK", [USE] = "USE",
 		[MACRO_IF] = "MACRO_IF", [MACRO_ELIF] = "MACRO_ELIF", [MACRO_ELSE] = "MACRO_ELSE", [MACRO_ERROR] = "MACRO_ERROR",
-		[SIZEOF] = "SIZEOF", [TYPEOF] = "TYPEOF", [IS_NULLABLE] = "IS_NULLABLE",
+		[SIZEOF] = "SIZEOF", [TYPEOF] = "TYPEOF", [DROP] = "DROP", [COPY] = "COPY",
+		[IS_NULLABLE] = "IS_NULLABLE",
 
 		[IF] = "IF", [ELIF] = "ELIF", [ELSE] = "ELSE",
 		[THEN] = "THEN", [END] = "END",
