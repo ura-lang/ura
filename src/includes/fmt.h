@@ -173,7 +173,7 @@ const char *to_string(Type type) {
         NAME(POINT_TO),      NAME(ZERO),
 
         NAME(STRUCT),        NAME(DOT),           NAME(ATTR),
-        NAME(ENUM),          NAME(DREF),
+        NAME(ENUM),          NAME(DREF),          NAME(OWN),
 
         NAME(LPARENT),       NAME(RPARENT),       NAME(LBRACK),
         NAME(RBRACK),        NAME(LCBRACK),       NAME(RCBRACK),
@@ -208,7 +208,7 @@ const char *to_string(Type type) {
         NAME(MACRO_ENTRY),   NAME(MACRO_SCRIPT),  NAME(MACRO_DEPENDENCY),
         NAME(MACRO_URL),     NAME(MACRO_PATH),    NAME(MACRO_CMD),
         NAME(SIZEOF),        NAME(TYPEOF),        NAME(DROP),
-        NAME(COPY),          NAME(ALLOC),         NAME(MEMCPY),
+        NAME(COPY),          NAME(HEAP_ALLOC),    NAME(MEMCPY),
         NAME(FREE),          NAME(IS_ZERO),       NAME(STACK_ALLOC),
 
         NAME(IF),            NAME(ELIF),          NAME(ELSE),
