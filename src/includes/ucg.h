@@ -113,7 +113,6 @@ struct Ucg {
 
     Type type;
     int bits;
-    bool is_val;
     bool is_set;
     bool is_uint;
     bool is_throwing;
@@ -134,7 +133,8 @@ struct Ucg {
 		+ i32, i64, i128... 
 	*/ 
 	char *value;
-	
+    Ucg *value_type;
+
     struct {
         bool is_varg;
         Ucg *ret;
@@ -173,7 +173,6 @@ struct Ucg {
         Ucg *end;
     };
     union {
-		Ucg *to_create;
         Ucg *right;
         Ucg *to_type;
         Ucg *attr;
@@ -186,8 +185,6 @@ struct ucgFile {
     char *path;
     char *buff;
     int len;
-    int start;
-    bool opened;
     expand(Token *, tokens);
     bool parsed;
 };
