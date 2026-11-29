@@ -6,7 +6,7 @@
 /*   | |_| |  _ <  / ___ \     mohammedxhrima@gmail.com        */
 /*    \___/|_| \_\/_/   \_\    created: 2026/11/26 02:23:33    */
 /*                                                             */
-/*   updated: 2026/11/27 06:21:57                              */
+/*   updated: 2026/11/29 11:19:24                              */
 /*                                                             */
 /* *********************************************************** */
 
@@ -53,6 +53,7 @@
 #endif
 
 #define print(...)  (DEBUG ? fputs(format(__VA_ARGS__), stdout) : 0)
+#define fprint(out, ...) fputs(format(__VA_ARGS__), out)
 #define eprint(...) fputs(format(__VA_ARGS__), stderr)
 #define help(...) fputs(format(__VA_ARGS__), stdout)
 // DYNAMIC ARRAY
@@ -84,6 +85,10 @@
 #define RED(fmt)   BOLD "\033[0;31m" fmt RESET
 #define CYAN(fmt)  BOLD "\033[0;36m" fmt RESET
 #define DIM(fmt)   "\033[2m" fmt RESET
+// #define GREEN(fmt)  fmt 
+// #define RED(fmt)  fmt 
+// #define CYAN(fmt)  fmt
+// #define DIM(fmt)  fmt 
 
 #if APPLE_MACHINE
 #    include <mach-o/dyld.h>

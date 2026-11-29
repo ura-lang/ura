@@ -6,7 +6,7 @@
 /*   | |_| |  _ <  / ___ \     mohammedxhrima@gmail.com        */
 /*    \___/|_| \_\/_/   \_\    created: 2026/11/27 02:32:25    */
 /*                                                             */
-/*   updated: 2026/11/27 06:23:56                              */
+/*   updated: 2026/11/29 04:10:11                              */
 /*                                                             */
 /* *********************************************************** */
 
@@ -45,7 +45,6 @@ struct Token {
     int e;
 
     bool is_type;
-    bool is_varg;
     bool is_uint;
 
 #if DEBUG
@@ -62,7 +61,7 @@ struct Token {
 struct Node {
 	Token *token;
     Ucg *ucg;
-    Node *type;
+    Node *value_type;
     Node *declared;
     expand(Node *, locals);
 
