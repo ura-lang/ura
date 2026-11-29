@@ -111,7 +111,7 @@ Ucg *ucg_proto(char *name, Ucg *ret, Ucg **params, int params_count) {
 
     for (int i = 0; i < params_count; i++) {
         Ucg *param = params[i];
-        if (param->type == VARIADIC) {
+        if (param->data_type->type == VARIADIC) {
             new->fn.is_varg = true;
             break;
         } else
