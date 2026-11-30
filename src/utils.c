@@ -6,7 +6,7 @@
 /*   | |_| |  _ <  / ___ \     mohammedxhrima@gmail.com        */
 /*    \___/|_| \_\/_/   \_\    created: 2026/11/30 06:26:53    */
 /*                                                             */
-/*   updated: 2026/11/30 10:28:40                              */
+/*   updated: 2026/11/30 11:58:58                              */
 /*                                                             */
 /* *********************************************************** */
 #include "./header.h"
@@ -495,7 +495,6 @@ char *clean_text(char *text) {
     return res;
 }
 
-
 // FILESYSTEM
 char *getcwd2(void) {
     char *path = getcwd(NULL, 0);
@@ -906,19 +905,6 @@ void count_lines(char *buff, int s, int e) {
         ura.line += buff[i] == '\n';
 }
 
-int lex_block_comment(char *buff, int s, int end) {
-    int e = s + 2;
-    while (e + 1 < end && !ends_with(buff + s, "*/"))
-        e++;
-    if (e + 1 >= end) {
-        ucg_error(ura.file, s, s + 2, "unterminated comment", "close it with */");
-        e = end;
-    } else {
-        e += 2;
-    }
-    count_lines(buff, s, e);
-    return e;
-}
 
 int lex_quoted(char *buff, int s, int end) {
     char quote = buff[s];
