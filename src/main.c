@@ -6,7 +6,7 @@
 /*   | |_| |  _ <  / ___ \     mohammedxhrima@gmail.com        */
 /*    \___/|_| \_\/_/   \_\    created: 2026/11/26 01:00:44    */
 /*                                                             */
-/*   updated: 2026/11/29 11:17:20                              */
+/*   updated: 2026/11/30 02:13:17                              */
 /*                                                             */
 /* *********************************************************** */
 
@@ -1533,6 +1533,7 @@ int main(int ac, char **av) {
     if (ura.print_insts) {
         ucg_print_insts(format("%s.ucg", name));
     }
+	print("%n\n", ura.tree);
     ucg_compile();
     if (ura.print_ll) {
         ucg_print_ll(format("%s.ll", name));
